@@ -901,8 +901,17 @@ def get_puzzle(date_str, cache_dir, candidates_fn=live_candidates):
         if puz:
             return puz
     cands = candidates_fn(date_str)
+    if date_str >= "2026-12-01" and candidates_fn is live_candidates:      # dd_fresh.FRESH_START: the seven-lane days
+        prompts = fresh_day(date_str, cache_dir, cands)
+        if len(prompts) == day_size():
+            return _freeze(path, cache_dir, date_str, prompts)
+        print(f"[daily_drive] fresh day came up short ({len(prompts)}), using the easy -> hard plan")
     avoid = recent_templates(cache_dir, date_str, cands) if date_str >= VARIETY_START else yesterday_templates(cache_dir, date_str, cands)
     prompts = pick_day(date_str, cands, avoid)
+    return _freeze(path, cache_dir, date_str, prompts)
+
+
+def _freeze(path, cache_dir, date_str, prompts):
     puzzle = {"v": PUZZLE_VERSION, "date": date_str, "prompts": prompts}
     if len(prompts) == day_size():                      # never freeze a short day: it may just be missing data
         os.makedirs(cache_dir, exist_ok=True)
@@ -911,3 +920,41 @@ def get_puzzle(date_str, cache_dir, candidates_fn=live_candidates):
             json.dump(puzzle, fh)
         os.replace(tmp, path)
     return puzzle
+
+
+def fresh_day(date_str, cache_dir, cands):
+    """The day's seven prompts from the lanes (engine/dd_fresh.py), avoiding what really ran."""
+    from engine import daily_drive_classics, dd_fresh
+    try:
+        used = dd_fresh.last_used(past_prompts(cache_dir, date_str, dd_fresh.LOOKBACK), date_str)
+        fantasy = [c for c in cands if c["kind"] == "fantasy"]
+        return dd_fresh.pick(date_str, fantasy, dd_fresh.history_index(), daily_drive_classics.classics_candidates(date_str, banded=True), used)
+    except Exception as e:                               # never no game: the caller falls back to the older plan
+        print(f"[daily_drive] fresh day failed: {type(e).__name__}: {e}")
+        return []
+
+
+_past_store = None         # (since, before) -> [(date, [{template, scope}])] of the stored days, set by the server
+
+
+def set_past_store(fn):
+    global _past_store
+    _past_store = fn
+
+
+def past_prompts(cache_dir, date_str, days):
+    """[(date, [{template, scope}])] of the days before `date_str` that really ran: the server's database when there is
+    one (one query), else the disk cache. A day nobody opened was never built, so it uses nothing up."""
+    d = dt.date.fromisoformat(date_str)
+    since = (d - dt.timedelta(days=days)).isoformat()
+    if _past_store:
+        got = _past_store(since, date_str)
+        if got is not None:
+            return got
+    out = []
+    for i in range(1, days + 1):
+        prev = (d - dt.timedelta(days=i)).isoformat()
+        puz = _read_puzzle(_puzzle_path(cache_dir, prev))
+        if puz:
+            out.append((prev, [{"template": p["template"], "scope": p.get("scope")} for p in puz["prompts"]]))
+    return out

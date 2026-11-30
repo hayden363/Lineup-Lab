@@ -2277,6 +2277,20 @@ def _stored_puzzle(key):
 daily_drive.set_puzzle_store(_stored_puzzle)   # the question cooldown reads what really ran, even after a redeploy
 
 
+def _past_puzzles(since, before):
+    """What ran on the stored days, for the no-repeats rotation; None when there is no database to ask."""
+    if not db.DATABASE_URL:
+        return None
+    try:
+        return db.drive_puzzle_prompts(since, before)
+    except Exception as e:
+        print(f"[play] past puzzles unavailable: {type(e).__name__}")
+        return None
+
+
+daily_drive.set_past_store(_past_puzzles)
+
+
 def _store_puzzle(key, puzzle):
     """Freeze a full puzzle; returns the stored one (another worker may have won the race). Never raises."""
     if not db.DATABASE_URL:
@@ -2617,6 +2631,11 @@ def _play_js():
 @app.get("/play-field.js", include_in_schema=False)
 def _play_field_js():
     return FileResponse("static/play-field.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/play-title.js", include_in_schema=False)
+def play_title_js():
+    return FileResponse("static/play-title.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/play-vault.js", include_in_schema=False)

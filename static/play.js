@@ -194,9 +194,9 @@
     };
   })();
   // ---------------------------------------------------------------- drive state: where the ball is, the down and the distance (derived from the plays so far, so a resumed game matches)
-  // Every 100 yards is a touchdown; the field is 100 yards long, so the ball sits at (yards mod 100) from your own goal line.
+  // The kickoff is run back to your own 5, so the drive starts there; crossing the far goal line is a touchdown and the rest carries over.
   function driveState(tiers) {
-    var p = 0, down = 1, dist = 10, td = 0, yards = 0;
+    var p = 5, down = 1, dist = 10, td = 0, yards = 0;
     tiers.forEach(function (t) {
       var g = t ? TIER[t][1] : 0; yards += g;
       if (g > 0) {
@@ -209,7 +209,6 @@
   }
   function posText(p) { return p === 0 ? "OWN GOAL" : p < 50 ? "OWN " + p : p === 50 ? "MIDFIELD" : "OPP " + (100 - p); }
   function downText(ds) { return ["1ST", "2ND", "3RD", "4TH"][ds.down - 1] + " & " + (ds.p + ds.dist >= 100 ? "GOAL" : ds.dist); }
-  function crossedTD(a, b) { return b > a && Math.floor(b / 100) > Math.floor(a / 100); }
 
   // ---------------------------------------------------------------- the stage: field canvas, broadcast HUD, prompt UI, result moment, page scroller (intro/results), side panels
   var field;
@@ -1012,12 +1011,14 @@
     var wanted = (new URLSearchParams(window.location.search)).get("date");
     api("/api/play/daily" + (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) ? "?date=" + wanted : "")).then(function (puzzle) {
       loadBoard(puzzle.date); loadSides(puzzle);
+      var T = window.DDTitle; if (T) T.watch(puzzle.today);
       var played = lsGet("dd.played." + puzzle.date);
       if (played) { showResults(puzzle, played); return; }
       var saved = lsGet("dd.saved");
       if (saved && saved.date === puzzle.date && Date.now() - saved.startedAt < SAVE_TTL_MS) { startDaily(puzzle, saved); return; }
       if (saved) lsDel("dd.saved");
       intro(puzzle);
+      if (T && puzzle.date === puzzle.today) window.DDT = T.show({ field: field, stage: stage, reduced: REDUCED, date: puzzle.date, onStart: function () { mount(null); root.setAttribute("data-mode", "kick"); }, onPlay: function () { startDaily(puzzle, null); } });
     }).catch(function (e) {
       mount(topBar(), h("div", { "class": "dd-spacer" }), h("div", { "class": "dd-card" }, h("h2", null, "Today's game isn't ready"), h("p", null, e.message),
         h("button", { "class": "dd-btn", type: "button", onclick: boot }, "Try again")));

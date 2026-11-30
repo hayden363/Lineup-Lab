@@ -121,7 +121,10 @@ def build_banded(path=PATH_BANDED, verbose=True):
     """Every band variant of every history template and scope, written to `path`. Returns (templates, variants)."""
     from engine import consensus
     ecr_rank = {k: v["ecr"] for k, v in consensus.overall_lookup().items()}
-    ctx = hp._prepare_ctx(hp.build_context(None, ecr_rank))
+    from engine import data
+    # through the season being played (owner 2026-11-29: Keldric Faulk, a 2026 first-rounder, was refused): this year's
+    # draft class and this year's stats count, so rebuild this file weekly while a season is on
+    ctx = hp._prepare_ctx(hp.build_context(data.resolve_season(), ecr_rank))
     snap, heads, n = {}, {}, 0
     for tpl in hp.HISTORY_POOL:
         scopes = hp.scope_options(tpl, ctx["last"]) if tpl.get("scope") else [None]

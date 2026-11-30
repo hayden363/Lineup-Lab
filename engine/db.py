@@ -480,6 +480,15 @@ def save_drive_puzzle(game_date, puzzle, now=None):
         return row["puzzle"] if row else puzzle
 
 
+def drive_puzzle_prompts(since, before):
+    """[(date, [{template, scope}])] of the stored days in [since, before): what the question rotation reads."""
+    with _conn() as c:
+        c.execute("SELECT game_date, (SELECT jsonb_agg(jsonb_build_object('template', x->>'template', 'scope', x->>'scope')) "
+                  "FROM jsonb_array_elements(puzzle->'prompts') x) AS prompts "
+                  "FROM daily_drive_puzzles WHERE game_date >= %s AND game_date < %s ORDER BY game_date", (since, before))
+        return [(str(r["game_date"]), r["prompts"] or []) for r in c.fetchall()]
+
+
 def add_drive_picks(game_date, picks):
     """Count one saved game's answers: picks = [(prompt_id, answer_id)]."""
     if not picks:

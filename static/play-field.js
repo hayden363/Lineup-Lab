@@ -1066,7 +1066,7 @@
       stepParts(dt);
       if (S.sackF > 0 && !(P && P.sack)) S.sackF = 0;
       if (S.fade !== S.fadeTarget) { var d = S.fadeTarget - S.fade, st = dt / 0.28; S.fade = Math.abs(d) <= st ? S.fadeTarget : S.fade + Math.sign(d) * st; }
-      if (R) {
+      if (R && R.fn) R.fn(dt); else if (R) {
         R.t += dt; var u = eio3(R.t / R.dur);
         E.forEach(function (e, j) {
           var f = R.from[j], tx = e.ix, ty = S.los + e.iy; e.wx = lerp(f.x, tx, u); e.wy = lerp(f.y, ty, u); e.z = f.z * (1 - u); e.rot = f.rot * (1 - u); e.sxs = lerp(f.sxs, 1, u); e.sys = lerp(f.sys, 1, u);
@@ -1188,6 +1188,7 @@
         if (W) bake();
         need();
       },
+      kick: function () { return { S: S, E: E, EK: EK, PR: PR, pj: pj, ksz: ksz, need: need, dust: dust, ring: addRing, shake: shake, setR: function (r) { R = r; } }; },   // play-title.js
       team: function () { return TU ? TU.code : ""; },
       state: function () { return { los: S.los, fd: S.fd, number: S.number, playing: !!P, tier: P ? P.tier : 0, t: P ? P.t : 0 }; }
     };

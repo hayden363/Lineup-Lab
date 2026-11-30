@@ -77,7 +77,8 @@ def load_week_year(y):
     """One season of weekly player rows (REG + POST), trimmed and cached forever (a finished season never changes).
     A season file that cannot be read raises: the pool must not be built on a gap."""
     path = _week_path(y)
-    if os.path.exists(path):
+    running = _in_progress(y)                            # the season being played changes every week: always read it fresh
+    if os.path.exists(path) and not running:
         return pd.read_parquet(path)
     df = pd.read_parquet(_URL.format(y=y))
     df = df.rename(columns={"recent_team": "team"}) if "recent_team" in df.columns else df
@@ -90,11 +91,20 @@ def load_week_year(y):
     df = df[df["player_id"].notna()]
     df["season"] = df["season"].astype("int16")
     df["week"] = df["week"].astype("int8")
+    if running:
+        return df
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp"
     df.to_parquet(tmp)
     os.replace(tmp, path)
     return df
+
+
+def _in_progress(y, today=None):
+    """Season y hasn't had its Super Bowl yet (it is over by the end of February)."""
+    import datetime as dt
+    d = today or dt.date.today()
+    return d < dt.date(int(y) + 1, 3, 1)
 
 
 def _derive(df):
@@ -163,8 +173,7 @@ def _super_bowls(first, last):
     if os.path.exists(path):
         s = pd.read_parquet(path)
     else:
-        import nfl_data_py as nfl
-        s = nfl.import_schedules(list(range(first, last + 1)))
+        s = data.read_schedules(range(first, last + 1))
         s = s[s["game_type"] == "SB"][["season", "week", "home_team", "away_team", "home_score", "away_score"]].copy()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         s.to_parquet(path)
@@ -217,6 +226,9 @@ def assemble_context(ps, games, post, sbs, picks, last_season, ecr_rank=None):
     dr["av"] = dr["car_av"].where(dr["car_av"].notna(), dr["w_av"]).fillna(0.0)
     for c in ("allpro", "probowls", "seasons_started"):
         dr[c] = dr[c].fillna(0).astype(int)
+    # a rookie has no career to be known for yet: where he was picked stands in, so a top pick isn't the rarest answer
+    new = (dr["season"] == int(last_season)) & (dr["av"] <= 0)
+    dr.loc[new, "av"] = 18.0 * np.exp(-dr.loc[new, "pick"].astype(float) / 24.0)
     # frozen career table (seasons 2000..last) per player: sums of every counting stat
     career = ps.groupby("player_id")[_SUM_COLS + ["tds", "all_tds", "scrim", "tkl", "fg_50p"]].sum()
     first_seen = ps.groupby("player_id")["season"].min()
@@ -259,7 +271,7 @@ def build_context(last_season=None, ecr_rank=None, picks=None, verbose=False):
     games = pd.concat(game_parts, ignore_index=True)
     post = pd.concat(post_parts, ignore_index=True)
     try:
-        sbs = _super_bowls(FIRST_SEASON, int(last_season))
+        sbs = _super_bowls(FIRST_SEASON, int(last_season) - (1 if _in_progress(last_season) else 0))   # this season's isn't played yet
     except Exception as e:
         print(f"[daily_drive_history] schedule unavailable, Super Bowl prompts dropped: {e}")
         sbs = {}
