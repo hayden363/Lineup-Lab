@@ -243,12 +243,33 @@ def load_ngs(stat_type, season=None, force=False):
     return _disk_cached(f"ngs_{stat_type}", season, fetch, force=force)
 
 
+# nfl_data_py reads habitatring.com/games.csv, which started returning 404 on 2026-11-29; same table, official hosts first
+SCHEDULE_URLS = ("https://github.com/nflverse/nflverse-data/releases/download/schedules/games.csv",
+                 "https://raw.githubusercontent.com/nflverse/nfldata/master/data/games.csv")
+
+
+def read_schedules(seasons):
+    """The nflverse games table for `seasons`, from the first host that answers. Raises the last error when none do."""
+    last = None
+    for url in SCHEDULE_URLS:
+        try:
+            df = pd.read_csv(url, low_memory=False)
+            return df[df["season"].isin(list(seasons))].copy()
+        except Exception as e:
+            last = e
+            print(f"[data] schedule host failed ({type(e).__name__}): {url.split('/')[2]}")
+    try:
+        import nfl_data_py as nfl
+        return nfl.import_schedules(list(seasons))
+    except Exception:
+        raise last
+
+
 def load_schedule(season=None, force=False):
     season = season or resolve_season()
 
     def fetch():
-        import nfl_data_py as nfl
-        df = nfl.import_schedules([season])
+        df = read_schedules([season])
         print(f"[data] fetched schedule {season}: {len(df)} rows")
         return df
 
