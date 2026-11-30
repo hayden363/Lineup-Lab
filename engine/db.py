@@ -356,6 +356,45 @@ def waitlist_counts():
         return {r["plan"]: int(r["n"]) for r in c.fetchall()}
 
 
+# ------------------------------------------------------------- campaign tracking ----
+def add_campaign_click(campaign, day, device):
+    with _conn() as c:
+        c.execute("INSERT INTO campaign_clicks (campaign, day, device, clicks) VALUES (%s, %s, %s, 1) "
+                  "ON CONFLICT (campaign, day, device) DO UPDATE SET clicks = campaign_clicks.clicks + 1",
+                  (campaign, day, device))
+
+
+def set_signup_source(user_id, source):
+    """First touch only: a source already saved is never overwritten."""
+    with _conn() as c:
+        c.execute("UPDATE users SET signup_source = %s WHERE id = %s AND signup_source IS NULL", (source, user_id))
+
+
+def get_signup_source(user_id):
+    with _conn() as c:
+        c.execute("SELECT signup_source FROM users WHERE id = %s", (user_id,))
+        row = c.fetchone()
+        return row["signup_source"] if row else None
+
+
+def campaign_stats(mature_before):
+    """{campaign: {ios, other, signups, mature, returned}}. mature = accounts made before `mature_before`;
+    returned = of those, seen again 7 or more days after signing up."""
+    out = {}
+    with _conn() as c:
+        c.execute("SELECT campaign, device, sum(clicks) AS n FROM campaign_clicks GROUP BY campaign, device")
+        for r in c.fetchall():
+            out.setdefault(r["campaign"], {})[r["device"]] = int(r["n"])
+        c.execute("SELECT signup_source, count(*) AS signups, count(*) FILTER (WHERE created_at < %s) AS mature, "
+                  "count(*) FILTER (WHERE created_at < %s AND last_seen_at >= created_at + %s) AS returned "
+                  "FROM users WHERE signup_source IS NOT NULL GROUP BY signup_source",
+                  (mature_before, mature_before, 7 * 24 * 3600))
+        for r in c.fetchall():
+            out.setdefault(r["signup_source"], {}).update(
+                signups=int(r["signups"]), mature=int(r["mature"]), returned=int(r["returned"]))
+    return out
+
+
 # --------------------------------------------------------- The Daily Drive scores ----
 def save_drive_score(game_date, yards, tiers, user_id=None, device_hash=None, now=None):
     """Store one finished Daily Drive game. One score per (day, account) and per (day, device): a repeat is a no-op

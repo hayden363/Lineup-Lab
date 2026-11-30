@@ -1,6 +1,6 @@
 # Privacy Policy — Lineup Lab
 
-Last updated: 2026-11-17 · Effective date: 2026-11-17
+Last updated: 2026-11-29 · Effective date: 2026-11-29
 
 ## What we collect, and why
 
@@ -14,6 +14,7 @@ Last updated: 2026-11-17 · Effective date: 2026-11-17
 | Push notification device token, if you allow notifications in the iOS app | Sends the notifications you turned on (the daily Daily Drive reminder) | Tied to your account; deleted when you sign out on that device, when Apple reports it invalid, or with your account |
 | Daily Drive scores | Your streaks, history and the daily leaderboard (signed-in players appear by username) | Tied to your account, or to a random browser id if you play signed out |
 | Player news article text (headlines/snippets) you view | Sent to Anthropic's API to generate the optional AI summary on a player's page, only when you view that page | Not stored by Lineup Lab beyond a short-lived cache to avoid re-summarizing the same headlines repeatedly; see Anthropic's own privacy policy for how they handle a request once sent |
+| If you open one of our own ad or profile links (`/get/…`): which link it was | Tells us whether an ad or post was worth running | The tap is added to a daily total by link and device type (iPhone/iPad or other), with no IP address, device ID or account. On the website, the link's name is kept in an `httponly` cookie for up to 30 days and, if you then make an account, saved with it (included in your data export, deleted with your account) |
 
 ## What we don't do
 

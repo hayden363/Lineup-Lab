@@ -62,6 +62,7 @@ from engine import espn as espn_layer
 from engine import external_projections as external_projections_layer
 from engine import league_trades as league_trades_layer
 from engine import boxscore as boxscore_layer
+from engine import campaigns as campaigns_layer
 from engine import schemas
 from engine import live_scores as live_scores_layer
 from engine import myteam_live as myteam_live_layer
@@ -402,6 +403,7 @@ def signup(req: SignupRequest, request: Request, response: Response):
         user = db.create_user(req.username, req.email, req.password)
     except db.AuthError as e:
         raise HTTPException(400, str(e))
+    campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE))
     _set_session_cookie(request, response, db.create_session(user["id"]))
     return {**user, "verification_email": _send_verification(request, user)}
 
@@ -543,6 +545,8 @@ def oauth_google_callback(request: Request, response: Response, background: Back
         print(f"[oauth] google sign-in failed: {e}")
         return RedirectResponse(url="/?oauth_error=1")
     session_token = db.create_session(user["id"])
+    if user.get("just_created") and not request.cookies.get(OAUTH_APP_COOKIE):    # web accounts only
+        campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE))
     if request.cookies.get(OAUTH_APP_COOKIE):   # back to the iOS app with a one-time code (see _issue_app_code)
         resp = RedirectResponse(url="lineuplab://auth?code=" + _issue_app_code(session_token))
         resp.delete_cookie(OAUTH_STATE_COOKIE)
@@ -591,7 +595,11 @@ def export_account(user=Depends(require_user)):
     for secret in ("espn_swid", "espn_s2"):
         if settings.get(secret):
             settings[secret] = "stored (encrypted), not exported"
-    return {"account": user, "settings": settings, "connected_teams": db.list_connected_teams(user["id"]),
+    try:
+        source = db.get_signup_source(user["id"])
+    except Exception:                       # column not migrated yet: nothing is stored, so there is nothing to export
+        source = None
+    return {"account": user, "signup_source": source, "settings": settings, "connected_teams": db.list_connected_teams(user["id"]),
             "track_record": db.get_track_record(user["id"])}
 
 
@@ -2655,6 +2663,26 @@ def push_unregister(req: PushUnregisterRequest, user=Depends(require_user)):
     except Exception as e:
         print(f"[push] couldn't remove a device: {type(e).__name__}")
     return {"status": "ok"}
+
+
+campaign_rate_limit = rate_limit("campaign", limit=60, window_seconds=60)
+
+
+@app.get("/get/{campaign}", include_in_schema=False, dependencies=[Depends(campaign_rate_limit)])
+def campaign_link(campaign: str, request: Request, background: BackgroundTasks):
+    """The link used in ads and bios: count the tap (after answering, so it never slows anyone down), then iPhones go
+    to the App Store and everyone else to the site. A name we don't know still works, it just isn't counted."""
+    ua = request.headers.get("user-agent", "")
+    ios, known = campaigns_layer.is_ios(ua), campaigns_layer.known(campaign)
+    resp = RedirectResponse(url=campaigns_layer.app_store_url(campaign) if ios else "/", status_code=302)
+    resp.headers["Cache-Control"] = "no-store"
+    if known and not ios and not request.cookies.get(campaigns_layer.SOURCE_COOKIE):      # first campaign wins
+        resp.set_cookie(campaigns_layer.SOURCE_COOKIE, campaign, httponly=True, samesite="lax",
+                        secure=(request.url.scheme == "https"), max_age=campaigns_layer.SOURCE_MAX_AGE)
+    if known and not campaigns_layer.is_bot(ua):
+        background.add_task(campaigns_layer.record_click, campaign, "ios" if ios else "other")
+        resp.background = background
+    return resp
 
 
 @app.get("/support", include_in_schema=False)
