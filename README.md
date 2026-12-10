@@ -22,9 +22,9 @@ to own and extend.
 First run sets up a virtualenv and installs dependencies; every run after
 that just starts the server. Then open **http://localhost:8420** —
 on your phone, open that URL (same Wi-Fi) and use "Add to Home Screen" to
-install it as an app. That's the whole mobile story: there's no separate
-native app to build or App Store submission — it's the same responsive PWA,
-served by the same process, reachable from any device on your network.
+install it as a web app. There is also a native iOS app, live on the App
+Store, in [ios/](ios/); it wraps the same site and adds native sign-in and
+push notifications.
 
 Manual setup, if you'd rather:
 

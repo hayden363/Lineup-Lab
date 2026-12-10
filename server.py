@@ -328,6 +328,7 @@ class SignupRequest(BaseModel):
     username: str
     email: str
     password: str
+    source: Optional[Any] = None    # ?src= / utm_source the browser kept; checked by campaigns.clean_source, never required
 
 
 class LoginRequest(BaseModel):
@@ -403,7 +404,7 @@ def signup(req: SignupRequest, request: Request, response: Response):
         user = db.create_user(req.username, req.email, req.password)
     except db.AuthError as e:
         raise HTTPException(400, str(e))
-    campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE))
+    campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE), req.source)
     _set_session_cookie(request, response, db.create_session(user["id"]))
     return {**user, "verification_email": _send_verification(request, user)}
 
@@ -452,7 +453,7 @@ def _oauth_redirect_uri(request: Request, provider: str) -> str:
 
 
 @app.get("/api/auth/google/start")
-def oauth_google_start(request: Request, app: int = 0):
+def oauth_google_start(request: Request, app: int = 0, src: Optional[str] = None):
     state = secrets.token_urlsafe(24)
     try:
         url = oauth_layer.google_authorize_url(_oauth_redirect_uri(request, "google"), state)
@@ -465,6 +466,9 @@ def oauth_google_start(request: Request, app: int = 0):
                      secure=(request.url.scheme == "https"), max_age=600)
     if app:   # the iOS app: Google refuses sign-in inside an embedded web view, so it runs in the system sign-in sheet
         resp.set_cookie(OAUTH_APP_COOKIE, "1", httponly=True, samesite="lax", secure=(request.url.scheme == "https"), max_age=600)
+    elif campaigns_layer.clean_source(src):   # the web page's ?src= / utm_source, read back if this makes a new account
+        resp.set_cookie(campaigns_layer.SOURCE_CLAIM_COOKIE, campaigns_layer.clean_source(src), httponly=True,
+                        samesite="lax", secure=(request.url.scheme == "https"), max_age=600)
     return resp
 
 
@@ -546,7 +550,8 @@ def oauth_google_callback(request: Request, response: Response, background: Back
         return RedirectResponse(url="/?oauth_error=1")
     session_token = db.create_session(user["id"])
     if user.get("just_created") and not request.cookies.get(OAUTH_APP_COOKIE):    # web accounts only
-        campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE))
+        campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE),
+                                        request.cookies.get(campaigns_layer.SOURCE_CLAIM_COOKIE))
     if request.cookies.get(OAUTH_APP_COOKIE):   # back to the iOS app with a one-time code (see _issue_app_code)
         resp = RedirectResponse(url="lineuplab://auth?code=" + _issue_app_code(session_token))
         resp.delete_cookie(OAUTH_STATE_COOKIE)
@@ -556,6 +561,7 @@ def oauth_google_callback(request: Request, response: Response, background: Back
         return resp
     resp = RedirectResponse(url="/?oauth=1")
     resp.delete_cookie(OAUTH_STATE_COOKIE)
+    resp.delete_cookie(campaigns_layer.SOURCE_CLAIM_COOKIE)
     _set_session_cookie(request, resp, session_token)
     if user.get("just_created"):
         background.add_task(_notify_welcome, security.public_base_url(request.base_url), user)
@@ -645,7 +651,7 @@ def delete_account(req: DeleteAccountRequest, response: Response, user=Depends(r
 
 
 waitlist_rate_limit = rate_limit("waitlist", limit=10, window_seconds=3600)
-_WAITLIST_PLANS = ("manager", "commissioner")
+_WAITLIST_PLANS = ("manager", "commissioner")    # the page's one "Pro (coming soon)" card sends "manager" (the DB allows only these two)
 _WAITLIST_EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,255}\.[^@\s]{2,}$")
 
 
@@ -656,7 +662,7 @@ def api_waitlist(req: WaitlistRequest, background: BackgroundTasks):
     plan = (req.plan or "").strip().lower()
     email = (req.email or "").strip().lower()
     if plan not in _WAITLIST_PLANS:
-        raise HTTPException(400, "Pick the Manager or Commissioner plan.")
+        raise HTTPException(400, "Pick a plan to join the waitlist for.")
     if len(email) > 320 or not _WAITLIST_EMAIL.match(email):
         raise HTTPException(400, "Enter a valid email address.")
     try:

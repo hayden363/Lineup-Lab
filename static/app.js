@@ -3,6 +3,25 @@
 
 const POSITIONS = ["QB", "RB", "WR", "TE"];
 
+// Where a visitor came from: ?src= or utm_source on the first visit (landing.js keeps it too). Sent once with
+// sign-up; the server re-checks it (engine/campaigns.clean_source). A link that only carries tracking params is
+// tidied to a bare "/", so a signed-out visitor still lands on the front door.
+const SIGNUP_SOURCE_KEY = "ll_signup_src";
+(function rememberSignupSource() {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const v = (q.get("src") || q.get("utm_source") || "").trim().toLowerCase();
+    if (/^[a-z0-9_-]{1,40}$/.test(v) && !localStorage.getItem(SIGNUP_SOURCE_KEY)) localStorage.setItem(SIGNUP_SOURCE_KEY, v);
+    const keys = [...q.keys()];
+    if (keys.length && keys.every((k) => k === "src" || k.startsWith("utm_"))) {
+      history.replaceState(null, "", window.location.pathname + window.location.hash);
+    }
+  } catch (e) { /* storage off */ }
+})();
+function signupSource() {
+  try { return localStorage.getItem(SIGNUP_SOURCE_KEY) || ""; } catch (e) { return ""; }
+}
+
 const FMT = {
   int: (v) => (v == null ? "—" : Math.round(v).toString()),
   d1: (v) => (v == null ? "—" : Number(v).toFixed(1)),
@@ -5235,7 +5254,7 @@ function authPanelHtml(mode) {
     <div id="auth-form-area"></div>
     ${state.meta?.oauth_google && !IS_NATIVE_APP ? `
       <div class="auth-divider"><span>or</span></div>
-      <a class="oauth-btn google" href="/api/auth/google/start">
+      <a class="oauth-btn google" href="/api/auth/google/start${signupSource() ? "?src=" + encodeURIComponent(signupSource()) : ""}">
         <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
           <path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/>
           <path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.81.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/>
@@ -5374,6 +5393,7 @@ function wireAuthPanel(container, mode, onSuccess) {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               username: uField.value.trim(), email: eField.value.trim(), password: pField.value,
+              source: signupSource() || undefined,
             }),
           });
           submitBtn.classList.remove("loading");

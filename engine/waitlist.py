@@ -1,7 +1,8 @@
 """Paid-plan waitlist: tell the owner how many people are waiting.
 
-When someone newly joins the Manager or Commissioner waitlist, the owner gets one plain email with the new
-request and the running totals, so "how many people want this?" is answered without opening the database.
+When someone newly joins the Pro waitlist (stored as plan "manager"; older "commissioner" sign-ups still count), the
+owner gets one plain email with the new request and the running totals, so "how many people want this?" is answered
+without opening the database.
 
 Recipient: WAITLIST_NOTIFY_EMAIL, else OWNER_REPORT_EMAIL. If neither is set nothing is sent (the waitlist
 itself still works). Notices are throttled to one per NOTICE_EVERY_SECONDS per server process, so a burst of
@@ -13,7 +14,7 @@ import os
 import time
 
 NOTICE_EVERY_SECONDS = 15 * 60
-PLAN_LABELS = {"manager": "Manager (3-4 leagues)", "commissioner": "Commissioner (5+ leagues)"}
+PLAN_LABELS = {"manager": "Pro (coming soon)", "commissioner": "Commissioner (old 5+ league plan)"}   # "manager" is the Pro card
 _last_notice = 0.0
 
 

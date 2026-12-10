@@ -5,6 +5,9 @@ const html=htm.bind(React.createElement);
 const L=window.LucideReact||{};
 const Ico=(name,props)=>{const C=L[name];return C?React.createElement(C,props):React.createElement('span',{style:{display:'inline-block',width:props&&props.size||16}})};
 const APP_URL='/?auth=login';
+/* where a visitor came from: ?src= or utm_source on the first visit, kept for sign-up (app.js sends it; the server checks it) */
+try{const q=new URLSearchParams(window.location.search);const v=(q.get('src')||q.get('utm_source')||'').trim().toLowerCase();
+  if(/^[a-z0-9_-]{1,40}$/.test(v)&&!localStorage.getItem('ll_signup_src'))localStorage.setItem('ll_signup_src',v)}catch(e){}
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const fmt=(n,d=1)=>Number(n).toFixed(d);
 const money=n=>'$'+Math.round(n).toLocaleString('en-US');
@@ -218,7 +221,7 @@ function BrandHero(){
           </a>
           <div className="door-top"><span className="eyebrow">Every day · free</span></div>
           <h2>The Daily Drive</h2>
-          <span className="door-k">Like Krillion, but for football</span>
+          <span className="door-k">Daily NFL trivia</span>
           <p>Seven NFL trivia plays a day, free. The rarer your answer, the bigger the play. Come back tomorrow and keep your streak alive.</p>
           <div className="door-cta">
             <a className="btn btn-mint no-underline" href="/play">${Ico('Play',{size:16})}Play today's drive</a>
@@ -230,7 +233,7 @@ function BrandHero(){
           <p>Sync your league in 30 seconds. Lineup Lab finds who to start, who to pick up, and which trades actually help your team, every week.</p>
           <div className="door-list">${[['ArrowLeftRight','Start/Sit','Who to play this week, with the matchup and weather behind it'],
             ['TrendingUp','Waivers','The pickups that beat your bench, from real Sleeper trends'],
-            ['Repeat','Trades','Offers that actually raise your playoff odds'],
+            ['Repeat','Trades','Offers built around what your roster is missing'],
             ['Tv','Live scores','Your players in every game, as it happens'],
             ['BarChart3','Big Board','Rest-of-season rankings built from real NFL data']].map(c=>html`<div className="door-li" key=${c[1]}><span className="ic">${Ico(c[0],{size:16,color:'#7CF2A6'})}</span><div><b>${c[1]}</b><span>${c[2]}</span></div></div>`)}</div>
           <div className="door-cta">
@@ -266,7 +269,7 @@ function HeroApp({model,seed,busy,reopt}){
   const maxBin=Math.max(...sims);
   const p90=total+1.2816*sd;
   const stacks=[['Goff','St. Brown','LaPorta'],['Burrow','Chase','Higgins'],['Allen','Cook','Kincaid']];
-  const tabs=[['lineup','Optimal Lineup'],['sims','Monte Carlo 10k Sims'],['stacks','QB-WR Stacks']];
+  const tabs=[['lineup','Optimal Lineup'],['sims','Score Range'],['stacks','QB-WR Stacks']];
   return html`<div className="relative z-10 rounded-[22px] overflow-hidden" style=${{background:'#08130E',border:'1px solid rgba(124,242,166,.18)'}}>
     <div className="flex items-center gap-2 px-4 py-3" style=${{borderBottom:'1px solid rgba(255,255,255,.06)'}}>
       <span className="w-2.5 h-2.5 rounded-full" style=${{background:'#FF6B6B'}}></span><span className="w-2.5 h-2.5 rounded-full" style=${{background:'#F5C26B'}}></span><span className="w-2.5 h-2.5 rounded-full" style=${{background:'#4ADE80'}}></span>
@@ -304,14 +307,14 @@ function HeroApp({model,seed,busy,reopt}){
         </div>
       </${motion.div}>`}
       ${tab==='sims'&&html`<${motion.div} key="s" initial=${{opacity:0,x:16}} animate=${{opacity:1,x:0}} exit=${{opacity:0,x:-16}} transition=${{duration:.25}}>
-        <div className="flex items-end gap-[3px] h-[230px] px-1" role="img" aria-label="Histogram of simulated lineup scores">
+        <div className="flex items-end gap-[3px] h-[230px] px-1" role="img" aria-label="Histogram of possible lineup scores">
           ${sims.map((v,i)=>html`<${motion.div} key=${i} className="flex-1 rounded-t" initial=${{height:0}} animate=${{height:Math.max(3,(v/maxBin)*100)+'%'}} transition=${{delay:i*.012,duration:.5,ease:[.16,1,.3,1]}}
              style=${{background:i>=19?'linear-gradient(180deg,#B8FFD0,#4ADE80)':'linear-gradient(180deg,#1C5E49,#0E3226)',boxShadow:i>=19?'0 0 18px rgba(124,242,166,.5)':'none'}}/>`)}
         </div>
         <div className="grid grid-cols-3 gap-2 mt-4">
-          ${[['Typical score',total],['Great week',p90],['Sims run',4000]].map(([l,v],i)=>html`<div key=${l} className="rounded-xl p-3" style=${{background:'rgba(255,255,255,.03)'}}><div className="eyebrow">${l}</div><${Ticker} value=${v} decimals=${i===2?0:1} className="text-[22px] font-bold"/></div>`)}
+          ${[['Typical score',total],['Great week',p90],['Draws',4000]].map(([l,v],i)=>html`<div key=${l} className="rounded-xl p-3" style=${{background:'rgba(255,255,255,.03)'}}><div className="eyebrow">${l}</div><${Ticker} value=${v} decimals=${i===2?0:1} className="text-[22px] font-bold"/></div>`)}
         </div>
-        <p className="text-[12px] dim mt-3">This page runs 4,000 draws in your browser from the lineup's projected total and its spread. Lineup Lab runs 10,000 on your real roster.</p>
+        <p className="text-[12px] dim mt-3">This page runs 4,000 draws in your browser from the lineup's projected total and its spread. In the app, each player on your real roster gets 4,000 draws around his projection.</p>
       <//>`}
       ${tab==='stacks'&&html`<${motion.div} key="k" initial=${{opacity:0,x:16}} animate=${{opacity:1,x:0}} exit=${{opacity:0,x:-16}} transition=${{duration:.25}} className="grid gap-2">
         ${stacks.map((s,i)=>html`<${motion.div} key=${s.join()} className="flex items-center gap-3 rounded-xl p-3.5" style=${{background:'rgba(255,255,255,.03)',border:'1px solid rgba(124,242,166,.1)'}} initial=${{opacity:0,y:10}} animate=${{opacity:1,y:0}} transition=${{delay:i*.08}}>
@@ -387,7 +390,7 @@ function Hero(){
 }
 
 /* ---------- TICKER: two rows, opposite directions, speed follows scroll velocity ---------- */
-const EDGES=['J. Chase +4.8 Proj Edge','Sleeper & ESPN Live Sync','10,000 Monte Carlo Sims / 0.4s','Optimal QB-WR Correlation Detected','G. Kittle +3.7 over your current TE','Waiver Radar: 3 pickups beat your bench','Playoff odds +6.4% on 1 trade','5 better starts found in a sample lineup'];
+const EDGES=['J. Chase +4.8 Proj Edge','Sleeper & ESPN Live Sync','Floor & ceiling for every starter','QB-WR stacks scored together','G. Kittle +3.7 over your current TE','Waiver Radar: 3 pickups beat your bench','+1.9 pts/wk to your starters from 1 trade','5 better starts found in a sample lineup'];
 function Row({dir=1,items}){
   const base=useRef(0);const wrap=useRef(null);
   const {scrollY}=useScroll();const vel=useVelocity(scrollY);const sv=useSpring(vel,{damping:50,stiffness:400});
@@ -488,7 +491,7 @@ function Bell(){
   </div>`;
 }
 
-/* Card 3: waiver / trade radar with a spring progress ring */
+/* Card 3: waiver / trade radar with a spring progress ring (points a week added to your starters, out of 10) */
 function Ring({value}){
   const r=44,c=2*Math.PI*r;const sp=useSpring(value,{stiffness:70,damping:15});useEffect(()=>{sp.set(value)},[value]);
   const dash=useTransform(sp,v=>c*(1-v/100));const [txt,setTxt]=useState(value);
@@ -496,72 +499,72 @@ function Ring({value}){
   return html`<div className="relative" style=${{width:112,height:112}}>
     <svg viewBox="0 0 112 112" width="112" height="112" style=${{transform:'rotate(-90deg)'}}><circle cx="56" cy="56" r=${r} fill="none" stroke="rgba(255,255,255,.08)" stroke-width="9"/>
       <${motion.circle} cx="56" cy="56" r=${r} fill="none" stroke="#7CF2A6" stroke-width="9" stroke-linecap="round" strokeDasharray=${c} style=${{strokeDashoffset:dash,filter:'drop-shadow(0 0 8px rgba(124,242,166,.7))'}}/></svg>
-    <div className="absolute inset-0 grid place-items-center"><div className="text-center leading-none"><div className="mono text-[24px] font-bold">${Math.round(txt)}%</div><div className="mono text-[9.5px] muted mt-1">PLAYOFFS</div></div></div>
+    <div className="absolute inset-0 grid place-items-center"><div className="text-center leading-none"><div className="mono text-[24px] font-bold">+${fmt(txt/10)}</div><div className="mono text-[9.5px] muted mt-1">PTS / WK</div></div></div>
   </div>`;
 }
 const MOVES=[
- {id:1,kind:'Waiver',title:'Pick up Bucky Irving',sub:'Drop your WR6. Covers two bye weeks.',gain:4.1,detail:'+2.3 pts/wk on your flex'},
- {id:2,kind:'Trade',title:'Send Breece Hall for Justin Jefferson',sub:'Fills your WR2 hole, costs RB depth you can spare.',gain:6.8,detail:'Rest-of-season value +9%'},
- {id:3,kind:'Waiver',title:'Pick up Dalton Kincaid',sub:'TE streamer with a soft matchup next two weeks.',gain:2.2,detail:'+3.4 pts over your TE'},
+ {id:1,kind:'Waiver',title:'Pick up Bucky Irving',sub:'Drop your WR6. Covers two bye weeks.',gain:2.3,detail:'Starts at flex in both bye weeks'},
+ {id:2,kind:'Trade',title:'Send Breece Hall for Justin Jefferson',sub:'Fills your WR2 hole, costs RB depth you can spare.',gain:1.9,detail:'Rest-of-season value +9%'},
+ {id:3,kind:'Waiver',title:'Pick up Dalton Kincaid',sub:'TE streamer with a soft matchup next two weeks.',gain:3.4,detail:'Replaces your current TE'},
 ];
 function Radar(){
-  const [odds,setOdds]=useState(62);const [i,setI]=useState(0);const [done,setDone]=useState([]);const [sim,setSim]=useState(null);
+  const [odds,setOdds]=useState(0);const [i,setI]=useState(0);const [done,setDone]=useState([]);const [sim,setSim]=useState(null);
   const cur=MOVES[i];
   const next=()=>{setI(x=>x+1);setSim(null)};
-  const accept=()=>{setOdds(o=>clamp(o+cur.gain,0,99));setDone(d=>[...d,cur.id]);next()};
-  const simulate=()=>setSim(cur.gain);
-  const reset=()=>{setOdds(62);setI(0);setDone([]);setSim(null)};
+  const accept=()=>{setOdds(o=>clamp(o+cur.gain*10,0,100));setDone(d=>[...d,cur.id]);next()};
+  const simulate=()=>setSim(cur.gain*10);
+  const reset=()=>{setOdds(0);setI(0);setDone([]);setSim(null)};
   return html`<div className="relative z-10 flex flex-col h-full">
-    <div className="eyebrow mb-2">AI trade & waiver radar</div>
-    <h3 className="font-extrabold text-[22px] leading-tight tracking-tight">Every move scored against your playoff odds</h3>
-    <div className="flex items-center gap-4 mt-4"><${Ring} value=${sim!=null?clamp(odds+sim,0,99):odds}/>
+    <div className="eyebrow mb-2">Trade & waiver radar</div>
+    <h3 className="font-extrabold text-[22px] leading-tight tracking-tight">Every move scored by what it adds to your starters</h3>
+    <div className="flex items-center gap-4 mt-4"><${Ring} value=${sim!=null?clamp(odds+sim,0,100):odds}/>
       <div className="min-w-0"><div className="mono text-[12px] muted">Moves accepted</div><div className="mono text-[26px] font-bold">${done.length}<span className="text-[14px] muted">/${MOVES.length}</span></div>
-        ${sim!=null&&html`<div className="mono text-[12px] mint">simulated +${sim} pts of odds</div>`}</div></div>
+        ${sim!=null&&html`<div className="mono text-[12px] mint">preview: +${fmt(sim/10)} pts/wk</div>`}</div></div>
     <div className="relative mt-4" style=${{minHeight:158}}>
       <${AnimatePresence} mode="popLayout">
       ${cur?html`<${motion.div} key=${cur.id} className="rounded-2xl p-4" style=${{background:'linear-gradient(180deg,#10261D,#0C1B15)',border:'1px solid rgba(124,242,166,.2)'}}
         initial=${{opacity:0,y:30,scale:.94}} animate=${{opacity:1,y:0,scale:1}} exit=${{opacity:0,x:-80,rotate:-4}} transition=${{type:'spring',stiffness:260,damping:24}}>
-        <div className="flex items-center gap-2 mb-1.5"><span className="tag">${cur.kind}</span><span className="mono text-[11px] mint">+${cur.gain}% playoff odds</span></div>
+        <div className="flex items-center gap-2 mb-1.5"><span className="tag">${cur.kind}</span><span className="mono text-[11px] mint">+${fmt(cur.gain)} pts/wk to your starters</span></div>
         <div className="font-bold text-[16px] leading-snug">${cur.title}</div><div className="text-[13px] muted mt-1">${cur.sub}</div>
         <div className="mono text-[11.5px] dim mt-1">${cur.detail}</div>
         <div className="flex gap-2 mt-3.5"><button className="btn btn-mint btn-sm" onClick=${accept}>${Ico('Check',{size:14})}Accept Edge</button>
-          <button className="btn btn-ghost btn-sm" onClick=${simulate}>Simulate Trade</button>
+          <button className="btn btn-ghost btn-sm" onClick=${simulate}>Preview</button>
           <button className="btn btn-ghost btn-sm" onClick=${next} aria-label="Skip">Skip</button></div>
       <//>`:html`<${motion.div} key="end" className="rounded-2xl p-5 text-center" style=${{border:'1px dashed rgba(124,242,166,.3)'}} initial=${{opacity:0}} animate=${{opacity:1}}>
         <div className="font-bold">Radar clear</div><div className="text-[13px] muted mt-1">All sample moves reviewed.</div>
         <button className="btn btn-ghost btn-sm mt-3" onClick=${reset}>${Ico('RefreshCw',{size:13})}Run it again</button><//>`}
       <//>
     </div>
-    <p className="text-[11px] dim mt-auto pt-3">Sample roster and sample odds. Playoff odds in the real app come from simulating your remaining schedule.</p>
+    <p className="text-[11px] dim mt-auto pt-3">Sample roster and sample numbers. In the app, waiver and trade picks come from a stats model: each move's change to your best starting lineup, in points a week.</p>
   </div>`;
 }
 
-/* Card 4: ownership leverage scatter */
-function Leverage(){
+/* Card 4: floor and ceiling scatter (projection vs. big-week ceiling) */
+function FloorCeiling(){
   const [hover,setHover]=useState(null);const [pin,setPin]=useState(null);
-  const pool=SLATE.filter(p=>p.pos!=='DST');
+  const pool=SLATE.filter(p=>['QB','RB','WR','TE'].includes(p.pos));
   const W=440,H=300,pad={l:42,r:14,t:14,b:36};
-  const X=o=>pad.l+(o/26)*(W-pad.l-pad.r),Y=c=>pad.t+(1-(c-18)/(38-18))*(H-pad.t-pad.b);
-  const lev=p=>p.own<=10&&p.ceil>=28;
+  const X=v=>pad.l+((v-8)/(26-8))*(W-pad.l-pad.r),Y=c=>pad.t+(1-(c-18)/(38-18))*(H-pad.t-pad.b);
+  const big=p=>p.ceil>=30;
   const sel=pool.find(p=>p.id===(pin||hover));
   return html`<div className="relative z-10 flex flex-col h-full">
-    <div className="eyebrow mb-2">Ownership leverage matrix</div>
-    <h3 className="font-extrabold text-[22px] leading-tight tracking-tight">Find the high-ceiling players nobody owns</h3>
-    <svg viewBox=${'0 0 '+W+' '+H} className="w-full mt-3" role="img" aria-label="Scatter of ownership versus ceiling">
-      <rect x=${X(0)} y=${Y(38)} width=${X(10)-X(0)} height=${Y(28)-Y(38)} rx="10" fill="rgba(124,242,166,.08)" stroke="rgba(124,242,166,.35)" stroke-dasharray="4 5"/>
-      <text x=${X(0)+8} y=${Y(38)+16} fill="#7CF2A6" font-size="10" font-family="JetBrains Mono">LEVERAGE ZONE</text>
-      ${[0,5,10,15,20,25].map(v=>html`<g key=${'x'+v}><line x1=${X(v)} x2=${X(v)} y1=${pad.t} y2=${H-pad.b} stroke="rgba(255,255,255,.05)"/><text x=${X(v)} y=${H-18} fill="#5E7A6C" font-size="10" text-anchor="middle" font-family="JetBrains Mono">${v}%</text></g>`)}
+    <div className="eyebrow mb-2">Floor and ceiling</div>
+    <h3 className="font-extrabold text-[22px] leading-tight tracking-tight">See each player's bad week and big week, not just one number</h3>
+    <svg viewBox=${'0 0 '+W+' '+H} className="w-full mt-3" role="img" aria-label="Scatter of projected points versus ceiling">
+      <rect x=${X(8)} y=${Y(38)} width=${X(26)-X(8)} height=${Y(30)-Y(38)} rx="10" fill="rgba(124,242,166,.08)" stroke="rgba(124,242,166,.35)" stroke-dasharray="4 5"/>
+      <text x=${X(8)+8} y=${Y(38)+16} fill="#7CF2A6" font-size="10" font-family="JetBrains Mono">30+ POINT CEILING</text>
+      ${[10,14,18,22,26].map(v=>html`<g key=${'x'+v}><line x1=${X(v)} x2=${X(v)} y1=${pad.t} y2=${H-pad.b} stroke="rgba(255,255,255,.05)"/><text x=${X(v)} y=${H-18} fill="#5E7A6C" font-size="10" text-anchor="middle" font-family="JetBrains Mono">${v}</text></g>`)}
       ${[20,25,30,35].map(v=>html`<g key=${'y'+v}><line y1=${Y(v)} y2=${Y(v)} x1=${pad.l} x2=${W-pad.r} stroke="rgba(255,255,255,.05)"/><text x=${pad.l-8} y=${Y(v)+3} fill="#5E7A6C" font-size="10" text-anchor="end" font-family="JetBrains Mono">${v}</text></g>`)}
-      <text x=${(pad.l+W-pad.r)/2} y=${H-3} fill="#8FA89C" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono">Projected ownership</text>
+      <text x=${(pad.l+W-pad.r)/2} y=${H-3} fill="#8FA89C" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono">Projected pts</text>
       <text transform=${`translate(11 ${(pad.t+H-pad.b)/2}) rotate(-90)`} fill="#8FA89C" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono">Ceiling pts</text>
-      ${pool.map((p,i)=>{const on=lev(p);const act=(pin||hover)===p.id;return html`<g key=${p.id} onMouseEnter=${()=>setHover(p.id)} onMouseLeave=${()=>setHover(null)} onClick=${()=>setPin(pin===p.id?null:p.id)} style=${{cursor:'pointer'}} tabIndex="0" role="button" aria-label=${p.name+', '+p.own+'% owned, ceiling '+p.ceil} onKeyDown=${e=>{if(e.key==='Enter')setPin(pin===p.id?null:p.id)}}>
-        ${on&&html`<circle cx=${X(p.own)} cy=${Y(p.ceil)} r="7" fill="none" stroke="#7CF2A6" style=${{transformBox:'fill-box',transformOrigin:'center',animation:'pulse 2.2s infinite',animationDelay:(i%6)*.25+'s'}}/>`}
-        <circle cx=${X(p.own)} cy=${Y(p.ceil)} r=${act?7:4.6} fill=${on?'#7CF2A6':'#1C5E49'} stroke=${act?'#fff':on?'#B8FFD0':'#2C7A60'} stroke-width=${act?2:1}/></g>`})}
+      ${pool.map((p,i)=>{const on=big(p);const act=(pin||hover)===p.id;return html`<g key=${p.id} onMouseEnter=${()=>setHover(p.id)} onMouseLeave=${()=>setHover(null)} onClick=${()=>setPin(pin===p.id?null:p.id)} style=${{cursor:'pointer'}} tabIndex="0" role="button" aria-label=${p.name+', projected '+p.proj+', floor '+p.floor+', ceiling '+p.ceil} onKeyDown=${e=>{if(e.key==='Enter')setPin(pin===p.id?null:p.id)}}>
+        ${on&&html`<circle cx=${X(p.proj)} cy=${Y(p.ceil)} r="7" fill="none" stroke="#7CF2A6" style=${{transformBox:'fill-box',transformOrigin:'center',animation:'pulse 2.2s infinite',animationDelay:(i%6)*.25+'s'}}/>`}
+        <circle cx=${X(p.proj)} cy=${Y(p.ceil)} r=${act?7:4.6} fill=${on?'#7CF2A6':'#1C5E49'} stroke=${act?'#fff':on?'#B8FFD0':'#2C7A60'} stroke-width=${act?2:1}/></g>`})}
     </svg>
     <div className="rounded-xl px-3.5 py-3 mt-2 mono text-[12.5px]" style=${{background:'rgba(255,255,255,.04)',minHeight:48}} aria-live="polite">
-      ${sel?html`<span className="font-bold text-white">${sel.name}</span><span className="muted"> · ${sel.pos} · ${sel.own}% owned · ceiling ${sel.ceil} · </span><span className=${lev(sel)?'mint font-bold':'muted'}>${lev(sel)?'leverage play':'chalk'}</span>`:html`<span className="muted">Hover or tap a dot. Pulsing dots are low-owned with a high ceiling.</span>`}
+      ${sel?html`<span className="font-bold text-white">${sel.name}</span><span className="muted"> · ${sel.pos} · projected ${sel.proj} · bad week ${sel.floor} · big week </span><span className=${big(sel)?'mint font-bold':'muted'}>${sel.ceil}</span>`:html`<span className="muted">Hover or tap a dot. Pulsing dots have a 30+ point ceiling.</span>`}
     </div>
-    <p className="text-[11px] dim mt-2">Sample ownership and ceilings for an illustrative slate.</p>
+    <p className="text-[11px] dim mt-2">Sample projections. In the app, a player's floor and ceiling are the 10th and 90th percentile of 4,000 draws around his projection.</p>
   </div>`;
 }
 
@@ -579,7 +582,7 @@ function Bento({onOpenAuth}){
         ${cell('',html`<${StartSit} onOpenAuth=${onOpenAuth}/>`,0)}
         ${cell('',html`<${Bell}/>`,.08)}
         ${cell('',html`<${Radar}/>`,.04)}
-        ${cell('',html`<${Leverage}/>`,.12)}
+        ${cell('',html`<${FloorCeiling}/>`,.12)}
       </div>
     </div>
   </section>`;
@@ -701,7 +704,7 @@ function Sandbox({onOpenAuth}){
 /* ---------- EDGES (what is real) ---------- */
 function Edges(){
   const items=[
-   ['Layers','Sleeper & ESPN sync','Connect a Sleeper username or an ESPN league and see your own roster, scoring and standings.'],
+   ['Layers','Sleeper & ESPN sync','Paste a Sleeper league link or ID, or connect an ESPN league, and see your own roster, scoring and standings.'],
    ['Gauge','Start/Sit with a track record','Every pick is saved and graded after the games, so you can see how the calls actually did.'],
    ['Radar','Needs-aware trades','Trade suggestions look at what your roster is missing, not just raw point totals.'],
    ['Timer','Fast on big slates','Pre-loaded NFL data, so the boards and waiver lists open in a fraction of a second.']];
@@ -717,11 +720,11 @@ function Edges(){
 }
 
 /* ---------- PRICING ---------- */
-const PLANS=[
-  {id:'free',name:'Free',price:'$0',per:'forever',leagues:'Sync up to 2 leagues',blurb:'For anyone with one or two teams. Everything on this page, no card needed.',cta:'Start Free'},
-  {id:'manager',name:'Manager',price:'$6',per:'/month',yearly:'or $60 a year, two months free',leagues:'Sync 3 to 4 leagues',blurb:'For people juggling a few teams who need every lineup set in minutes.',cta:'Join the waitlist',featured:true},
-  {id:'commissioner',name:'Commissioner',price:'$12',per:'/month',yearly:'or $120 a year, two months free',leagues:'Sync 5 or more leagues',blurb:'For the player in a dozen leagues. No cap on how many you connect.',cta:'Join the waitlist'}];
-function Waitlist({plan}){
+/* League sync is free and unlimited. Pro is a waitlist only: no price, nothing in it built yet. Its waitlist reuses the
+   server's existing "manager" plan id (server.py _WAITLIST_PLANS), so the stored sign-ups keep working. */
+const PRO_PLAN='manager';
+const PRO_FEATURES=['Deeper player cards with the full "what moved it" breakdown','A deeper trade analyzer','A draft kit for next season','Daily Drive extras'];
+function Waitlist({plan,label}){
   const [email,setEmail]=useState('');const [st,setSt]=useState('idle');const [msg,setMsg]=useState('');
   const submit=async e=>{e.preventDefault();
     if(!/^\S+@\S+\.\S+$/.test(email)){setSt('err');setMsg('Enter an email like you@school.edu.');return}
@@ -729,9 +732,9 @@ function Waitlist({plan}){
     try{const r=await fetch('/api/waitlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email.trim(),plan})});
       if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.detail||'Something went wrong. Try again in a minute.')}
       setSt('done')}catch(x){setSt('err');setMsg(x.message)}};
-  if(st==='done')return html`<div className="text-[14px] font-semibold mint" role="status">You are on the list. We will email you when this plan opens.</div>`;
+  if(st==='done')return html`<div className="text-[14px] font-semibold mint" role="status">You are on the list. We will email you when ${label} opens.</div>`;
   return html`<form onSubmit=${submit} noValidate className="grid gap-2.5">
-    <label className="sr-only" htmlFor=${'wl-'+plan}>Email for the ${plan} plan waitlist</label>
+    <label className="sr-only" htmlFor=${'wl-'+plan}>Email for the ${label} waitlist</label>
     <input id=${'wl-'+plan} className="field" type="email" placeholder="you@email.com" value=${email} onChange=${e=>setEmail(e.target.value)} autoComplete="email"/>
     <button type="submit" className="btn btn-ghost w-full" disabled=${st==='busy'}>${st==='busy'?'Saving…':'Join the waitlist'}</button>
     ${st==='err'&&html`<div className="text-[13px]" style=${{color:'var(--bad)'}} role="alert">${msg}</div>`}
@@ -740,21 +743,27 @@ function Waitlist({plan}){
 function Pricing({onOpenAuth}){
   return html`<section id="pricing" className="gutter py-16 sm:py-24">
     <div className="wrap">
-      <div className="max-w-[680px] mb-10"><div className="eyebrow mb-3">Plans for every league count</div>
-        <h2 className="font-extrabold tracking-[-0.03em] leading-[1.04] text-[clamp(30px,4.6vw,52px)]">Same tools on every plan. <span className="hl">Pay only if you run a lot of teams.</span></h2>
-        <p className="muted text-[16px] mt-4">Start free with two leagues. If you manage more, the paid plans raise how many leagues you can sync. The paid plans are not open yet: join the waitlist and we will email you first.</p></div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3 items-stretch">
-        ${PLANS.map((p,i)=>html`<${motion.div} key=${p.id} ...${reveal} transition=${{...reveal.transition,delay:i*.08}} className="h-full">
-          <div className="card p-6 sm:p-7 h-full flex flex-col" style=${p.featured?{borderColor:'rgba(124,242,166,.45)',boxShadow:'0 30px 90px -30px rgba(74,222,128,.35)'}:null}>
-            <div className="flex items-center justify-between mb-5"><div className="font-extrabold text-[20px]">${p.name}</div>${p.id!=='free'?html`<span className="tag">Coming soon</span>`:null}</div>
-            <div className="flex items-end gap-1.5"><span className="font-extrabold tracking-[-0.03em] text-[48px] leading-none">${p.price}</span><span className="muted text-[14px] pb-1.5">${p.per}</span></div>
-            <div className="dim text-[12.5px] mt-1.5 min-h-[18px]">${p.yearly||''}</div>
-            <div className="mt-5 flex items-center gap-2.5 font-bold text-[15px]">${Ico('Layers',{size:17,color:'#7CF2A6'})}${p.leagues}</div>
-            <p className="muted text-[14px] mt-3 mb-6">${p.blurb}</p>
-            <div className="mt-auto">${p.id==='free'?html`<${Magnetic} className="btn btn-mint w-full" onClick=${()=>onOpenAuth('signup')}>${p.cta} ${Ico('ArrowRight',{size:16})}<//>`:html`<${Waitlist} plan=${p.id}/>`}</div>
-          </div><//>`)}
+      <div className="max-w-[680px] mb-10"><div className="eyebrow mb-3">Plans</div>
+        <h2 className="font-extrabold tracking-[-0.03em] leading-[1.04] text-[clamp(30px,4.6vw,52px)]">Every league, free. <span className="hl">Pro is coming soon.</span></h2>
+        <p className="muted text-[16px] mt-4">Connect every Sleeper and ESPN league you play in, free. Pro will add extras on top. It is not open yet: join the waitlist and we will email you first.</p></div>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 items-stretch max-w-[880px]">
+        <${motion.div} ...${reveal} className="h-full">
+          <div className="card p-6 sm:p-7 h-full flex flex-col">
+            <div className="flex items-center justify-between mb-5"><div className="font-extrabold text-[20px]">Free</div></div>
+            <div className="flex items-end gap-1.5"><span className="font-extrabold tracking-[-0.03em] text-[48px] leading-none">$0</span><span className="muted text-[14px] pb-1.5">forever</span></div>
+            <div className="mt-5 flex items-center gap-2.5 font-bold text-[15px]">${Ico('Layers',{size:17,color:'#7CF2A6'})}Sync every league you play in</div>
+            <p className="muted text-[14px] mt-3 mb-6">Start/Sit, waivers, trades, live scores and the Big Board for every league you connect. No card needed.</p>
+            <div className="mt-auto"><${Magnetic} className="btn btn-mint w-full" onClick=${()=>onOpenAuth('signup')}>Start Free ${Ico('ArrowRight',{size:16})}<//></div>
+          </div><//>
+        <${motion.div} ...${reveal} transition=${{...reveal.transition,delay:.08}} className="h-full">
+          <div className="card p-6 sm:p-7 h-full flex flex-col" style=${{borderColor:'rgba(124,242,166,.45)',boxShadow:'0 30px 90px -30px rgba(74,222,128,.35)'}}>
+            <div className="flex items-center justify-between mb-5"><div className="font-extrabold text-[20px]">Pro</div><span className="tag">Coming soon</span></div>
+            <div className="font-bold text-[15px]">Planned for Pro, not built yet:</div>
+            <ul className="grid gap-2 mt-3 mb-6">${PRO_FEATURES.map(f=>html`<li key=${f} className="flex items-start gap-2.5 text-[14px] muted">${Ico('Check',{size:16,color:'#7CF2A6'})}<span>${f}</span></li>`)}</ul>
+            <div className="mt-auto"><${Waitlist} plan=${PRO_PLAN} label="Pro"/></div>
+          </div><//>
       </div>
-      <p className="dim text-[12.5px] mt-5">Prices are in US dollars and may change before the paid plans open.</p>
+      <p className="dim text-[12.5px] mt-5">Pro has no price yet. League sync is free and unlimited.</p>
     </div>
   </section>`;
 }
@@ -777,7 +786,7 @@ function Final({onOpenAuth}){
 function Footer(){
   return html`<footer className="gutter pb-12"><div className="wrap pt-8 flex flex-wrap items-center justify-between gap-4" style=${{borderTop:'1px solid rgba(255,255,255,.07)'}}>
     <div className="flex items-center gap-2.5"><${Logo} size=${28}/><span className="font-extrabold">Lineup Lab</span></div>
-    <div className="mono text-[12px] dim max-w-[560px]">Lineup Lab is an independent fantasy football tool. Not affiliated with the NFL, Sleeper, ESPN or Yahoo. Numbers on this page come from a sample slate.</div>
+    <div className="mono text-[12px] dim max-w-[560px]">Lineup Lab is an independent fantasy football tool. Not affiliated with the NFL, Sleeper or ESPN. Numbers on this page come from a sample slate.</div>
     <div className="flex gap-5 text-[13px]"><a className="muted no-underline hover:text-white" href="#product">Product</a><a className="muted no-underline hover:text-white" href="#sandbox">Try it</a><a className="muted no-underline hover:text-white" href="/play">Play The Daily Drive</a><a className="muted no-underline hover:text-white" href=${APP_URL}>Open app</a></div>
   </div></footer>`;
 }

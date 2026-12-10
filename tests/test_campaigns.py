@@ -124,6 +124,86 @@ class SignupSourceTests(Base):
         self.google(True, app=True).assert_not_called()
 
 
+class CleanSourceTests(unittest.TestCase):
+    def test_keeps_short_lowercase_labels(self):
+        for raw, want in (("tiktok", "tiktok"), ("  YouTube_Shorts-12 ", "youtube_shorts-12"), ("x" * 40, "x" * 40)):
+            self.assertEqual(cp.clean_source(raw), want)
+
+    def test_drops_anything_else(self):
+        for raw in (None, "", "   ", "x" * 41, "tik tok", "a.b", "<script>", "café", "a/b", "a%20b", 5, ["tiktok"], {"a": 1}):
+            self.assertIsNone(cp.clean_source(raw), repr(raw))
+
+
+class SignupBodySourceTests(Base):
+    """?src= / utm_source kept by the browser and sent with sign-up (static/app.js signupSource)."""
+
+    def signup(self, **extra):
+        server._RATE_BUCKETS.clear()
+        body = {"username": "abc", "email": "a@b.co", "password": "long-Passw0rd!", **extra}
+        with mock.patch.object(db, "create_user", return_value={"id": 7, "username": "a", "email": "a@b.co"}), \
+             mock.patch.object(db, "create_session", return_value="t"), \
+             mock.patch.object(server, "_send_verification", return_value="sent"), \
+             mock.patch.object(db, "set_signup_source") as s:
+            r = self.c.post("/api/auth/signup", json=body)
+        self.assertEqual(r.status_code, 200)
+        return s
+
+    def test_a_clean_source_is_stored_lowercased(self):
+        self.signup(source=" TikTok-Bio ").assert_called_once_with(7, "tiktok-bio")
+
+    def test_a_bad_or_missing_source_is_dropped_and_signup_still_works(self):
+        for extra in ({}, {"source": None}, {"source": ""}, {"source": "x" * 41}, {"source": "a b"}, {"source": 12},
+                      {"source": ["tiktok"]}):
+            self.signup(**extra).assert_not_called()
+
+    def test_the_campaign_cookie_wins_over_the_body(self):
+        self.c.cookies.set(cp.SOURCE_COOKIE, NAME)
+        self.signup(source="youtube").assert_called_once_with(7, NAME)
+
+    def test_a_forged_cookie_falls_back_to_the_body(self):
+        self.c.cookies.set(cp.SOURCE_COOKIE, "forged")
+        self.signup(source="youtube").assert_called_once_with(7, "youtube")
+
+    def test_stored_by_the_real_db_call(self):
+        conn = mock.MagicMock()
+        with mock.patch.object(db, "_conn") as c:
+            c.return_value.__enter__.return_value = conn
+            self.assertTrue(cp.remember_source({"id": 3}, None, "Reddit"))
+        sql, args = conn.execute.call_args[0]
+        self.assertIn("SET signup_source = %s", sql)
+        self.assertIn("signup_source IS NULL", sql)          # first source wins, never overwritten
+        self.assertEqual(args, ("reddit", 3))
+
+
+class GoogleSourceTests(Base):
+    def start(self, query):
+        with mock.patch.object(server.oauth_layer, "google_authorize_url", return_value="https://accounts.example/x"):
+            return self.c.get("/api/auth/google/start" + query)
+
+    def test_start_keeps_a_clean_src_for_web_only(self):
+        self.assertIn(f"{cp.SOURCE_CLAIM_COOKIE}=youtube", self.start("?src=YouTube").headers["set-cookie"])
+        self.c.cookies.clear()
+        for q in ("", "?src=a%20b", "?src=" + "x" * 41, "?app=1&src=youtube"):
+            self.assertNotIn(cp.SOURCE_CLAIM_COOKIE, self.start(q).headers.get("set-cookie", ""), q)
+            self.c.cookies.clear()
+
+    def callback(self, created=True):
+        self.c.cookies.set(server.OAUTH_STATE_COOKIE, "st")
+        self.c.cookies.set(cp.SOURCE_CLAIM_COOKIE, "youtube")
+        with mock.patch.object(server.oauth_layer, "google_exchange_code", return_value={"provider_id": "g", "email": "a@b.co"}), \
+             mock.patch.object(db, "find_or_create_oauth_user", return_value={"id": 9, "username": "a", "email": "a@b.co", "just_created": created}), \
+             mock.patch.object(db, "create_session", return_value="t"), mock.patch.object(server, "_notify_welcome"), \
+             mock.patch.object(db, "set_signup_source") as s:
+            r = self.c.get("/api/auth/google/callback?code=c&state=st")
+        return r, s
+
+    def test_callback_stores_the_kept_src_for_a_new_account_and_clears_it(self):
+        r, s = self.callback()
+        s.assert_called_once_with(9, "youtube")
+        self.assertIn(f'{cp.SOURCE_CLAIM_COOKIE}=""', r.headers.get("set-cookie", ""))
+        self.callback(created=False)[1].assert_not_called()
+
+
 class ReportTests(unittest.TestCase):
     def test_numbers_and_unknowns(self):
         stats = {NAME: {"ios": 40, "other": 10, "signups": 6, "mature": 4, "returned": 1}}

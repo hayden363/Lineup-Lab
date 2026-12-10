@@ -9,6 +9,8 @@ What each number can and can't say:
   * installs: Apple's total for the campaign link, typed in by hand (App Store Connect > Analytics). Apple counts
     downloads within 24 hours of the tap and hides small numbers. Unknown stays unknown.
   * signups / returned: WEB accounts only. The iOS app is a separate cookie jar, so an app signup can't be matched.
+  * signup_source: the /get/ campaign cookie if there is one, else the ?src= or utm_source the browser kept from its
+    first visit (clean_source). The report below lists CAMPAIGNS only; any other source is in users.signup_source.
   * returned: last seen 7 or more days after signing up, out of accounts at least 14 days old.
 
     .venv/bin/python -m engine.campaigns --spend tiktok-test1=50 --installs tiktok-test1=14
@@ -25,9 +27,11 @@ from . import db
 APP_STORE_URL = "https://apps.apple.com/app/lineup-lab-fantasy-football/id6836119473"
 CAMPAIGNS = ("tiktok-test1", "tiktok-bio", "instagram-bio")      # add one line per new ad or link
 SOURCE_COOKIE = "ll_src"
+SOURCE_CLAIM_COOKIE = "ll_src_claim"     # carries a ?src= value through Google sign-in (10 minutes)
 SOURCE_MAX_AGE = 30 * 24 * 3600
 DAY = 24 * 3600
 _IOS = re.compile(r"iPhone|iPad|iPod", re.I)
+_SOURCE_OK = re.compile(r"[a-z0-9_-]{1,40}")
 _BOT = re.compile(r"bot|crawl|spider|preview|facebookexternalhit|bytespider|slurp|curl|python|headless", re.I)
 
 
@@ -66,12 +70,23 @@ def record_click(campaign, device, now=None):
         return False
 
 
-def remember_source(user, cookie_value):
-    """Note which campaign a brand-new web account came from. Never raises: sign-up must not depend on it."""
-    if not known(cookie_value):
+def clean_source(value):
+    """A source the visitor's own browser sent (?src= or utm_source from its first visit). Lowercased, then kept only
+    if it is 1 to 40 of a-z, 0-9, _ and -. Anything else, or no value, is None. It's a label, never trusted further."""
+    if not isinstance(value, str):
+        return None
+    v = value.strip().lower()
+    return v if _SOURCE_OK.fullmatch(v) else None
+
+
+def remember_source(user, cookie_value, claimed=None):
+    """Note where a brand-new web account came from: the /get/ campaign cookie wins, else the browser's own
+    ?src= / utm_source (cleaned). Never raises: sign-up must not depend on it."""
+    source = cookie_value if known(cookie_value) else clean_source(claimed)
+    if not source:
         return False
     try:
-        db.set_signup_source(user["id"], cookie_value)
+        db.set_signup_source(user["id"], source)
         return True
     except Exception as e:
         print(f"[campaigns] couldn't save a signup source: {type(e).__name__}")

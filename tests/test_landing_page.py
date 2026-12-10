@@ -105,11 +105,20 @@ class WaitlistTest(unittest.TestCase):
         self.assertEqual(codes[:10], [200] * 10)
         self.assertEqual(codes[10], 429)
 
-    def test_page_offers_three_plans_and_start_free(self):
+    def test_page_offers_free_unlimited_sync_and_a_pro_waitlist(self):
         js = open(os.path.join(ROOT, "static", "landing.js")).read()
-        for needle in ("Sync up to 2 leagues", "Sync 3 to 4 leagues", "Sync 5 or more leagues", "/api/waitlist"):
+        for needle in ("Sync every league you play in", "Coming soon", "/api/waitlist", "PRO_PLAN='manager'"):
             self.assertIn(needle, js)
-        self.assertNotIn("Free Trial", js)
+        for gone in ("Free Trial", "Sync up to 2 leagues", "Sync 3 to 4 leagues", "Sync 5 or more leagues", "two leagues",
+                     "'$6'", "'$12'"):
+            self.assertNotIn(gone, js)
+        self.assertIn("manager", server._WAITLIST_PLANS)      # the Pro card's plan id is one the server accepts
+
+    def test_page_makes_no_claims_the_app_cannot_back(self):
+        js = open(os.path.join(ROOT, "static", "landing.js")).read().lower()
+        for claim in ("krillion", "playoff odds", "monte carlo", "10,000", "10k sims", "ownership", "leverage play",
+                      "ai trade", "sleeper username", "yahoo"):
+            self.assertNotIn(claim, js)
 
 
 class OwnerNoticeTest(unittest.TestCase):
@@ -132,13 +141,13 @@ class OwnerNoticeTest(unittest.TestCase):
         self.assertEqual(r, "sent")
         to, subject, text, body = self.sent[0]
         self.assertEqual(to, "owner@example.com")
-        self.assertEqual(subject, "Lineup Lab waitlist: 6 requests (4 Manager, 2 Commissioner)")
-        self.assertIn("fan@example.com joined the Manager (3-4 leagues) waitlist", text)
+        self.assertEqual(subject, "Lineup Lab waitlist: 6 requests (4 Pro, 2 Commissioner)")
+        self.assertIn("fan@example.com joined the Pro (coming soon) waitlist", text)
         self.assertIn("Waiting right now: 6 total", text)
 
     def test_singular_subject(self):
         subject, _, _ = self.W.build("manager", "a@b.co", {"manager": 1})
-        self.assertEqual(subject, "Lineup Lab waitlist: 1 request (1 Manager, 0 Commissioner)")
+        self.assertEqual(subject, "Lineup Lab waitlist: 1 request (1 Pro, 0 Commissioner)")
 
     def test_html_escapes_the_address(self):
         _, _, body = self.W.build("manager", "<b>x</b>@e.com", self.COUNTS)

@@ -33,7 +33,7 @@ Paste-ready. Character limits from App Store Connect are in brackets.
 > The pickups that actually beat your bench, ranked for your roster.
 >
 > TRADES
-> See which offers raise your playoff odds before you hit accept.
+> See what each offer does to your starting lineup before you hit accept.
 >
 > LIVE SCORES
 > Follow every one of your players during every game.
