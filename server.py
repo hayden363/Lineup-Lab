@@ -2323,9 +2323,10 @@ class PlayCheck(BaseModel):
 
 
 @app.get("/api/play/daily", dependencies=[Depends(play_rate_limit)])
-def play_daily(date: Optional[str] = None):
+def play_daily(request: Request, date: Optional[str] = None):
     key, puzzle = _play_puzzle(date)
-    return _clean({"date": key, "today": daily_drive.today_et().isoformat(),
+    return _clean({"date": key, "today": daily_drive.today_et().isoformat(), "number": daily_drive.drive_number(key),
+                   "share_url": f"{security.public_base_url(request.base_url)}/play?src={daily_drive.SHARE_SRC}",
                    "prompts": [daily_drive.public_view(p) for p in puzzle["prompts"]]})
 
 

@@ -65,9 +65,20 @@
     return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
   }
   function yardsOf(tiers) { return tiers.reduce(function (a, t) { return a + (t ? TIER[t][1] : 0); }, 0); }
-  function shareText(date, tiers) {
-    return "The Daily Drive · " + prettyDate(date) + " · " + yardsOf(tiers) + " yds\n" +
-      tiers.map(function (t) { return t ? TIER[t][2] : SACK; }).join("") + "\nlineup-lab-awdv.onrender.com/play";
+  // The shared text (engine/daily_drive.share_text builds the same): drive number, yards, the emoji row, the rarest
+  // pick when the server has real rarity for it (never a name: the share stays spoiler-free), then the link.
+  function shareUrl(puzzle) {         // the server sends its configured public link; this origin only if it didn't
+    return puzzle.share_url || (window.location ? window.location.origin : "") + "/play?src=dd-share";
+  }
+  function rarestShareLine(r) {
+    if (!r || r.pct == null || !r.players) return "";
+    return "Rarest pick: " + (r.players < 10 ? r.n + " of " + r.players + " players" : r.pct + "% of players") + " had it";
+  }
+  function shareText(puzzle, tiers, rarest) {
+    var n = puzzle.number || (window.DDTitle && window.DDTitle.dayNumber ? window.DDTitle.dayNumber(puzzle.date) : 0);
+    var head = n > 0 ? "The Daily Drive #" + n : "The Daily Drive · " + prettyDate(puzzle.date);
+    return [head + " · " + yardsOf(tiers) + " yds", tiers.map(function (t) { return t ? TIER[t][2] : SACK; }).join(""),
+      rarestShareLine(rarest), shareUrl(puzzle)].filter(Boolean).join("\n");
   }
   function countUp(el, to, ms, prefix, from, suffix) {
     prefix = prefix || ""; from = from || 0; suffix = suffix || "";
@@ -500,7 +511,14 @@
     };
   }
   function copyText(text, btn) {
-    function done(ok) { btn.textContent = ok ? "Copied" : "Press and hold the card to copy"; setTimeout(function () { btn.textContent = "Copy result"; }, 2000); }
+    var label = btn.getAttribute("data-label") || btn.textContent;
+    btn.setAttribute("data-label", label);
+    function done(ok) {
+      btn.textContent = ok ? "Copied" : "Press and hold the card to copy";
+      btn.classList.toggle("copied", !!ok);
+      if (ok) announce("Result copied to the clipboard.");
+      setTimeout(function () { btn.textContent = label; btn.classList.remove("copied"); }, 2000);
+    }
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(fallbackCopy(text)); });
     } else done(fallbackCopy(text));
@@ -775,10 +793,14 @@
     return box;
   }
   function ansName(a) { return typeof a === "string" ? a : (a && a.name) || ""; }
-  function shareResult(text, btn) {   // the iOS app's share sheet, else the phone share sheet, else copy
+  function shareResult(text, btn) {   // the iOS app's share sheet, else the browser's share sheet, else copy
     if (nativeCall("share", text)) return;
-    var coarse = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
-    if (coarse && navigator.share) { navigator.share({ text: text }).catch(function () { copyText(text, btn); }); return; }
+    if (navigator.share) {
+      navigator.share({ text: text }).catch(function (e) {
+        if (!e || e.name !== "AbortError") copyText(text, btn);   // closing the share sheet is not a failure
+      });
+      return;
+    }
     copyText(text, btn);
   }
   // ---------------------------------------------------------------- after the game: how rare each pick was + your league
@@ -802,7 +824,7 @@
     var filled = false;
     return {
       box: box,
-      fill: function (arr, rareLine) {
+      fill: function (arr, rareLine, onBest) {
         if (!arr || !arr.length || filled) return;
         filled = true;
         var best = null;
@@ -811,12 +833,13 @@
           if (r && r.pct != null && r.players >= 2 && (!best || r.pct < best.r.pct)) best = { r: r, i: i };
         });
         if (rareLine && best) rareLine.textContent = "Rarest pick: " + rec.names[best.i] + ", " + rarityText(best.r) + ".";
+        if (onBest && best) onBest(best.r);
       }
     };
   }
-  function leagueCard(date, text) {
+  function leagueCard(boardReq, getText) {
     var box = h("div", { "class": "dd-card dd-league", style: "display:none" });
-    api("/api/play/league-board?date=" + encodeURIComponent(date)).then(function (j) {
+    boardReq.then(function (j) {
       if (!j || !j.signed_in || !j.leagues || !j.leagues.length) return;
       j.leagues.forEach(function (lg) {
         var sec = h("div", { "class": "dd-league-sec" },
@@ -829,7 +852,7 @@
           var btn = h("button", { "class": "dd-btn alt", type: "button" }, "Post my drive to League Chat");
           btn.addEventListener("click", function () {
             btn.disabled = true; btn.textContent = "Posting...";
-            postJson("/api/chat/messages", { platform: lg.platform, league_id: lg.league_id, body: text }).then(function (r) {
+            postJson("/api/chat/messages", { platform: lg.platform, league_id: lg.league_id, body: getText() }).then(function (r) {
               btn.textContent = r.status === 200 ? "Posted to League Chat" : "Couldn't post. Try again";
               if (r.status !== 200) btn.disabled = false;
             }).catch(function () { btn.disabled = false; btn.textContent = "Couldn't post. Try again"; });
@@ -842,14 +865,36 @@
     }).catch(function () { /* the league card is a bonus: no card on any failure */ });
     return box;
   }
+  // After a finished drive: signed out -> sign up; signed in with no connected league -> the app's connect step
+  // (proceedPastGate in app.js shows it to any signed-in account with no league). A connected league, an unknown
+  // state or any failure shows nothing. Start/sit is free and Sleeper and ESPN leagues both connect in Settings.
+  var GROW_LINE = "Play every day, then win your league on Sunday: free start/sit for your Sleeper or ESPN league.";
+  function growCard(boardReq) {
+    var box = h("div", { "class": "dd-card dd-grow", style: "display:none" });
+    boardReq.then(function (j) {
+      var btn = null;
+      if (j && j.signed_in === false) btn = h("a", { "class": "dd-btn dd-link", href: "/?auth=signup&src=dd-endscreen" }, "Sign up free");
+      else if (j && j.signed_in === true && j.available === true && j.leagues && j.leagues.length === 0)
+        btn = h("a", { "class": "dd-btn dd-link", href: "/?src=dd-endscreen" }, "Connect your league");
+      if (!btn) return;
+      box.appendChild(h("p", null, GROW_LINE));
+      box.appendChild(btn);
+      box.style.display = "";
+    }).catch(function () { /* no card on any failure */ });
+    return box;
+  }
   // The end screen (owner 2026-11-17): a Wordle-style top (yards, the 7-play emoji row, Share), then tabs:
   // Leaderboard / Answers / My stats. Two columns on a desktop screen, one on a phone.
   function showResults(puzzle, rec) {
     var date = puzzle.date, today = puzzle.today === date;
     var streak = today ? streakNow(date) : 0;
-    var text = shareText(date, rec.tiers);
+    var rarest = null;                     // filled in once the server's rarity for this drive arrives
+    function text() { return shareText(puzzle, rec.tiers, rarest); }
+    function gotRarest(r) { rarest = r; }
     var share = h("button", { "class": "dd-btn", type: "button" }, "Share result");
-    share.addEventListener("click", function () { shareResult(text, share); });
+    share.addEventListener("click", function () { shareResult(text(), share); });
+    var boardReq = api("/api/play/league-board?date=" + encodeURIComponent(date));
+    boardReq.catch(function () { return null; });
     var num = h("div", { "class": "dd-fin" }, "0");
     var beat = h("p", { "class": "dd-beat" });
     var emo = h("div", { "class": "dd-emo", role: "img", "aria-label": "Your drive: " + rec.tiers.map(function (t, i) { return "play " + (i + 1) + " " + (t ? TIER[t][0] : "sacked"); }).join(", ") });
@@ -867,7 +912,7 @@
       num, h("div", { "class": "dd-small dd-of" }, "yards of " + MAX_YARDS), emo, beat, rareLine, share);
     var chart = h("div", { "class": "dd-card dd-total" }, h("h2", null, "Drive chart"), driveChart(rec.tiers), legend());
     var panes = {
-      board: h("div", { "class": "dd-pane" }, today ? leagueCard(date, text) : null, lbNew(false)),
+      board: h("div", { "class": "dd-pane" }, today ? leagueCard(boardReq, text) : null, lbNew(false)),
       answers: h("div", { "class": "dd-pane" }, plays.box, h("div", { "class": "dd-card" }, h("h2", null, "Every answer, by play"), rev)),
       me: h("div", { "class": "dd-pane" }, statsBox, drivesBox)
     };
@@ -885,7 +930,7 @@
     var want = lsGet("dd.tab"); pick(panes[want] ? want : "board");
     mount(topBar(streak ? h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak)) : null),
       h("div", { "class": "dd-results" },
-        h("div", { "class": "dd-res-l" }, sum,
+        h("div", { "class": "dd-res-l" }, sum, growCard(boardReq),
           h("div", { "class": "dd-row" }, h("button", { "class": "dd-btn alt", type: "button", onclick: practice }, "Practice mode"),
             h("a", { "class": "dd-btn alt dd-link", href: "/" }, "Open Lineup Lab")), wide ? chart : null),
         h("div", { "class": "dd-res-r" }, tabs, panes.board, panes.answers, panes.me)),
@@ -898,7 +943,7 @@
     // Today's answer sheets unlock only after the signed-in player's score is saved, so ask for them after the save.
     var saving = submitScore(puzzle, rec);
     saving.then(function (saved) {
-      if (saved && saved.rarity) plays.fill(saved.rarity, rareLine);
+      if (saved && saved.rarity) plays.fill(saved.rarity, rareLine, gotRarest);
       loadBoard(date);
       return (saved && saved.stats ? Promise.resolve(saved.stats) : fetchStats(date));
     }).then(function (st) {
@@ -920,7 +965,7 @@
         x.r.tiers.forEach(function (tr) { (tr.details || []).forEach(function (d) { if (d && d.name === mine && d.pct != null) hit = d; }); });
         return rec.tiers[x.i] && hit ? { n: hit.n, players: hit.players, pct: hit.pct } : null;
       });
-      plays.fill(fromSheets, rareLine);
+      plays.fill(fromSheets, rareLine, gotRarest);
       all.forEach(function (x) {
         var t = rec.tiers[x.i], mine = rec.names[x.i];
         var d = h("details", null, h("summary", null, h("span", null, x.r.text), h("span", null, t ? TIER[t][2] : SACK)));

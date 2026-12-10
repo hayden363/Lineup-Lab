@@ -395,3 +395,9 @@ html.in-app { --nav-h: 0px; --stage-top: 8px; }
 .dd-league { margin-bottom: 14px; }
 .dd-league-sec + .dd-league-sec { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); }
 .dd-league .dd-btn { margin-top: 10px; width: 100%; }
+
+/* ---- after the game: Copied confirmation + the connect-your-league card (2026-12-09) ---- */
+.dd-btn.copied { background: var(--accent-dim); color: var(--on-accent); }
+.dd-grow { border-left: 4px solid var(--accent); }
+.dd-grow p { margin: 0 0 10px; color: var(--text); line-height: 1.4; }
+.dd-grow .dd-btn { width: 100%; }

@@ -336,9 +336,9 @@ class MatchingTests(unittest.TestCase):
 
     def test_share_card_is_spoiler_free(self):
         s = dd.share_text("2026-11-16", [6, 3, 0, 4, 2, 5, 3])
-        self.assertEqual(s.splitlines()[0], "The Daily Drive · Nov 16 · 320 yds")
+        self.assertEqual(s.splitlines()[0], "The Daily Drive #1 · 320 yds")
         self.assertEqual(s.splitlines()[1], "\U0001F3C8\u26D3\uFE0F\u274C\U0001F680\u26A1\U0001F4A3\u26D3\uFE0F")
-        self.assertTrue(s.endswith("/play"))
+        self.assertTrue(s.endswith("/play?src=dd-share"))
 
 
 class EndpointTests(unittest.TestCase):
@@ -931,7 +931,7 @@ class PlayVisualTest(unittest.TestCase):
         for name in ("Checkdown", "Quick Slant", "Chain Mover", "Chunk Play", "Bomb", "Highlight Reel TD"):
             self.assertIn(name, js)                               # the six plays
         self.assertIn("DDField.create", js)                       # the field scene lives in play-field.js
-        self.assertLess(len(js) + len(css) + len(self._r("static/play-field.js")), 215_000)              # stays light (190k -> 200k for the NFL field + pixel players Nov 16; 215k for the desktop columns, podium leaderboard and tabbed end screen Nov 17)
+        self.assertLess(len(js) + len(css) + len(self._r("static/play-field.js")), 220_000)              # stays light (190k -> 200k for the NFL field + pixel players Nov 16; 215k for the desktop columns, podium leaderboard and tabbed end screen Nov 17; 220k for the richer share + connect-your-league card Dec 9)
 
 
 if __name__ == "__main__":

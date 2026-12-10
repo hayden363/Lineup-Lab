@@ -734,12 +734,35 @@ def reveal_view(prompt):
     return {"id": prompt["id"], "text": prompt["text"], "tiers": tiers}
 
 
-def share_text(date_str, tiers, base_url="lineup-lab-awdv.onrender.com"):
-    """Spoiler-free share card. `tiers` = per-prompt tier numbers, 0 for Sacked."""
+DRIVE_START = "2026-11-16"   # The Daily Drive went live at /play on this date: Drive #1
+SHARE_SRC = "dd-share"       # ?src= tag on every shared link (kept as users.signup_source on sign-up)
+
+
+def drive_number(date_str):
+    """The day's drive number, counting DRIVE_START as #1; None for a date before launch."""
+    n = (dt.date.fromisoformat(date_str) - dt.date.fromisoformat(DRIVE_START)).days + 1
+    return n if n >= 1 else None
+
+
+def rarest_line(r):
+    """'Rarest pick: 4% of players had it' from a rarity dict {n, players, pct}; small days use the raw count."""
+    if not r or r.get("pct") is None or not r.get("players"):
+        return ""
+    if r["players"] < 10:
+        return f"Rarest pick: {r['n']} of {r['players']} players had it"
+    return f"Rarest pick: {r['pct']}% of players had it"
+
+
+def share_text(date_str, tiers, base_url="https://lineup-lab-awdv.onrender.com", rarest=None):
+    """Spoiler-free share card (static/play.js shareText builds the same text). `tiers` = per-prompt tier numbers,
+    0 for Sacked; `rarest` = the rarity dict of the player's rarest pick, or None to leave that line out."""
+    n = drive_number(date_str)
     d = dt.date.fromisoformat(date_str)
+    head = f"The Daily Drive #{n}" if n else f"The Daily Drive · {d.strftime('%b')} {d.day}"
     yards = sum(TIERS[t][1] for t in tiers if t)
     squares = "".join(TIERS[t][2] if t else SACKED_EMOJI for t in tiers)
-    return f"The Daily Drive · {d.strftime('%b')} {d.day} · {yards} yds\n{squares}\n{base_url}/play"
+    lines = [f"{head} · {yards} yds", squares, rarest_line(rarest), f"{base_url.rstrip('/')}/play?src={SHARE_SRC}"]
+    return "\n".join(x for x in lines if x)
 
 
 # ----------------------------------------------------------------------------------------------- dates
