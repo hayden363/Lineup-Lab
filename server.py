@@ -412,7 +412,10 @@ def signup(req: SignupRequest, request: Request, response: Response):
         user = db.create_user(req.username, req.email, req.password)
     except db.AuthError as e:
         raise HTTPException(400, str(e))
-    campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE), req.source)
+    if campaigns_layer.in_app(request.headers.get("user-agent")):
+        campaigns_layer.remember_source(user, None, campaigns_layer.APP_SOURCE)
+    else:
+        campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE), req.source)
     _set_session_cookie(request, response, db.create_session(user["id"]))
     return {**user, "verification_email": _send_verification(request, user)}
 
@@ -525,7 +528,8 @@ def auth_apple_native(req: AppleNativeRequest, request: Request, response: Respo
         print(f"[oauth] apple sign-in failed: {e}")
         raise HTTPException(400, "Sign in with Apple didn't work. Please try again.")
     _set_session_cookie(request, response, db.create_session(user["id"]))
-    if user.get("just_created"):
+    if user.get("just_created"):    # this route is only the iOS app's
+        campaigns_layer.remember_source(user, None, campaigns_layer.APP_SOURCE)
         background.add_task(_notify_welcome, security.public_base_url(request.base_url), user)
     return {"status": "ok", "created": bool(user.get("just_created"))}
 
@@ -557,7 +561,9 @@ def oauth_google_callback(request: Request, response: Response, background: Back
         print(f"[oauth] google sign-in failed: {e}")
         return RedirectResponse(url="/?oauth_error=1")
     session_token = db.create_session(user["id"])
-    if user.get("just_created") and not request.cookies.get(OAUTH_APP_COOKIE):    # web accounts only
+    if user.get("just_created") and request.cookies.get(OAUTH_APP_COOKIE):
+        campaigns_layer.remember_source(user, None, campaigns_layer.APP_SOURCE)
+    elif user.get("just_created"):
         campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE),
                                         request.cookies.get(campaigns_layer.SOURCE_CLAIM_COOKIE))
     if request.cookies.get(OAUTH_APP_COOKIE):   # back to the iOS app with a one-time code (see _issue_app_code)
