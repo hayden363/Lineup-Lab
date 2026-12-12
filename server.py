@@ -1838,6 +1838,7 @@ def api_draft_board(draft_id: str, roster_id: Optional[int] = Query(None),
 
 @app.get("/api/trade-finder")
 def api_trade_finder(target_roster_id: Optional[int] = Query(None),
+                      cursor: Optional[str] = Query(None, max_length=72),
                       give: Optional[List[str]] = Query(None, description="player_id(s) you want to shop — omit for need-driven auto suggestions"),
                       want: Optional[List[str]] = Query(None, max_length=2, description="player_id(s) you want to acquire: every suggestion lands them"),
                       scoring: Optional[dict] = Depends(scoring_from_query), user=Depends(require_user)):
@@ -1850,14 +1851,14 @@ def api_trade_finder(target_roster_id: Optional[int] = Query(None),
             espn_s2, swid = db.get_espn_secrets(user["id"])
             result = tools.trade_finder_espn(active["league_id"], int(active["roster_id"]),
                                              target_roster_id=target_roster_id, give_player_ids=give,
-                                             scoring=scoring, espn_s2=espn_s2, swid=swid, want_player_ids=want)
+                                             scoring=scoring, espn_s2=espn_s2, swid=swid, want_player_ids=want, cursor=cursor)
         else:
             result = tools.trade_finder(active["league_id"], int(active["roster_id"]),
                                          target_roster_id=target_roster_id, give_player_ids=give, scoring=scoring,
-                                         want_player_ids=want)
+                                         want_player_ids=want, cursor=cursor)
     except Exception as e:
         raise HTTPException(400, str(e))
-    if result.get("suggestions"):
+    if not cursor and result.get("suggestions"):
         # Activation: this user just got a real, non-empty result for their own
         # league. Best-effort only — analytics must never break the feature, and
         # the table won't exist until its migration is applied.

@@ -49,7 +49,9 @@ fairness band and moves with their lineup gain, holes filled, their record
 and injuries on what they receive. The breakdown is returned with it.
 """
 
+import hashlib
 import itertools
+import threading
 
 import numpy as np
 
@@ -697,10 +699,10 @@ def _fair_trades(rosters, my_roster_id, ctx, give_ids, target_ids, want_ids=None
         if rid == my_roster_id or (target_ids and rid not in target_ids) or not _owns(opp, want_ids):
             continue
         their_pool = pool(opp["players"], want_ids)
+        packages = [(get, effective_value(get, profile)) for get in _combos(their_pool, (1, 2), must=want_ids)]
         for give in _combos(my_pool, my_sizes, must=give_ids):
             vg = effective_value(give, profile)
-            for get in _combos(their_pool, (1, 2), must=want_ids):
-                vt = effective_value(get, profile)
+            for get, vt in packages:
                 if not vt or not lo <= 100 * vg / vt <= hi:
                     continue
                 quick = assess(give, get, me, opp, ctx, full=False, fair=True)
@@ -720,10 +722,8 @@ def _fair_trades(rosters, my_roster_id, ctx, give_ids, target_ids, want_ids=None
     return out
 
 
-def find_trades(rosters, my_roster_id, ctx, give_ids=None, target_ids=None, max_suggestions=6, fair_first=True, want_ids=None):
-    """First every dead-even 1-for-1 up to 2-for-2 (see _fair_trades), then the
-    trades that pass every gate ranked by mutual benefit, at most two per
-    opponent and three per player of yours."""
+def _candidates(rosters, my_roster_id, ctx, give_ids, target_ids, fair_first, want_ids):
+    """Screen packages once. Defer detailed analysis until the page is requested."""
     me = rosters[my_roster_id]
 
     def tradeable(ps):
@@ -734,7 +734,7 @@ def find_trades(rosters, my_roster_id, ctx, give_ids=None, target_ids=None, max_
         my_sizes = (len(give_ids),) if len(give_ids) >= 2 else (1, 2)
     else:
         my_pool, my_sizes = tradeable(me["players"]), (1, 2)
-    found = []
+    found, near = [], []
 
     def their_players(opp):          # the wanted player is always on the table, whatever his rank on his team
         pool = tradeable(opp["players"])
@@ -749,40 +749,93 @@ def find_trades(rosters, my_roster_id, ctx, give_ids=None, target_ids=None, max_
                 quick = assess(give, get, me, opp, ctx, full=False)
                 if quick and quick["_status"] == "APPROVED":
                     found.append((quick["_score"], rid, give, get))
-    if not found:
-        # Nothing passes every gate: offer the closest one-tweak deals instead
-        # of an empty page, clearly labelled as needing a change.
-        for rid, opp in rosters.items():
-            if rid == my_roster_id or (target_ids and rid not in target_ids) or not _owns(opp, want_ids):
-                continue
-            for give in _combos(my_pool, my_sizes, must=give_ids):
-                for get in _combos(their_players(opp), (1, 2), must=want_ids):
-                    quick = assess(give, get, me, opp, ctx, full=False)
-                    if quick and quick["_status"] == "MODIFICATION_REQUIRED":
-                        found.append((quick["_score"] - 5, rid, give, get))
+                elif quick and quick["_status"] == "MODIFICATION_REQUIRED":
+                    near.append((quick["_score"], rid, give, get))
+    fair = _fair_trades(rosters, my_roster_id, ctx, give_ids, target_ids, want_ids) if fair_first else []
+    if not found and not fair:
+        found = near
     found.sort(key=lambda x: -x[0])
     picked, per_opp, per_player, cores = [], {}, {}, set()
-    fair_keys = set()
-    for rid, give, get in (_fair_trades(rosters, my_roster_id, ctx, give_ids, target_ids, want_ids) if fair_first else []):
-        fair_keys.add((rid, frozenset(p["player_id"] for p in give), frozenset(p["player_id"] for p in get)))
-        picked.append({"opponent_roster_id": rid, "opponent_team_name": rosters[rid]["name"], "kind": "fair",
-                       "you_give": list(give), "you_get": list(get),
-                       "analysis": assess(give, get, me, rosters[rid], ctx, full=True, fair=True)})
-    n_fair = len(picked)
-    for _, rid, give, get in found:
-        core = (rid, frozenset(p["player_id"] for p in give if p["trade"] >= THROW_IN),
+    def core(rid, give, get):
+        return (rid, frozenset(p["player_id"] for p in give if p["trade"] >= THROW_IN),
                 frozenset(p["player_id"] for p in get if p["trade"] >= THROW_IN))
-        if (rid, frozenset(p["player_id"] for p in give), frozenset(p["player_id"] for p in get)) in fair_keys:
+
+    for rid, give, get in fair:
+        cores.add(core(rid, give, get))
+        picked.append((rid, give, get, True))
+    for _, rid, give, get in found:
+        key = core(rid, give, get)
+        if key in cores or per_opp.get(rid, 0) >= 2 or any(per_player.get(p["player_id"], 0) >= 3 for p in give):
             continue
-        if core in cores or per_opp.get(rid, 0) >= 2 or any(per_player.get(p["player_id"], 0) >= 3 for p in give):
-            continue
-        picked.append({"opponent_roster_id": rid, "opponent_team_name": rosters[rid]["name"], "kind": "approved",
-                       "you_give": list(give), "you_get": list(get),
-                       "analysis": assess(give, get, me, rosters[rid], ctx, full=True)})
-        cores.add(core)
+        picked.append((rid, give, get, False))
+        cores.add(key)
         per_opp[rid] = per_opp.get(rid, 0) + 1
         for p in give:
             per_player[p["player_id"]] = per_player.get(p["player_id"], 0) + 1
-        if len(picked) - n_fair >= max_suggestions:
-            break
     return picked
+
+
+def _varied_page(pool):
+    """Keep the leader. Favor new headline players, positions, partners and package sizes."""
+    seen, page = set(), []
+
+    def features(item):
+        rid, give, get, _ = item
+        send = max(give, key=lambda p: p["trade"])
+        receive = max(get, key=lambda p: p["trade"])
+        return [(receive["player_id"], 6), (send["player_id"], 4), (receive["position"], 3),
+                (rid, 3), ((len(give), len(get)), 3), (send["position"], 1)]
+
+    def novelty(item):
+        return sum(weight for i, (value, weight) in enumerate(features(item)) if (i, value) not in seen)
+
+    while pool and len(page) < 3:
+        # Restrict alternatives to highly ranked packages. Ties keep the original rank.
+        choice = max(pool[:24], key=novelty)
+        pool.remove(choice)
+        page.append(choice)
+        seen.update((i, value) for i, (value, _) in enumerate(features(choice)))
+    return page
+
+
+# Bounded, process-local shortlist. Recheck the valued rosters on each request;
+# only an identical snapshot can reuse the quick checks, even across league switches.
+_shortlists = {}
+_shortlist_lock = threading.Lock()
+
+
+def find_trades(rosters, my_roster_id, ctx, give_ids=None, target_ids=None, max_suggestions=3,
+                fair_first=True, want_ids=None, page=None):
+    """Return full assessments only for this page. A changed snapshot requires a fresh scan."""
+    offset = 0
+    pool = None
+    if page is not None:
+        snapshot = (page["league"], my_roster_id, rosters, ctx, give_ids, target_ids, fair_first, want_ids)
+        key = hashlib.sha256(repr(snapshot).encode()).hexdigest()
+        cursor = page.get("cursor")
+        if cursor:
+            digest, _, index = cursor.partition(".")
+            if digest != key or not index.isascii() or not index.isdigit() or len(index) > 6 or int(index) % 3:
+                raise ValueError("Trade options changed. Run the search again.")
+            offset = int(index)
+        with _shortlist_lock:
+            pool = _shortlists.get(key)
+    if pool is None:
+        pool = _candidates(rosters, my_roster_id, ctx, give_ids, target_ids, fair_first, want_ids)
+        if page is not None:
+            with _shortlist_lock:
+                if len(_shortlists) >= 32:
+                    _shortlists.pop(next(iter(_shortlists)))
+                _shortlists[key] = pool
+    pool = list(pool)
+    for _ in range(min(offset, len(pool)) // 3):
+        _varied_page(pool)
+    selected = []
+    while pool and len(selected) < max_suggestions:
+        selected.extend(_varied_page(pool))
+    if page is not None:
+        page["next"] = f"{key}.{offset + len(selected)}" if pool else None
+    return [{"opponent_roster_id": rid, "opponent_team_name": rosters[rid]["name"],
+             "kind": "fair" if fair else "approved", "you_give": list(give), "you_get": list(get),
+             "analysis": assess(give, get, rosters[my_roster_id], rosters[rid], ctx, full=True, fair=fair)}
+            for rid, give, get, fair in selected[:max_suggestions]]

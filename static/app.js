@@ -2136,11 +2136,13 @@ function wirePlayerCard(root, p) {
     ensureMyRoster().then((roster) => { findBtn.hidden = roster.some((x) => x.player_id === pid); }).catch(() => {});
   }
   findBtn.addEventListener("click", () => {
+    state.shopSelected.clear();
     state.tradeWant = { player_id: pid, name: p.player_display_name };
     closeModal();
     switchTab("trade");
   });
   tradeBtn.addEventListener("click", () => {
+    state.tradeWant = null;
     state.shopSelected = new Set([pid]);
     closeModal();
     switchTab("trade");
@@ -4713,10 +4715,6 @@ async function loadDraftTab() {
 $("#draft-gate-btn")?.addEventListener("click", (e) => (e.currentTarget.dataset.retry ? loadDraftTab() : goToLeagueConnect()));
 
 // --------------------------------------------------------- trade finder ----
-// Player-driven only: nothing gets scanned until you pick your own player(s)
-// to shop above and hit "Find trades for selected". The need-driven "system
-// picks what to shop" mode still exists server-side (harmless to keep) but
-// the UI never triggers it on its own anymore.
 function playerChipsHtml(players) {
   return players.map((p) => `
     <div class="ts-player">
@@ -4756,7 +4754,8 @@ async function runAcquire(results, version) {
   stillWorking(results.querySelector(".trade-analyzing span"));
   $("#tf-acquire-clear").addEventListener("click", () => { state.tradeWant = null; loadTradeFinder(); });
   try {
-    const data = await api(`/api/trade-finder?${(scoringQS() + `&want=${encodeURIComponent(want.player_id)}`).replace(/^&/, "")}`);
+    const url = `/api/trade-finder?${(scoringQS() + `&want=${encodeURIComponent(want.player_id)}`).replace(/^&/, "")}`;
+    const data = await api(url);
     if (version !== finderVersion) return;
     const t = data.target || {};
     const holder = results.querySelector(".trade-analyzing");
@@ -4768,7 +4767,7 @@ async function runAcquire(results, version) {
       return;
     }
     holder.outerHTML = `<div id="tf-acquire-results"></div>`;
-    renderTradeFinderResults($("#tf-acquire-results"), data.suggestions);
+    renderTradeFinderResults($("#tf-acquire-results"), data, url, version);
   } catch (e) {
     if (version !== finderVersion) return;
     results.querySelector(".trade-analyzing").outerHTML = `<div class="empty">${esc(e.message)}</div>`;
@@ -4787,12 +4786,11 @@ async function loadTradeFinder(giveIds) {
 
   const results = $("#trade-finder-results");
   const clearBtn = $("#shop-clear-btn");
-  const shopping = giveIds && giveIds.length;
   clearBtn.style.display = state.shopSelected.size ? "" : "none";
   $("#shop-count").textContent = state.shopSelected.size ? " · " + state.shopSelected.size + " selected" : "";
 
-  if (!shopping && !giveIds?.scan) {
-    results.innerHTML = '<div class="hint">Scan the league for offers, or choose players to trade above.</div>';
+  if (!giveIds) {
+    results.innerHTML = '<div class="hint">Get up to three offers at a time. Choose players above to narrow the search.</div>';
     return;
   }
   $(".tf-choose").open = false;
@@ -4809,34 +4807,31 @@ async function loadTradeFinder(giveIds) {
     // is a literal 404 to the router, not a query string — exactly the
     // "trade finder always says Not Found" bug. A literal "?" plus
     // stripping one leading "&" is well-formed either way.
-    const data = await api(`/api/trade-finder?${(scoringQS() + giveQS).replace(/^&/, "")}`);
+    const query = (scoringQS() + giveQS).replace(/^&/, "");
+    const url = query ? `/api/trade-finder?${query}` : "/api/trade-finder";
+    const data = await api(url);
     if (version !== finderVersion) return;
     if (!data.suggestions.length) {
-      results.innerHTML = `<div class="empty tf-empty">No fair trade turns up for that pick right now. Try a different player or pair.</div>`;
+      results.innerHTML = `<div class="empty tf-empty">No matching offers right now. Try another selection or build a trade.</div>`;
       return;
     }
-    renderTradeFinderResults(results, data.suggestions);
+    renderTradeFinderResults(results, data, url, version);
   } catch (e) {
     if (version !== finderVersion) return;
     results.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
 
-function renderTradeFinderResults(results, suggestions, showAll) {
-  const fair = suggestions.filter((s) => s.kind === "fair").length;
-  const realistic = suggestions.filter((s) => s.analysis?.verdict?.status === "APPROVED").length;
-  const LIMIT = 5;
-  const shown = showAll ? suggestions : suggestions.slice(0, LIMIT);
-  let html = realistic
-    ? `<div class="tf-summary">
-        <span class="tf-summary-count" data-target="${realistic}"></span>
-        <span class="tf-summary-lbl">trade${realistic === 1 ? "" : "s"} found</span>
-        <span class="tf-summary-best">${fair ? `${fair} have equal chart value. Check your projected lineup change below.` : "every one passes all five checks below"}</span>
-      </div>`
-    : `<div class="tf-summary"><span class="tf-summary-lbl">No trade passes every check right now. These are the closest; each says what to change.</span></div>`;
+function renderTradeFinderResults(results, data, url, version, previous = 0) {
+  const shown = data.suggestions;
+  if (!previous) results.replaceChildren();
+  const batch = document.createElement("div");
+  const approved = shown.some((s) => s.analysis?.verdict?.status === "APPROVED");
+  let html = !previous && !approved
+    ? `<div class="tf-summary">These offers need adjustments. Check the suggested changes below.</div>` : "";
   html += shown.map((s, i) => `
-      <div class="trade-suggestion tf-clickable${i === 0 && s.analysis?.verdict?.status === "APPROVED" ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
-        <div class="ts-opp"><span>vs ${esc(s.opponent_team_name)}</span>${s.kind === "fair" ? `<span class="badge-fair">DEAD EVEN</span>` : ""}${i === 0 && s.analysis?.verdict?.status === "APPROVED" ? `<span class="badge-recommended">TOP PICK</span>` : ""}</div>
+      <div class="trade-suggestion tf-clickable${!previous && i === 0 && s.analysis?.verdict?.status === "APPROVED" ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
+        <div class="ts-opp"><span>vs ${esc(s.opponent_team_name)}</span>${s.kind === "fair" ? `<span class="badge-fair">DEAD EVEN</span>` : ""}${!previous && i === 0 && s.analysis?.verdict?.status === "APPROVED" ? `<span class="badge-recommended">TOP PICK</span>` : ""}</div>
         <div class="ts-swap">
           <div class="ts-side"><b class="ll-kicker">You send</b>${playerChipsHtml(s.you_give)}</div>
           <div class="ts-swap-icon">⇄</div>
@@ -4848,19 +4843,40 @@ function renderTradeFinderResults(results, suggestions, showAll) {
           <button class="pill" data-offer="${i}">Edit in builder</button>
         </div>
       </div>`).join("");
-  if (!showAll && suggestions.length > LIMIT) html += `<button class="pill tf-more" id="tf-more">Show all ${suggestions.length} trades</button>`;
-  results.innerHTML = html;
-  $("#tf-more")?.addEventListener("click", () => renderTradeFinderResults(results, suggestions, true));
-  wireTradeVerdict(results);
-  const countEl = results.querySelector(".tf-summary-count[data-target]");
-  if (countEl) countUp(countEl, Number(countEl.dataset.target), { decimals: 0, duration: 500 });
-  results.querySelectorAll("button[data-offer]").forEach((b) => {
+  batch.innerHTML = html;
+  results.append(batch);
+  wireTradeVerdict(batch);
+  if (data.next_cursor) {
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "pill tf-more";
+    more.textContent = "Find more";
+    more.addEventListener("click", async () => {
+      if (more.disabled || version !== finderVersion) return;
+      more.disabled = true;
+      more.textContent = "Finding trades…";
+      try {
+        const next = await api(`${url}${url.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(data.next_cursor)}`);
+        if (version !== finderVersion) return;
+        more.remove();
+        renderTradeFinderResults(results, next, url, version, previous + shown.length);
+      } catch (e) {
+        if (version !== finderVersion) return;
+        more.disabled = false;
+        more.textContent = "Find more";
+        showToast(e.message, "error");
+      }
+    });
+    results.append(more);
+  }
+  if (previous) batch.querySelector(".tf-clickable")?.focus({preventScroll: true});
+  batch.querySelectorAll("button[data-offer]").forEach((b) => {
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       loadTradeIntoBuilder(shown[Number(b.dataset.offer)]);
     });
   });
-  results.querySelectorAll(".tf-clickable").forEach((card) => {
+  batch.querySelectorAll(".tf-clickable").forEach((card) => {
     const open = () => openTradeDetail(shown[Number(card.dataset.idx)]);
     card.addEventListener("click", (e) => { if (!e.target.closest("button, summary, details, a")) open(); });
     card.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); open(); } });
@@ -4946,7 +4962,7 @@ async function renderShopPicker() {
   // the actual bug (offering a selection the backend can't handle) —
   // the fuller fix, giving DEF/K real shoppable trade values, is a
   // separate, bigger backend feature, not this bug's fault line.
-  const shoppable = state.shopRoster.filter((p) => POSITIONS.includes(p.position) && p.SCORE != null);
+  const shoppable = state.shopRoster.filter((p) => POSITIONS.includes(p.position) && p.SCORE != null && !p.inactive_roster);
   picker.innerHTML = shoppable.map((p) => `
     <button type="button" class="shop-chip${state.shopSelected.has(p.player_id) ? " selected" : ""}" data-pid="${esc(p.player_id)}">
       <img ${headshotAttrs(p)} alt="">
@@ -4965,20 +4981,29 @@ async function renderShopPicker() {
       chip.classList.toggle("selected");
       $("#shop-count").textContent = state.shopSelected.size ? " · " + state.shopSelected.size + " selected" : "";
       $("#shop-clear-btn").style.display = state.shopSelected.size ? "" : "none";
-      $("#shop-find-btn").disabled = state.shopSelected.size === 0;
+      finderVersion++;
+      state.tradeWant = null;
+      $("#trade-finder-results").replaceChildren();
+      updateFindButton();
     });
   });
-  $("#shop-find-btn").disabled = state.shopSelected.size === 0;
+  updateFindButton();
+}
+
+function updateFindButton() {
+  $("#tf-scan-btn").textContent = state.shopSelected.size ? "Find trades for selected" : "Find my best trades";
 }
 
 function initTradeFinder() {
-  $("#tf-scan-btn").onclick = () => {
-    state.shopSelected.clear();
-    loadTradeFinder(Object.assign([], {scan: true}));
+  $("#tf-scan-btn").onclick = async (event) => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try { await loadTradeFinder([...state.shopSelected]); }
+    finally { button.disabled = false; }
   };
-  $("#shop-find-btn").addEventListener("click", () => loadTradeFinder([...state.shopSelected]));
   $("#shop-clear-btn").addEventListener("click", () => {
     state.shopSelected.clear();
+    updateFindButton();
     loadTradeFinder();
   });
 }

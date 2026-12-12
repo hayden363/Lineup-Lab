@@ -288,15 +288,14 @@
         <button type="button" aria-controls="trade-analyzer-body" aria-pressed="false" data-tool="builder">Build a Trade</button>
       </div>
       <div id="trade-finder-block" style="display:none">
-        <button class="primary-btn" id="tf-scan-btn">Find my best trades</button>
-        <details class="tf-choose"><summary>Shop specific players <span id="shop-count"></span></summary>
-        <div class="hint">Choose one or two players to offer.</div>
+        <details class="tf-choose"><summary>Choose players to offer <span id="shop-count"></span></summary>
+        <div class="hint">Pick one or two players to include in every offer. Leave blank to search your whole roster.</div>
         <div id="shop-roster-picker" class="shop-roster-picker"></div>
         <div class="shop-actions">
-          <button class="primary-btn" id="shop-find-btn" disabled>Find trades for selected</button>
           <button class="link-btn" id="shop-clear-btn" type="button" style="display:none">Clear selection</button>
         </div>
         </details>
+        <button class="primary-btn" id="tf-scan-btn" type="button">Find my best trades</button>
         <div id="trade-finder-results"></div>
       </div>
       <div id="trade-analyzer-gate" class="gate-card" style="display:none">
