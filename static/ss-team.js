@@ -57,8 +57,8 @@
   // Bench players who can take this starter's slot, best projection first, with what the swap does to the total.
   function candidates(players, starterId) {
     var s = players.filter(function (p) { return p.player_id === starterId; })[0];
-    if (!s) return [];
-    return players.filter(function (p) { return !p.is_starter && !unavailable(p) && eligible(s.slot, p.position); })
+    if (!s || s.final) return [];
+    return players.filter(function (p) { return !p.is_starter && !p.final && !p.inactive_roster && !p.unresolved && !["IR", "IL", "TAXI"].includes(p.slot) && !unavailable(p) && eligible(s.slot, p.position); })
       .map(function (p) { return { player: p, delta: Math.round(((+p.PROJ || 0) - (+s.PROJ || 0)) * 10) / 10 }; })
       .sort(function (a, b) { return (+b.player.PROJ || 0) - (+a.player.PROJ || 0); });
   }
@@ -156,7 +156,8 @@
     var range = p.floor != null && p.ceiling != null ? '<small>' + Math.round(p.floor) + "–" + Math.round(p.ceiling) + "</small>" : "";
     return '<button type="button" class="sst-slot' + (unavailable(p) ? " down need" : "") + '" data-pid="' + esc(p.player_id) + '" title="' + (unavailable(p) ? "Replace " : "Swap ") + esc(p.player_display_name) + '">' +
       '<span class="sst-slot-label">' + (unavailable(p) ? "FILL" : esc(p.slot || p.position)) + "</span>" + face(p) +
-      '<span class="sst-slot-name">' + esc(p.player_display_name) + flags(p) + "</span>" +
+      '<span class="sst-slot-name">' + esc(p.player_display_name) + flags(p) +
+        (p.opponent ? "<small>vs " + esc(p.opponent) + (p.matchup_tag ? " · " + esc(p.matchup_tag) : "") + "</small>" : "") + "</span>" +
       '<span class="sst-slot-proj"><b>' + d1(p.PROJ) + "</b>" + range + "</span></button>";
   }
 
@@ -192,11 +193,9 @@
         '<div class="sst-side opp"><div class="sst-label">' + esc(model.oppName || "Opponent") + '</div><div class="sst-score" id="sst-opp">' + (them == null ? "—" : d1(first ? 0 : them)) + '</div><div class="sst-sub">projected</div></div>' +
       "</div>" +
       '<div class="sst-status"><span><b>' + st.active + "</b> active starters</span><span class=\"" + (st.open ? "warn" : "") + '"><b>' + st.open + "</b> open slot" + (st.open === 1 ? "" : "s") + "</span><span class=\"" + (st.offline ? "warn" : "") + '"><b>' + st.offline + "</b> on bye / out</span></div>" +
-      '<div class="sst-actions">' +
-        '<button type="button" class="primary-btn" data-solve="balanced">Lock optimal lineup</button>' +
-        '<button type="button" class="sst-btn" data-solve="upside" title="Underdog mode: favors big weeks">Max ceiling</button>' +
-        '<button type="button" class="sst-btn" data-solve="safe" title="Favorite mode: favors fewer duds">Safe floor</button>' +
-        '<span class="sst-msg" id="sst-msg" aria-live="polite"></span></div>' +
+      '<div class="sst-actions"><strong>' + (mine === model.synced ? "Synced lineup" : "Preview only") + '</strong>' +
+        (mine === model.synced ? '<span class="muted small">Tap a starter to try a swap.</span>' :
+          '<button type="button" class="sst-btn" id="sst-reset">Restore synced lineup</button>') + '</div>' +
       needAlert(mine) +
       '<div class="sst-lineup">' + layout(mine).map(function (row) {
         return '<div class="sst-row sst-row-' + row.key.toLowerCase() + '" data-cols="' + row.cols.length + '">' +
@@ -231,11 +230,13 @@
         '<div class="sst-sub">' + d1(s.PROJ) + ' projected' + (s.opponent ? " · vs " + esc(s.opponent) : "") + '</div></div><button type="button" class="modal-close" id="sst-d-close" aria-label="Close">✕</button></div>' +
       (list.length ? list.map(function (c) {
         var p = c.player, up = c.delta >= 0;
+        var compare = !unavailable(s) && ["QB","RB","WR","TE"].includes(s.position) && Number.isFinite(p.PROJ) && Number.isFinite(s.PROJ)
+          ? '<button type="button" class="sst-compare" data-compare="' + esc(p.player_id) + '">Compare with ' + esc(p.player_display_name) + '</button>' : "";
         return '<button type="button" class="sst-cand" data-bench="' + esc(p.player_id) + '">' + face(p) +
           '<span class="sst-cand-main"><b>' + esc(p.player_display_name) + "</b><small>" + esc(p.position) + (p.recent_team ? " · " + esc(p.recent_team) : "") +
           (p.opponent ? " · vs " + esc(p.opponent) : "") + (window.statusFlagsHtml ? window.statusFlagsHtml(p) : "") + liveMark(p) + (p.matchup_tag ? ' · <em class="mt-' + esc(p.matchup_tag) + '">' + esc(p.matchup_tag) + " matchup</em>" : "") + "</small>" +
-          '<span class="sst-impact ' + (up ? "up" : "dn") + '">' + esc(p.player_display_name) + " (" + (up ? "+" : "") + c.delta.toFixed(1) + " pts) over " + esc(s.player_display_name) + "</span></span>" +
-          '<span class="sst-cand-proj">' + d1(p.PROJ) + "</span></button>";
+          '<span class="sst-impact ' + (up ? "up" : "dn") + '">' + esc(p.player_display_name) + " (" + (up ? "+" : "") + c.delta.toFixed(1) + " pts) vs " + esc(s.player_display_name) + "</span></span>" +
+          '<span class="sst-cand-proj">' + d1(p.PROJ) + "</span></button>" + compare;
       }).join("") : '<div class="empty">No bench player can play ' + esc(s.slot || s.position) + " this week.</div>");
     host.classList.add("open");
     host.setAttribute("aria-hidden", "false");
@@ -246,6 +247,7 @@
   function doSwap(benchId) {
     var s = drawerFor, before = total(model.mine);
     model.mine = swap(model.mine, s, benchId);
+    renderLineupAdvisor(null, "manual");
     closeDrawer();
     render(false);
     var me = $("#sst-me");
@@ -256,40 +258,43 @@
     if (fill && wp != null) fill.style.width = wp + "%";
   }
 
-  async function solve(mode) {
-    var msg = $("#sst-msg");
-    document.querySelectorAll("#ss-hero [data-solve]").forEach(function (b) { b.disabled = true; });
-    if (msg) msg.textContent = "Solving your lineup…";
-    try {
-      var qs = scoringQS().replace(/^&/, "");
-      var res = await api("/api/startsit/lineup?mode=" + mode + (qs ? "&" + qs : "") + (model.weekParam ? "&week=" + model.weekParam : ""));
-      var before = total(model.mine);
-      model.mine = applyLineup(model.mine, res.lineup || []);
-      render(false);
-      var me = $("#sst-me");
-      if (me) { me.textContent = d1(before); tween(me, total(model.mine), 450); }
-      var m2 = $("#sst-msg");
-      if (m2) m2.textContent = (res.changes && res.changes.length ? res.changes.length + " change" + (res.changes.length === 1 ? "" : "s") + " applied" : "Already the best lineup") + " (" + mode + ")";
-      document.querySelectorAll(".sst-slot").forEach(function (c) { c.classList.add("swapped"); });
-    } catch (e) {
-      var m3 = $("#sst-msg");
-      if (m3) m3.textContent = "Couldn't solve right now. Try again in a moment.";
-      document.querySelectorAll("#ss-hero [data-solve]").forEach(function (b) { b.disabled = false; });
-    }
-  }
+  // Only preview a solution for the roster that requested it.
+  var version = 0;
+  SSTeam.preview = function (res) {
+    if (!model || res.week !== model.week || !res.lineup.some(function (p) { return p.player_id; })) return false;
+    var ids = new Set(model.synced.map(function (p) { return p.player_id; }));
+    if (res.lineup.some(function (p) { return p.player_id && !ids.has(p.player_id); })) return false;
+    model.mine = applyLineup(model.synced, res.lineup);
+    render(false);
+    return true;
+  };
+  SSTeam.restore = function () {
+    if (!model || model.mine === model.synced) return;
+    model.mine = model.synced;
+    render(false);
+  };
 
   async function load() {
     var host = $("#ss-hero");
     if (!host) return;
-    if (!model) render(false);
+    var request = ++version;
+    model = null;
+    closeDrawer();
+    render(false);
+    renderLineupAdvisor(null, "roster");
     try {
       var qs = scoringQS().replace(/^&/, "");
       var d = await api("/api/myteam" + (qs ? "?" + qs : ""));
-      var firstPaint = !model;
+      if (request !== version) return;
       model = { week: d.nfl_week, myName: d.my_team.team_name, mine: d.my_team.players || [],
         opp: d.opponent ? d.opponent.players || [] : null, oppName: d.opponent ? d.opponent.team_name : null, weekParam: null };
-      render(firstPaint);
+      model.synced = model.mine;
+      render(true);
+      renderLineupAdvisor();
+      return d;
     } catch (e) {
+      if (request !== version) return;
+      renderLineupAdvisor(null, "failed");
       host.innerHTML = '<div class="empty">Couldn\'t load your team. ' + esc(e.message || "") + "</div>";
     }
   }
@@ -299,14 +304,24 @@
     if (!t || !model) return;
     var slot = t.closest(".sst-slot, .sst-alert-row");
     if (slot) { openDrawer(slot.dataset.pid); return; }
+    var compare = t.closest(".sst-compare");
+    if (compare) {
+      var starterId = drawerFor;
+      closeDrawer();
+      loadSuggestionIntoCompare(starterId, compare.dataset.compare);
+      return;
+    }
     var cand = t.closest(".sst-cand");
     if (cand) { doSwap(cand.dataset.bench); return; }
     if (t.closest("#sst-d-close") || t.closest("#sst-scrim")) { closeDrawer(); return; }
-    var btn = t.closest("[data-solve]");
-    if (btn) solve(btn.dataset.solve);
+    if (t.closest("#sst-reset")) {
+      SSTeam.restore();
+      renderLineupAdvisor();
+      $("#adv-run").focus({preventScroll: true});
+    }
   });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && drawerFor) closeDrawer(); });
 
   SSTeam.load = load;
-  SSTeam.reset = function () { model = null; };
+  SSTeam.reset = function () { version++; model = null; closeDrawer(); };
 })();

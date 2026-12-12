@@ -2752,31 +2752,9 @@ body.auth-pending .boot-veil { display: flex; }
 .ss-suggest-verdict.swap { color: var(--accent); }
 .ss-suggest-verdict.hold { color: var(--muted); }
 
-.ss-toolbar {
-  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;
-  padding: 14px 18px; margin-bottom: 18px;
-  background: var(--panel-glass);
-  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-  border: 1px solid var(--border-bright);
-  border-radius: var(--radius);
-  box-shadow: 0 0 24px -10px var(--accent-glow);
-}
-.ss-toolbar-brand { display: flex; align-items: center; gap: 12px; }
-.ss-toolbar-mark {
-  width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
-  font-size: 17px; background: linear-gradient(150deg, var(--accent-glow), rgba(100,194,236,0.18));
-  border: 1px solid var(--border-bright);
-}
-.ss-toolbar-title { font-weight: 800; font-size: 17px; letter-spacing: 0.01em; }
-.ss-toolbar-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
-.ss-scoring-toggle { display: flex; flex-wrap: wrap; max-width: 100%; align-items: center; border: 1px solid var(--border); border-radius: 10px; padding: 3px; background: rgba(255,255,255,0.02); }
-.ss-scoring-toggle button {
-  font-family: var(--mono); font-size: 12px; font-weight: 700; letter-spacing: 0.02em;
-  padding: 7px 13px; border-radius: 7px; border: none; background: none; color: var(--muted); cursor: pointer;
-  transition: background 150ms var(--ease), color 150ms var(--ease);
-}
-.ss-scoring-toggle button:hover { color: var(--text); }
-.ss-scoring-toggle button.active { background: var(--accent); color: var(--on-accent, #0e1b15); }
+.ss-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px; color:var(--muted); font-size:14px; }
+#ss-scoring-toggle { min-height:44px; width:auto; max-width:100%; font-size:16px; }
+#startsit-results { scroll-margin-top:90px; }
 
 /* --- hero row (swap for the real 2-player case) ---
    Always wraps when there isn't room — this tab's own two-column
@@ -4330,8 +4308,6 @@ tr.kbd-click:focus-visible { outline-offset: -2px; }
 .myteam-card .section-label { margin-top: 14px; }
 
 /* Start/Sit tool header */
-.ss-toolbar-mark { color: var(--accent); }
-.ss-toolbar-mark svg { width: 18px; height: 18px; }
 .ss-legacy { margin-top: 18px; }
 .ss-legacy > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 8px 14px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); }
 .ss-legacy > summary::-webkit-details-marker { display: none; }
@@ -4348,8 +4324,6 @@ tr.kbd-click:focus-visible { outline-offset: -2px; }
   #board-table td:nth-child(2) { white-space: normal; min-width: 150px; }
   .board-player-row { gap: 8px; }
   .page-header { margin-bottom: 16px; }
-  .ss-toolbar { padding: 12px 14px; }
-  .ss-scoring-toggle button { padding: 6px 9px; font-size: 11px; }
   .startsit-actions .primary-btn { flex: 1 1 100%; }
 }
 
@@ -4767,7 +4741,18 @@ tr.kbd-click:focus-visible { outline-offset: -2px; }
 .adv-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--border); }
 .adv-face { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; object-position: top; flex: none; background: var(--surface-2, #1e293b); }
 .adv-txt { display: flex; flex-direction: column; min-width: 0; }
+#ss-lineup-advisor h2 { margin: 0 0 14px; font-size: clamp(20px, 4vw, 26px); letter-spacing: -.035em; }
+#ss-lineup-advisor .adv-modes { display: flex; flex-wrap: wrap; gap: 4px; width: fit-content; max-width: 100%; }
+#ss-lineup-advisor .pill, #adv-run, #sst-reset { min-height: 44px; }
+#ss-lineup-advisor .adv-note, #ss-lineup-advisor details { margin-top: 9px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+#ss-lineup-advisor summary { cursor: pointer; color: var(--text); padding: 10px 0; }
+#ss-lineup-advisor .adv-head { display:flex; justify-content:space-between; flex-wrap:wrap; gap:6px; margin-top:16px; font-variant-numeric:tabular-nums; }
+#ss-lineup-advisor [role="status"]:not(:empty) { margin-top:12px; }
 #adv-run { margin-top: 12px; }
+@media (max-width: 600px) {
+  #adv-run, #ss-lineup-advisor .adv-modes { width: 100%; }
+  #ss-lineup-advisor .adv-modes .pill { flex: 1 1 auto; padding-inline: 6px; font-size: 13px; }
+}
 
 .sidebar-team-row.switching { opacity: .55; pointer-events: none; }
 .st-plat { margin-left: auto; flex: none; font: 700 9px var(--mono); letter-spacing: .06em; text-transform: uppercase; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border); opacity: .8; }
@@ -5639,3 +5624,127 @@ a.nav-item { text-decoration: none; box-sizing: border-box; }
 /* Inside the Lineup Lab iOS app the native tab bar is the navigation: no sidebar, drawer button or backdrop */
 html.in-app #sidebar, html.in-app #sidebar-backdrop, html.in-app #mobile-menu-btn { display: none !important; }
 html.in-app #app { margin-left: auto !important; }
+
+/* Keep the live score nodes in their original team containers so polling
+   updates the same elements regardless of the roster being viewed. */
+.mt-roster-body { margin-top: 14px; }
+.mt-roster-picker { display: none; }
+@media (max-width: 640px) {
+  .myteam-summary.mt-duel {
+    grid-template-columns: minmax(0,1fr) 72px minmax(0,1fr);
+    gap: 12px 4px; align-items: center; padding: 16px 10px 8px;
+    background: var(--panel-glass); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .mt-duel .myteam-card { display: contents; }
+  .mt-duel .myteam-card::before, .mt-duel .myteam-card::after { display: none; }
+  .mt-duel .mt-score-block { grid-area: 1 / 1; min-width: 0; }
+  .mt-duel .opponent .mt-score-block { grid-column: 3; }
+  .mt-duel .mt-name-row { gap: 4px; }
+  .mt-duel .mt-name-row .mt-name { font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mt-duel .mt-name-row :is(.team-emoji,.mt-avatar) { width: 20px; height: 20px; font-size: 14px; flex: none; }
+  .mt-duel .myteam-card .mt-total { font-size: clamp(22px,6.8vw,32px); line-height: 1.1; text-align: center; text-shadow: none; }
+  .mt-duel .mt-total::after, .mt-duel .mt-total-sub::before { color: var(--muted); font: 500 11px/1.6 system-ui; letter-spacing: 0; }
+  .mt-duel .mt-total::after { display: block; }
+  .mt-duel .mt-total[data-state="pre"]::after { content: "Projected"; }
+  .mt-duel .mt-total[data-state="in"]::after { content: "Live"; }
+  .mt-duel .mt-total[data-state="post"]::after { content: "Final"; }
+  .mt-duel .mt-total-sub::before { content: "Proj. "; }
+  .mt-duel .myteam-card .mt-total-sub { font-size: 14px; }
+  .mt-duel .matchup-vs-center { grid-area: 1 / 2; flex-direction: column; gap: 2px; padding: 0; }
+  .mt-duel .wp-opp, .mt-duel .wp-edge { display: none; }
+  .mt-duel .matchup-vs-center:has(.wp)::after { content: "Your odds"; font-size: 11px; color: var(--muted); }
+  .mt-duel .mt-roster-picker { grid-area: 2 / 1 / 3 / -1; display: flex; background: var(--panel-2); border-radius: 12px; padding: 3px; }
+  .mt-roster-picker button { flex: 1; min-height: 44px; background: transparent; color: var(--muted); font: 600 14px system-ui; border: 0; border-radius: 9px; }
+  .mt-roster-picker button[aria-pressed="true"] { color: var(--text); background: var(--accent-glow); box-shadow: inset 0 -2px var(--accent); }
+  .mt-duel .mt-roster-body { grid-area: 3 / 1 / 4 / -1; min-width: 0; margin: 0; }
+  .mt-duel[data-side="mine"] .opponent .mt-roster-body,
+  .mt-duel[data-side="opponent"] .myteam-card:not(.opponent) .mt-roster-body { display: none; }
+}
+
+/* Roster decisions share the same touch targets and fit their content column. */
+#app, #app > section, .board-wrap, .startsit-left, .startsit-right, .ssd-panel,
+.sst-col, .sst-slot, .ss-suggest-card, .trade-side, .trade-package > div { min-width: 0; max-width: 100%; }
+#tab-waivers, #tab-trade, .startsit-layout, #ss-hero { container-type: inline-size; }
+#app .board-wrap, .ssh-wrap { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+#app :is(.controls,.wv-controls,.shop-actions,.ts-footer,.ts-opp,.tf-summary,.wv-swaprow,.wv-gain,.tv-head) { flex-wrap: wrap; }
+#app :is(.controls,.wv-controls) > *, #app .pill-group { max-width: 100%; min-width: 0; }
+#app :is(.controls,.wv-controls) .pill-group { flex-wrap: wrap; }
+.ll-filter { display:flex; gap:12px; align-items:center; justify-content:space-between; color:var(--muted); font-size:14px; margin:12px 0; }
+.ll-filter select, #trade-opponent-select { min-height:44px; min-width:0; max-width:62%; font:inherit; font-size:16px; color:var(--text); }
+.ll-segments:not([hidden]) { display:flex; gap:4px; background:var(--panel-2); padding:4px; border-radius:14px; margin-bottom:16px; }
+.ll-segments button, #wv-pages button { border:0; background:transparent; min-height:44px; color:var(--muted); font:600 14px system-ui; cursor:pointer; border-radius:10px; flex:1; }
+.ll-segments button[aria-pressed="true"] { background:var(--accent-glow); color:var(--text); box-shadow:inset 0 -2px var(--accent); }
+#tab-startsit .ss-suggest-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,272px),1fr)); }
+.ss-suggest-card { color:var(--text); font:inherit; text-align:left; padding:14px; opacity:1; }
+.ss-suggest-card .ss-suggest-player { margin:10px 0; }
+.ss-suggest-player > div { min-width:0; flex:1; }
+.ss-suggest-player .ss-suggest-name { white-space:normal; font-size:14px; }
+.ss-suggest-player b, .ll-start { font-size:13px; }
+.ll-start { color:var(--accent); font-weight:650; }
+#tab-startsit .startsit-picker-grid, #shop-roster-picker { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,215px),1fr)); gap:8px; }
+#app .shop-chip { min-width:0; max-width:100%; white-space:normal; text-align:left; min-height:48px; border-radius:12px; justify-content:flex-start; }
+.shop-chip small, .sst-slot-name small, .ss-slot-game { display:block; color:var(--muted); font-size:12px; margin-top:3px; }
+#tab-startsit .ss-slot-row { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr)); gap:8px; }
+#tab-startsit .ss-slot { width:auto; min-width:0; max-width:100%; }
+#tab-startsit .ss-slot-vs { display:none; }
+#tab-startsit .ss-mode { display:flex; flex-wrap:wrap; max-width:100%; }
+#tab-startsit .ss-mode-btn { min-height:44px; padding:6px 9px; flex:1 1 auto; }
+#tab-startsit :is(.sst-slot,.ss-card-top,.ssd-card,.ssr-name,.ssd-panel,.ssd-odds-name,.ss-slot,.sst-cand,.sst-bench-chip),
+#tab-trade :is(.trade-package,.ts-side,.tv,.trade-suggestion,.trade-side,.shop-chip), .wv-card { overflow-wrap:anywhere; }
+#tab-startsit .ssd-odds-row { grid-template-columns:10px minmax(0,1fr) auto auto; gap:8px; }
+#tab-startsit .ssr-row { grid-template-columns:10px minmax(0,1fr) repeat(3,minmax(0,76px)); }
+#tab-startsit .sst-slot { grid-template-columns:42px 38px minmax(0,1fr) auto; }
+#tab-startsit .ss-card-top > div, .ss-hero, .sst-bench-chip, .ssd-callbody { min-width:0; max-width:100%; }
+#tab-startsit .ssr-svg { width:100%; max-width:100%; }
+#tab-startsit .sst-compare { min-height:44px; background:var(--panel-2); color:var(--accent); border:1px solid var(--border); border-radius:10px; padding:8px 14px; margin:0 0 16px; cursor:pointer; }
+#tab-waivers .wv-smart { display:flex; align-items:stretch; gap:12px; max-width:100%; overflow-x:auto; scroll-snap-type:x mandatory; overscroll-behavior-x:contain; padding:4px 0 12px; position:relative; }
+#tab-waivers .wv-card { flex:0 0 calc((100% - 24px)/3); min-width:0; scroll-snap-align:start; box-shadow:none; }
+#tab-waivers .wv-card-top { padding-bottom:10px; }
+#tab-waivers .wv-chip-drop { max-width:100%; white-space:normal; flex-wrap:wrap; border-radius:10px; }
+#wv-pages:not([hidden]) { display:flex; align-items:center; justify-content:flex-end; gap:12px; color:var(--muted); font:600 13px var(--mono); }
+#wv-pages button { flex:0 0 44px; font-size:20px; background:var(--panel-2); color:var(--text); }
+#wv-pages button:disabled { opacity:.4; }
+.wv-evidence summary, .tf-choose summary { padding:12px 0; cursor:pointer; font-size:14px; font-weight:600; }
+.wv-evidence .wv-parts { margin:6px 0 12px; }
+#tab-trade[data-tool="finder"] #trade-analyzer-body, #tab-trade[data-tool="builder"] #trade-finder-block,
+#tab-trade #trade-sides { display:none; }
+#tab-trade { max-width:1100px; }
+#trade-tabs, #trade-results { scroll-margin-top:84px; }
+#trade-tabs { max-width:520px; }
+.tf-choose { margin:12px 0 20px; border-bottom:1px solid var(--border); }
+#trade-finder-results .ts-side .ts-player span { white-space:normal; }
+#tab-trade .trade-columns, .trade-package { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.trade-package { padding:16px; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); }
+.trade-package h3,.ll-kicker { font:650 13px system-ui; color:var(--muted); margin:0 0 6px; }
+.trade-package > div + div { border-left:1px solid var(--border); padding-left:12px; }
+.trade-package .chip-row { font-size:13px; color:var(--muted); margin:0; }
+.trade-package .chip { min-width:0; max-width:100%; white-space:normal; border-radius:10px; color:var(--text); }
+#trade-analyze, #tf-scan-btn { min-height:46px; margin:12px 0 18px; }
+#tab-trade .trade-roster-row { min-height:54px; }
+#trade-finder-results .ts-footer button { min-height:44px; }
+@container (max-width: 990px) {
+  #tab-waivers .wv-card { flex-basis:calc((100% - 12px)/2); }
+}
+@container (max-width: 680px) {
+  #tab-waivers .wv-card { flex-basis:100%; }
+  #tab-trade #trade-sides { display:flex; }
+  #tab-trade .trade-columns { grid-template-columns:minmax(0,1fr); }
+  #tab-trade .trade-side h3, .trade-columns[data-side="a"] > :last-child, .trade-columns[data-side="b"] > :first-child { display:none; }
+  #trade-analyze, #tf-scan-btn, #startsit-compare, .startsit-actions .ss-mode { width:100%; }
+  .trade-package { padding:12px; }
+  #tab-trade .trade-package .chip { padding:5px; gap:4px; }
+  #tab-trade .trade-package .chip img { display:none; }
+  #tab-trade .trade-package .chip-x { min-width:28px; min-height:36px; }
+  #tab-trade .trade-suggestion .ts-swap { gap:6px; align-items:flex-start; }
+  #tab-trade .ts-swap-icon { display:none; }
+  #tab-trade .ts-player { flex-wrap:wrap; }
+  #tab-startsit .ssr-row { grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; padding:8px 0; }
+  .ssr-row .ssd-dot { display:none; }
+  #tab-startsit .ssr-name { grid-column:1/-1; white-space:normal; }
+  #tab-startsit .ssd-odds-row { grid-template-columns:10px 1fr 1fr; }
+  .ssd-odds-name { grid-column:2/-1; }
+  .ssd-odds-v:nth-child(3) { grid-column:2; }
+  #tab-startsit .ssd-odds-v { min-width:0; text-align:left; }
+  #tab-startsit .ssd-top .ssd-conf { width:100%; margin:0; }
+  #tab-startsit .sst-row[data-cols="2"] { grid-template-columns:minmax(0,1fr); }
+}

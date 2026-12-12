@@ -466,22 +466,24 @@ def _apply_recommendation_tiers(valid):
     if not valid:
         return
     rv = lambda r: r.get("rank_value", r["PROJ"]) or 0  # the lens (safe/upside) picks the order
-    ranked = sorted(valid, key=rv, reverse=True)
+    unavailable = lambda r: r.get("on_bye") or r.get("injury_status") in decision.WONT_PLAY
+    ranked = sorted(valid, key=lambda r: (not unavailable(r), rv(r)), reverse=True)
     top = ranked[0]
     second = ranked[1] if len(ranked) > 1 else None
 
     for r in ranked:
+        if unavailable(r):
+            r["tier"], r["confidence"] = "SIT", 90
+            continue
         is_top = r is top
         reference = second if is_top else top
         if reference is None:
-            r["tier"], r["confidence"] = "START", 60
+            r["tier"], r["confidence"] = None, None
             continue
         top_val = max(rv(top), 0.1)
         gap_pct = (rv(r) - rv(reference)) / top_val if not is_top else 0.0
 
-        if r.get("injury_status") == "Out":
-            tier = "SIT"
-        elif is_top:
+        if is_top:
             tier = "START"
         elif gap_pct > -0.08:
             tier = "FLEX"
@@ -497,8 +499,6 @@ def _apply_recommendation_tiers(valid):
         # `reference`, which for a non-top r is top itself and would
         # compare top to top (zero gap, meaningless).
         confidence = _tier_confidence(top, second) if is_top else _tier_confidence(top, r)
-        if r.get("injury_status") == "Out":
-            confidence = max(confidence, 90)  # a real "Out" tag isn't a close call
         r["tier"] = tier
         r["confidence"] = confidence
 
@@ -521,10 +521,12 @@ def _weekly_consensus_inputs(bundle, week, scoring):
         return {}, {}
 
 
-def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balanced", keep_samples=False):
+def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balanced", keep_samples=False, week=None):
     """Compare 2+ players. `opponents`: optional {player_id: opp_abbr} for
-    matchup-adjusted projections; players without one use a rest-of-season
-    blended projection instead.
+    matchup-adjusted scenarios. Otherwise use the scheduled opponent.
+
+    When an exact week is supplied, resolve it from the schedule. The default
+    selects the next game and preserves intervening byes.
 
     Every player gets a real signal set beyond the projection itself:
     floor/ceiling (actual spread of their own game log this season), snap
@@ -538,7 +540,7 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
 
     results = []
     # A team on bye in this week's slate isn't playing, whatever its next game is.
-    slate_week = waivers.target_week(bundle["schedule"])
+    slate_week = week if week is not None else waivers.target_week(bundle["schedule"])
     byes = profile.bye_weeks(bundle["schedule"])
     weather.prefetch(bundle["schedule"], slate_week)
     wk_ecr, ecr_ref = _weekly_consensus_inputs(bundle, slate_week, scoring)
@@ -567,10 +569,22 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         # log_predictions/resolve_predictions grade the eventual call
         # against, so it has to be an actual schedule week, not a guess.
         # With no override, the projection is against that real next opponent.
-        next_opp, wk_no = data.next_opponent(bundle["schedule"], row.get("recent_team"))
-        opp = opponents.get(pid) or next_opp
-        bye_week = None if opponents.get(pid) else _bye_before_next_game(byes.get(row.get("recent_team")), slate_week, wk_no)
+        team = _clean_num(row.get("recent_team"))
+        next_opp, wk_no = data.next_opponent(bundle["schedule"], team, week)
+        if week is None:
+            bye_week = _bye_before_next_game(byes.get(team), slate_week, wk_no)
+        else:
+            bye_week = week if next_opp is None and byes.get(team) == week else None
         on_bye = bye_week is not None
+        override = opponents.get(pid)
+        if override and override == team:
+            results.append({"player_id": pid, "error": "a player cannot face his own team"})
+            continue
+        hypothetical = bool(override and override != next_opp)
+        if not next_opp and not on_bye and not hypothetical:
+            results.append({"player_id": pid, "error": "no scheduled game for this player"})
+            continue
+        opp = override or next_opp
         if opp:
             projected = project_vs(board.loc[[pid]], pos, opp, bundle=bundle, scoring=scoring)
             proj = float(projected["PROJ"].iloc[0])
@@ -591,7 +605,7 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         # Game environment + usage trend (engine/context.py): a capped
         # multiplier from the betting-market view of this game, applied to
         # the projection and its floor/ceiling alike.
-        ctx = context.game_context(bundle["schedule"], row.get("recent_team"), wk_no) if wk_no else None
+        ctx = context.game_context(bundle["schedule"], team, wk_no) if wk_no and not hypothetical and not on_bye else None
         env_f, env_notes = context.environment_factor(pos, ctx, _clean_num(row.get("target_share")))
         h2h = _head_to_head(pid, opp, scoring, bundle, proj) if opp and not on_bye else None
         h2h_f = h2h["factor"] if h2h else 1.0
@@ -604,7 +618,7 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         # number on its own, so it takes most of the weight. The floor and ceiling scale with the
         # projection so the spread keeps its shape. No rank for this player: our number stands.
         consensus_info = None
-        if not on_bye and proj > 0:
+        if not on_bye and not hypothetical and wk_no == slate_week and proj > 0:
             e_rank = wk_ecr.get(pos, {}).get(consensus_layer.match_key(row.get("player_display_name"), pos))
             blended, e_pts = consensus_layer.blend_with_rank(proj, e_rank, ecr_ref.get(pos, []), consensus_layer.WEEKLY_WEIGHT)
             if e_pts is not None:
@@ -616,7 +630,10 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
                 ceil_v = ceil_v * scale if ceil_v is not None else None
         # A player on a bye or ruled out scores nothing this week. His next-game number is kept for reference, but
         # the PROJ every ranking and sentence reads is zero, so a bye can never look like the best option.
-        next_proj = proj
+        if not np.isfinite(proj):
+            results.append({"player_id": pid, "error": "no projection available for this player"})
+            continue
+        next_proj = proj if on_bye and next_opp and not hypothetical else None
         if on_bye or _clean_num(row.get("injury_status")) in decision.WONT_PLAY:
             proj, floor_v, ceil_v = 0.0, 0.0, 0.0
         usage = context.usage_trend(bundle["wk"], pid, pos)
@@ -629,13 +646,15 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
             "player_display_name": row.get("player_display_name"),
             "recent_team": row.get("recent_team"), "headshot_url": row.get("headshot_url"),
             "SCORE": row.get("SCORE"), "PVS": row.get("PVS"), "FORM": row.get("FORM"), "fpts_per_game": row.get("fpts_per_game"),
-            "opponent": None if on_bye else opp, "matchup_tag": matchup_tag, "matchup_factor": matchup_factor, "PROJ": proj,
-            "next_game_proj": next_proj if proj == 0.0 and next_proj else None,
-            "week": bye_week if on_bye else wk_no, "on_bye": on_bye,
+            "opponent": None if on_bye else opp, "matchup_tag": None if on_bye else matchup_tag,
+            "matchup_factor": None if on_bye else matchup_factor, "PROJ": proj,
+            "actual_opponent": None if on_bye else next_opp, "hypothetical": hypothetical and not on_bye,
+            "next_game_proj": next_proj, "week": bye_week if on_bye else wk_no, "on_bye": on_bye,
             "floor": floor_v, "ceiling": ceil_v,
             "snap_pct": _clean_num(row.get("snap_pct")), "redzone_touches": _clean_num(row.get("redzone_touches")),
             "injury_status": _clean_num(row.get("injury_status")),
             "injury_body_part": _clean_num(row.get("injury_body_part")),
+            "injury_report": row.get("injury_report"),
             "injury_factor": injury_factor, "injury_sample_n": injury_sample_n,
             # "Gone dark" signal (engine/board.py) — exactly the kind of
             # thing a real Start/Sit call needs to know: comparing two
@@ -652,37 +671,33 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         r["rank_value"] = context.rank_value(r["PROJ"], r["floor"], r["ceiling"], mode)
         r["reasons"] = context.build_reasons(r)
     chart = None
-    try:
-        chart = _attach_decisions(valid, bundle, get_board, scoring, mode)
-    except Exception as e:
-        print(f"[startsit] decision layer skipped: {e}")
+    if valid:
+        try:
+            chart = _attach_decisions(valid, bundle, get_board, scoring, mode)
+        except Exception as e:
+            print(f"[startsit] decision layer skipped: {e}")
     _apply_recommendation_tiers(valid)
     summary = None
-    nobody_plays = len(valid) >= 2 and all(r["PROJ"] == 0.0 and (r["on_bye"] or r["injury_status"] in decision.WONT_PLAY)
-                                           for r in valid)
+    playing = [r for r in valid if not r["on_bye"] and r["injury_status"] not in decision.WONT_PLAY]
+    nobody_plays = bool(valid) and not playing
+    for r in results:
+        r["recommended"] = False
     if nobody_plays:
         # Every option scores 0 this week, so naming one "the start" would be a coin flip dressed up as a call.
-        for r in results:
-            r["recommended"] = False
-        for r in valid:
-            r["tier"] = "SIT"
-            r["confidence"] = max(r.get("confidence") or 0, 90)   # no game is not a close call, same as an "Out" tag
         why = lambda r: f"on bye (week {r['week']})" if r["on_bye"] else str(r["injury_status"]).lower()
         summary = ("Nobody here plays this week: " + "; ".join(f"{r['player_display_name']} is {why(r)}" for r in valid)
                    + ". Put someone with a game in this spot.")
-    elif valid:
-        best = max(valid, key=lambda r: r["rank_value"])
-        for r in results:
-            r["recommended"] = ("error" not in r) and (r["player_id"] == best["player_id"])
-        summary = context.comparison_reason(best, [r for r in valid if r is not best], mode)
     call = None
-    if chart and len(valid) >= 2:
-        call = decision.verdict(valid, mode)
+    if playing and len(valid) >= 2:
+        call = decision.verdict(valid, mode) if chart else None
         if call:
-            for r in results:
-                r["recommended"] = ("error" not in r) and (r["player_id"] == call["pick"])
-    if call and chart:
-        call["correlated"] = bool(chart.get("correlated"))
+            best = next(r for r in playing if r["player_id"] == call["pick"])
+            call["correlated"] = bool(chart.get("correlated"))
+            summary = call["line"]
+        else:
+            best = max(playing, key=lambda r: r["rank_value"])
+            summary = context.comparison_reason(best, [r for r in valid if r is not best], mode)
+        best["recommended"] = True
     if not keep_samples:
         for r in valid:
             r.get("outcomes", {}).pop("_samples", None)
@@ -785,88 +800,59 @@ def _attach_decisions(valid, bundle, get_board, scoring, mode):
     return {"lo": lo, "hi": round(hi, 1), "bins": 40, "correlated": correlated}
 
 
-# Every lineup-slot label that takes more than one of RB/WR/TE and no QB
-# (superflex is a different question): FLEX, WRRB_FLEX, REC_FLEX, RB/WR/TE...
-FLEX_SLOT_LABELS = frozenset(s for s, allowed in lineup_layer.ELIGIBLE.items()
-                             if len(allowed) > 1 and "QB" not in allowed)
+def start_sit_comparison_slots(roster_slots):
+    """Positions that can compete for a single real cross-position slot."""
+    return sorted({
+        tuple(sorted(lineup_layer.ELIGIBLE[slot]))
+        for slot in roster_slots if len(lineup_layer.ELIGIBLE.get(slot, ())) > 1
+    })
 
 
-def start_sit_suggestions_from_roster(roster_players, season=None, scoring=None, limit=3):
-    """The N most actionable real start/sit calls sitting on your own
-    current roster right now — `roster_players` is my_team()'s or
-    my_team_espn()'s `["my_team"]["players"]` list (same shape either
-    way, so this works for both platforms without caring which one).
-
-    For each real position where you have both a starter and a bench
-    option, compares your weakest real starter's PROJ against your
-    strongest real bench alternative AT THE SAME POSITION — a same-
-    position swap is always a real, valid move regardless of which
-    specific slot (dedicated or FLEX) the starter happens to occupy.
-
-    Separately, ALSO runs one real FLEX-specific comparison: whoever's
-    actually sitting in a FLEX slot right now vs. the single best real
-    bench option across all of RB/WR/TE (not just the FLEX starter's own
-    position) — a FLEX slot has no same-position constraint, so this is
-    the one real place a genuine cross-position comparison is valid.
-    A dedicated RB/WR/TE slot still never gets compared against a
-    different position's bench player — swapping a dedicated RB slot for
-    a bench WR isn't a real, valid move without a lineup-optimizer-level
-    rebalance this app doesn't do.
-
-    Ranked by the real PROJ gap: a positive gap (bench beats starter) is
-    a genuine "you might want to swap this" call, sorted most-actionable
-    first; if every starter already correctly beats their bench, the
-    smallest (least negative) gaps sort first instead — still the real
-    calls most worth a second look, not a made-up filler set.
-
-    Each returned suggestion re-runs the exact real start_sit() compare
-    for that starter/bench pair (not a stripped-down roster row) — same
-    floor/ceiling/snap/matchup/tier/confidence shape the manual compare
-    tool already returns, so the frontend renders it with the exact same
-    real components, no separate/duplicated code path."""
-    # Nobody weighs starting a player on a bye or ruled out, so neither can be one side of a "closest call".
-    # (A starter on a bye needs replacing, which the Start/Sit lineup panel flags on its own.)
-    roster_players = [p for p in roster_players
-                      if not p.get("on_bye") and not p.get("unresolved") and p.get("injury_status") not in decision.WONT_PLAY]
-    by_pos = {}
-    for p in roster_players:
-        if p.get("position"):
-            by_pos.setdefault(p["position"], []).append(p)
-
-    candidates = []
-    for pos, group in by_pos.items():
-        starters = [p for p in group if p.get("is_starter") and p.get("PROJ") is not None]
-        bench = [p for p in group if not p.get("is_starter") and p.get("PROJ") is not None]
-        if not starters or not bench:
+def start_sit_suggestions_from_roster(roster_players, season=None, scoring=None, limit=3, week=None):
+    """Compare starters and eligible bench alternatives for the same lineup spot."""
+    if limit <= 0:
+        return []
+    available = [
+        p for p in roster_players
+        if p.get("position") in POSITIONS and p.get("SCORE", True) is not None
+        and p.get("PROJ") is not None and np.isfinite(p["PROJ"])
+        and not any(p.get(flag) for flag in ("on_bye", "unresolved", "inactive_roster", "final"))
+        and p.get("injury_status") not in decision.WONT_PLAY
+        and p.get("slot") not in ("IR", "IL", "TAXI")
+    ]
+    starters = [p for p in available if p.get("is_starter")]
+    bench = [p for p in available if not p.get("is_starter")]
+    candidates = {}
+    for slot in dict.fromkeys(p.get("slot") or p["position"] for p in starters):
+        eligible_starters = [p for p in starters if (p.get("slot") or p["position"]) == slot
+                             and lineup_layer.eligible(slot, p["position"])]
+        eligible_bench = [p for p in bench if lineup_layer.eligible(slot, p["position"])]
+        if not eligible_starters or not eligible_bench:
             continue
-        weakest_starter = min(starters, key=lambda p: p["PROJ"])
-        best_bench = max(bench, key=lambda p: p["PROJ"])
-        gap = round(best_bench["PROJ"] - weakest_starter["PROJ"], 1)
-        candidates.append((pos, weakest_starter, best_bench, gap))
-
-    # Any RB/WR/TE flex label, not just Sleeper's "FLEX": Sleeper also has
-    # WRRB_FLEX/REC_FLEX and an ESPN team's flex slot arrives as "RB/WR/TE"
-    # (or "RB/WR", "WR/TE"), which this used to skip entirely. The bench
-    # option must be legal in that starter's own slot.
-    flex_starters = [p for p in roster_players
-                     if p.get("is_starter") and p.get("slot") in FLEX_SLOT_LABELS and p.get("PROJ") is not None]
-    if flex_starters:
-        weakest_flex = min(flex_starters, key=lambda p: p["PROJ"])
-        flex_bench = [p for p in roster_players
-                      if not p.get("is_starter") and p.get("PROJ") is not None
-                      and lineup_layer.eligible(weakest_flex["slot"], p.get("position"))]
-        if flex_bench:
-            best_flex_bench = max(flex_bench, key=lambda p: p["PROJ"])
-            gap = round(best_flex_bench["PROJ"] - weakest_flex["PROJ"], 1)
-            candidates.append(("FLEX", weakest_flex, best_flex_bench, gap))
-
-    candidates.sort(key=lambda c: -c[3])
+        a = min(eligible_starters, key=lambda p: p["PROJ"])
+        b = max(eligible_bench, key=lambda p: p["PROJ"])
+        label = a["position"] if a["position"] == b["position"] else slot
+        candidates[(a["player_id"], b["player_id"])] = (label, b["PROJ"] - a["PROJ"])
 
     suggestions = []
-    for pos, starter, bench, gap in candidates[:limit]:
-        cmp = start_sit([starter["player_id"], bench["player_id"]], season=season, scoring=scoring)
-        suggestions.append({"position": pos, "gap": gap, "players": cmp["players"]})
-    return suggestions
+    for ids, (label, _) in sorted(candidates.items(), key=lambda item: -item[1][1]):
+        cmp = start_sit(list(ids), season=season, scoring=scoring, week=week)
+        a, b = cmp["players"]
+        if any(p.get("error") or p.get("on_bye") or p.get("injury_status") in decision.WONT_PLAY
+               for p in (a, b)):
+            continue
+        recommended = next((p for p in (a, b) if p.get("recommended")), None)
+        if recommended is None:
+            continue
+        gap = abs(b["rank_value"] - a["rank_value"])
+        suggestions.append({
+            "position": label, "gap": gap if recommended is b else -gap, "gap_kind": "ranking",
+            "projection_gap": round(b["PROJ"] - a["PROJ"], 1),
+            "recommended_id": recommended["player_id"], "players": cmp["players"],
+        })
+        if len(suggestions) >= limit:
+            break
+    return sorted(suggestions, key=lambda suggestion: -suggestion["gap"])
 
 
 def resolve_track_record():
@@ -1534,11 +1520,17 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None):
                 "avatar_url": entry.get("avatar_url") or entry.get("owner_avatar_url"),
                 "owner": entry.get("owner"), "players": players, "total_proj": total}
 
+    my_card = team_card(my_entry)
+    my_roster = next((r for r in sleeper.get_rosters(league_id) if r.get("roster_id") == roster_id), {})
+    inactive = {crosswalk.get(pid) or pid for pid in (my_roster.get("reserve") or []) + (my_roster.get("taxi") or [])}
+    for p in my_card["players"]:
+        if p["player_id"] in inactive:
+            p["inactive_roster"] = True
     result = {
         "season": bundle["season"], "league_id": league_id, "league_name": snap["league_name"],
         "nfl_week": week, "live_week": live_week, "season_type": season_type,
-        "regular_season_weeks": regular_season_weeks,
-        "my_team": team_card(my_entry),
+        "regular_season_weeks": regular_season_weeks, "roster_positions": roster_positions,
+        "my_team": my_card,
         "opponent": team_card(opp_entry) if opp_entry else None,
     }
 
@@ -1632,11 +1624,16 @@ def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=
                 "avatar_url": t.logo_url or None, "owner": espn_layer.owner_name(t),
                 "players": players, "total_proj": total}
 
+    my_card = team_card(my_t)
+    inactive = {crosswalk.get(str(p.playerId)) or str(p.playerId) for p in getattr(my_t, "roster", []) if getattr(p, "lineupSlot", None) == "IR"}
+    for p in my_card["players"]:
+        if p["player_id"] in inactive:
+            p["inactive_roster"] = True
     return {
         "season": bundle["season"], "league_id": str(league_id), "league_name": league.settings.name,
         "nfl_week": week, "live_week": league.current_week, "season_type": None,
-        "regular_season_weeks": league.settings.reg_season_count,
-        "my_team": team_card(my_t),
+        "regular_season_weeks": league.settings.reg_season_count, "roster_positions": espn_layer.roster_positions(league),
+        "my_team": my_card,
         "opponent": team_card(opp_t) if opp_t else None,
         "league_matchups": [],  # not built for ESPN yet — see docstring
     }

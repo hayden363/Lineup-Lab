@@ -1,5 +1,8 @@
 import datetime as dt
 import unittest
+from unittest import mock
+
+import pandas as pd
 
 from engine import waivers as w
 
@@ -68,6 +71,61 @@ class LineupTest(unittest.TestCase):
     def test_handcuffs_on_own_roster(self):
         depth = {"AAA": {"RB": ["r1", "cuff"]}, "BBB": {"RB": ["x", "y"]}}
         self.assertEqual(w.handcuffs_on([P("r1", "RB", 15), P("cuff", "RB", 2), P("y", "RB", 1)], depth), {"cuff"})
+
+
+    def test_drop_cannot_leave_another_slot_empty_during_the_window(self):
+        roster = [P("qb", "QB", 20, "bye"), P("cover", "QB", 2), P("wr", "WR", 9)]
+        drop, gain, gain3 = w.best_swap(P("new", "WR", 14), roster, ["QB", "WR"], True, set(), {"bye": 7}, 7)
+        self.assertEqual(drop["player_id"], "wr")
+        self.assertEqual((gain, gain3), (5.0, 5.0))
+
+    def test_a_one_week_fill_in_can_help_without_costing_rest_of_season_points(self):
+        roster = [P("qb", "QB", 20, "bye")]
+        drop, gain, gain3 = w.best_swap(P("cover", "QB", 9), roster, ["QB"], False, set(), {"bye": 7}, 7)
+        self.assertEqual((drop, gain, gain3), (None, 0.0, 3.0))
+
+    def test_a_small_gain_does_not_pad_the_recommendations(self):
+        roster = [P("qb", "QB", 20)]
+        self.assertEqual(w.best_swap(P("new", "QB", 20.25), roster, ["QB"], True, set(), {}, 7),
+                         (None, None, None))
+
+
+class SmartMatchTest(unittest.TestCase):
+    def test_outputs_only_positive_moves_and_uses_active_roster_drops(self):
+        for upgrades, expected in [([], []), ([16], ["add0"]), ([16, 14, 12], ["add0", "add1", "add2"])]:
+            with self.subTest(upgrades=upgrades):
+                players = {"starter": 10, "bench": 8, "ir": 40, "taxi": 35, "rival": 30,
+                           "flat": 10, "weaker": 5}
+                players.update({"add" + str(i): value for i, value in enumerate(upgrades)})
+                pool = pd.DataFrame.from_dict({
+                    pid: {"player_display_name": pid, "position": "RB", "recent_team": "AAA",
+                          "value": value, "fpts_per_game": value, "games": 4, "SCORE": value,
+                          "usage_score": 50, "injury_status": None}
+                    for pid, value in players.items()
+                }, orient="index")
+                rosters = [{"roster_id": 1, "players": ["starter", "bench", "ir"], "reserve": ["ir"], "taxi": ["taxi"]},
+                           {"roster_id": 2, "players": ["rival"]}]
+                with mock.patch.multiple(w,
+                                         load_bundle=mock.Mock(return_value={"schedule": None, "season": 2026, "retired_ids": set()}),
+                                         cached_pool=mock.Mock(return_value=(pool, {})),
+                                         with_weekly_consensus=mock.Mock(side_effect=lambda pool, *_: pool),
+                                         target_week=mock.Mock(return_value=7), weekly_snaps=mock.Mock(return_value={}),
+                                         depth_by_team=mock.Mock(return_value={}),
+                                         schedule_outlook=mock.Mock(return_value={"score": 50, "grade": "C"})), \
+                     mock.patch.object(w.profile, "bye_weeks", return_value={}), \
+                     mock.patch.multiple(w.sleeper,
+                                         get_league=mock.Mock(return_value={"roster_positions": ["RB", "BN"]}),
+                                         get_rosters=mock.Mock(return_value=rosters),
+                                         id_crosswalk=mock.Mock(return_value={pid: pid for pid in players}),
+                                         trending_gsis_counts=mock.Mock(return_value={})):
+                    result = w.build("fixture", 1)
+                self.assertTrue(result["has_league"])
+                self.assertEqual([move["player_id"] for move in result["smart_match"]], expected)
+                self.assertTrue({"ir", "taxi", "rival"}.isdisjoint(p["player_id"] for p in result["deep_dive"]))
+                for move in result["smart_match"]:
+                    self.assertEqual(move["drop"]["player_id"], "bench")
+                    self.assertGreater(move["gain_ros"], 0)
+                    self.assertEqual(move["gain_ros"], move["swap"]["after"]["proj"] - move["swap"]["before"]["proj"])
 
 
 class NeedsTest(unittest.TestCase):

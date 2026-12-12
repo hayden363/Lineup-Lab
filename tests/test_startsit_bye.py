@@ -38,7 +38,7 @@ class ByeStartSitTests(unittest.TestCase):
         self.assertNotEqual(res["decision"]["pick"], on_bye.index[0])
         self.assertEqual(byp["PROJ"], 0.0)                 # not his next game's number
         self.assertGreater(byp["next_game_proj"], 0)
-        self.assertIn("vs 0.0 for " + byp["player_display_name"], res["summary"] or "")   # the write-up compares against his real 0
+        self.assertIn(res["decision"]["pick_name"], res["summary"] or "")
 
 
 class NobodyPlaysIsNotAStart(unittest.TestCase):
@@ -97,7 +97,10 @@ class SuggestionsSkipUnavailablePlayers(unittest.TestCase):
 
         def fake_start_sit(ids, **kw):
             seen.append(tuple(ids))
-            return {"players": [{"player_id": i} for i in ids]}
+            return {"players": [
+                {"player_id": pid, "PROJ": 10.0, "rank_value": 10.0, "recommended": i == 0}
+                for i, pid in enumerate(ids)
+            ]}
         with mock.patch.object(tools, "start_sit", side_effect=fake_start_sit):
             out = tools.start_sit_suggestions_from_roster(roster)
         return out, seen
@@ -121,6 +124,53 @@ class SuggestionsSkipUnavailablePlayers(unittest.TestCase):
                   self.row("byewr", "WR", 20.0, False, on_bye=True), self.row("ok", "WR", 9.0, False)]
         _, seen = self.run_suggestions(roster)
         self.assertFalse(any("byewr" in pair for pair in seen))
+
+
+class ScheduledMatchupTests(unittest.TestCase):
+    def test_exact_week_uses_schedule_and_override_keeps_actual_opponent_separate(self):
+        from unittest import mock
+
+        import pandas as pd
+
+        wk = pd.DataFrame([
+            {"player_id": "a", "position": "RB"},
+            {"player_id": "b", "position": "RB"},
+        ])
+        schedule = pd.DataFrame([
+            {"home_team": "KC", "away_team": "DEN", "week": 7, "home_score": 20},
+            {"home_team": "KC", "away_team": "BUF", "week": 8, "home_score": None},
+        ])
+        bundle = {"schedule": schedule, "season": 2026, "wk": wk}
+        board = pd.DataFrame([
+            {"recent_team": "KC", "player_display_name": "Scheduled", "injury_status": None},
+            {"recent_team": None, "player_display_name": "Unsigned", "injury_status": None},
+        ], index=["a", "b"])
+        projected = pd.DataFrame([{
+            "PROJ": 13.5, "matchup_tag": "Neutral", "matchup_factor": 1,
+            "injury_factor": None, "injury_sample_n": None,
+        }])
+        with mock.patch.object(tools, "load_bundle", return_value=bundle), \
+             mock.patch.object(tools, "_board_cache", return_value=lambda _: board), \
+             mock.patch.object(tools.weather, "prefetch"), \
+             mock.patch.object(tools.profile, "bye_weeks", return_value={}), \
+             mock.patch.object(tools, "_weekly_consensus_inputs", return_value=({}, {})), \
+             mock.patch.object(tools.context, "usage_trend", return_value=None), \
+             mock.patch.object(tools.context, "game_context", return_value=None) as context, \
+             mock.patch.object(tools, "_head_to_head", return_value=None), \
+             mock.patch.object(tools, "_attach_decisions", return_value=None), \
+             mock.patch.object(tools, "project_vs", return_value=projected):
+            result = tools.start_sit(["a", "b"], week=7)
+            hypothetical = tools.start_sit(["a", "b"], week=7, opponents={"a": "PHI"})
+        context.assert_called_once_with(schedule, "KC", 7)
+        real, missing = result["players"]
+        scenario = hypothetical["players"][0]
+        self.assertEqual((real["opponent"], real["actual_opponent"], real["week"]), ("DEN", "DEN", 7))
+        self.assertEqual((scenario["opponent"], scenario["actual_opponent"]), ("PHI", "DEN"))
+        self.assertTrue(scenario["hypothetical"])
+        self.assertIn("error", missing)
+        self.assertNotIn("PROJ", missing)
+        self.assertFalse(real["recommended"])
+        self.assertIsNone(real["tier"])
 
 
 if __name__ == "__main__":

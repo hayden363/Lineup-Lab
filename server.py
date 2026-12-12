@@ -1054,6 +1054,7 @@ class StartSitRequest(BaseModel):
     opponents: Optional[Dict[str, str]] = None   # {player_id: opp_abbr}
     scoring: Optional[dict] = None
     mode: str = "balanced"   # balanced | safe | upside
+    week: Optional[int] = Field(None, ge=1, le=25)
 
 
 # The compare UI holds at most 4 players. Each one costs a full decision-layer
@@ -1064,30 +1065,62 @@ MAX_STARTSIT_PLAYERS = 6
 
 
 def _check_startsit_size(req: StartSitRequest):
+    if len(set(req.player_ids)) != len(req.player_ids):
+        raise HTTPException(400, "select each player only once")
     if len(req.player_ids) < 2:
         raise HTTPException(400, "need at least 2 players to compare")
     if len(req.player_ids) > MAX_STARTSIT_PLAYERS:
         raise HTTPException(400, f"compare at most {MAX_STARTSIT_PLAYERS} players at a time")
 
 
+def _startsit_comparison(req, user, scoring):
+    if any(opp and opp not in NFL_TEAMS for opp in (req.opponents or {}).values()):
+        raise HTTPException(400, "Choose a valid NFL opponent.")
+    bundle = load_bundle()
+    positions = {tools._position_of(pid, bundle) for pid in req.player_ids}
+    positions.discard(None)
+    if len(positions) > 1:
+        active = db.get_active_team(user["id"]) if user else None
+        slots = []
+        if active:
+            try:
+                if active.get("platform") == "espn":
+                    espn_s2, swid = db.get_espn_secrets(user["id"])
+                    league = espn_layer.get_league(active["league_id"], espn_layer.resolve_year(), espn_s2, swid)
+                    slots = espn_layer.roster_positions(league)
+                else:
+                    slots = sleeper_layer.get_league(active["league_id"]).get("roster_positions") or []
+            except Exception as e:
+                print(f"[startsit] league slots unavailable: {type(e).__name__}")
+        if not any(positions.issubset(slot) for slot in tools.start_sit_comparison_slots(slots)):
+            raise HTTPException(400, "Compare players at the same position or eligible for the same flex slot in your active league.")
+    return tools.start_sit(req.player_ids, opponents=req.opponents, scoring=scoring, mode=req.mode,
+                           season=bundle["season"], week=req.week)
+
+
 @app.post("/api/startsit")
 def api_startsit(req: StartSitRequest, user=Depends(current_user)):
     _check_startsit_size(req)
     scoring = _effective_scoring(req.scoring, user)
-    result = tools.start_sit(req.player_ids, opponents=req.opponents, scoring=scoring, mode=req.mode)
+    result = _startsit_comparison(req, user, scoring)
 
     # Track record: only for a signed-in user (nothing to attach an
     # anonymous comparison to), and only players this actually has a real
     # tier + a real upcoming week for — see engine/db.py's log_predictions
     # docstring for why this is graded later, not right now.
-    if user:
-        loggable = [
-            {**p, "season": result["season"]}
-            for p in result["players"]
-            if "error" not in p and p.get("tier") and p.get("week") is not None
-        ]
+    if user and not any(p.get("hypothetical") for p in result["players"]):
         try:
-            db.log_predictions(user["id"], loggable, scoring=scoring)
+            schedule = load_bundle()["schedule"]
+            active_week = waivers_layer.target_week(schedule)
+            loggable = [
+                {**p, "season": result["season"]}
+                for p in result["players"]
+                if "error" not in p and p.get("tier") and p.get("actual_opponent")
+                and active_week is not None and p.get("week") == active_week
+                and not locks.is_locked(schedule, p.get("recent_team"), active_week)
+            ]
+            if loggable:
+                db.log_predictions(user["id"], loggable, scoring=scoring)
         except Exception as e:
             print(f"[track-record] failed to log start/sit predictions: {e}")
 
@@ -1102,7 +1135,9 @@ def api_startsit_analysis(req: StartSitRequest, user=Depends(require_user)):
         raise HTTPException(503, "AI write-ups aren't turned on for this server")
     _check_startsit_size(req)
     scoring = _effective_scoring(req.scoring, user)
-    result = tools.start_sit(req.player_ids, opponents=req.opponents, scoring=scoring, mode=req.mode)
+    result = _startsit_comparison(req, user, scoring)
+    if not any(p.get("recommended") for p in result["players"]):
+        raise HTTPException(400, "A write-up needs two players with projections and someone available to start.")
     out = startsit_ai.write_up(result)
     if out is None:
         raise HTTPException(502, "couldn't get a write-up right now; try again in a minute")
@@ -1126,7 +1161,7 @@ def api_startsit_lineup(week: Optional[int] = Query(None, ge=1, le=25),
     skill = [pid for pid, p in players.items() if p.get("position") in ("QB", "RB", "WR", "TE")][:ADVISOR_MAX_PLAYERS]
     samples = {}
     if skill:
-        for r in tools.start_sit(skill, scoring=scoring, mode=mode, keep_samples=True)["players"]:
+        for r in tools.start_sit(skill, scoring=scoring, mode=mode, keep_samples=True, week=result["nfl_week"])["players"]:
             if "error" not in r and r.get("outcomes") and r["player_id"] in players:
                 o = r["outcomes"]
                 if o.get("_samples") is not None:
@@ -1165,21 +1200,12 @@ def api_startsit_suggestions(week: Optional[int] = Query(None, ge=1, le=25),
     padded) start/sit calls worth checking on your own current roster,
     for the Start/Sit tab's own top section. Same active-team resolution
     as /api/myteam (Sleeper or ESPN), reused rather than duplicated."""
-    active = db.get_active_team(user["id"])
-    if not active:
-        raise HTTPException(400, "connect a league in Settings first")
     scoring = _effective_scoring(scoring, user)
-    try:
-        if active.get("platform") == "espn":
-            espn_s2, swid = db.get_espn_secrets(user["id"])
-            roster = tools.my_team_espn(active["league_id"], int(active["roster_id"]), scoring=scoring, week=week,
-                                         espn_s2=espn_s2, swid=swid)["my_team"]["players"]
-        else:
-            roster = tools.my_team(active["league_id"], int(active["roster_id"]), scoring=scoring, week=week)["my_team"]["players"]
-        suggestions = tools.start_sit_suggestions_from_roster(roster, scoring=scoring, limit=3)
-    except Exception as e:
-        raise HTTPException(400, str(e))
-    return _clean({"suggestions": suggestions})
+    _, result = _load_my_team(user, week, scoring)
+    suggestions = tools.start_sit_suggestions_from_roster(
+        result["my_team"]["players"], scoring=scoring, limit=3, week=result["nfl_week"], season=result["season"])
+    slots = tools.start_sit_comparison_slots(result.get("roster_positions", []))
+    return _clean({"suggestions": suggestions, "comparison_slots": slots, "week": result["nfl_week"]})
 
 
 @app.get("/api/track-record")
@@ -1730,7 +1756,8 @@ def _lineup_inputs(result):
     slots = [p.get("slot") or p.get("position") for p in starters]
     players = {p["player_id"]: {"name": p.get("player_display_name"), "position": p.get("position"),
                                 "team": p.get("recent_team"), "PROJ": p.get("PROJ") or 0.0,
-                                "injury_status": p.get("injury_status")} for p in roster}
+                                "injury_status": p.get("injury_status")} for p in roster
+               if p.get("is_starter") or not p.get("inactive_roster")}
     return slots, [p["player_id"] for p in starters], players
 
 

@@ -95,8 +95,11 @@ class LeagueSwitchingFromTheSidebar(unittest.TestCase):
         self.assertIn("chatLeagues().some(", fn)                   # ESPN leagues have no chat: nothing to follow
 
     def test_the_screens_that_were_already_refreshed_still_are(self):
-        for call in ("loadMyTeam()", "loadWaivers()", "loadNews()", "loadDraftTab()", "loadTradeFinder()", "loadStartSitTab()"):
+        for call in ("loadMyTeam()", "loadWaivers()", "loadNews()", "loadDraftTab()", "openTradeTools()", "loadStartSitTab()"):
             self.assertIn(call, self.handler)
+        trade = block(self.js, "function openTradeTools()", "async function loadTradeAnalyzer(")
+        self.assertIn("tradeTeams = null", trade)
+        self.assertIn("loadTradeFinder()", trade)
 
 
 if __name__ == "__main__":

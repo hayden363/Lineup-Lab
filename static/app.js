@@ -330,7 +330,6 @@ const state = {
   scoring: localStorage.getItem("eb_scoring") || "",   // "" | "half_ppr" | "standard" | "league"
   startsit: [],
   ssMode: "balanced",        // Start/Sit lens: balanced | safe | upside
-  ssSwapped: false,          // Start/Sit head-to-head display order (2-player case only)
   tradeA: [],
   tradeB: [],
   tradeTeamA: null,          // {team_name, avatar_url} — for the trade analysis header
@@ -475,7 +474,7 @@ function switchTab(tab) {
   if (tab === "startsit") loadStartSitTab();
   if (tab === "news") loadNews();
   if (tab === "chat" && typeof loadChatTab === "function") loadChatTab();
-  if (tab === "trade") { loadTradeFinder(); loadTradeAnalyzer(); }
+  if (tab === "trade") { openTradeTools(); }
   if (tab === "settings") renderSettingsTab();
   closeMobileDrawer();
   window.scrollTo({ top: 0 });
@@ -575,7 +574,8 @@ function renderSidebarTeams() {
       state.shopSelected = new Set();
       state.startsit = [];
       if (window.SSTeam) SSTeam.reset();
-      state.tradeA = []; state.tradeB = [];
+      compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++;
+      state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null;
       const boardUsedLeagueScoring = state.scoring === "league";
       state.leagueScoringDict = await fetchLeagueScoring(active);
       if (state.scoring === "league" && !state.leagueScoringDict) { state.scoring = ""; saveScoring(); }
@@ -594,7 +594,7 @@ function renderSidebarTeams() {
       if (state.tab === "waivers") loadWaivers();
       if (state.tab === "news") loadNews();
       if (state.tab === "draft") loadDraftTab();
-      if (state.tab === "trade") { loadTradeFinder(); loadTradeAnalyzer(); }
+      if (state.tab === "trade") { openTradeTools(); }
       if (state.tab === "startsit") loadStartSitTab();
       showToast(`Switched to "${active ? active.team_name : ""}".`, "success");
     });
@@ -2117,9 +2117,9 @@ function wirePlayerCard(root, p) {
       state.startsit.push({ player_id: pid, player_display_name: p.player_display_name, position: p.position,
         recent_team: p.recent_team, headshot_url: p.headshot_url, injury_status: p.injury_status, opp: "" });
     }
+    state.requestedPosition = p.position;
     closeModal();
     switchTab("startsit");
-    renderStartSitChips();
   });
 
   // Trade shopping works from the user's own roster, so the button only
@@ -2394,6 +2394,8 @@ function initPicker(containerId, onAdd) {
 // picks (3rd/4th, still supported) simply continue filling slots left to
 // right in the order they were clicked.
 function renderStartSitChips() {
+  compareVersion++;
+  $("#startsit-results").innerHTML = '<div class="empty">Choose eligible players and tap Compare.</div>';
   const row = $("#startsit-chips");
   row.innerHTML = "";
   state.startsit.forEach((p, i) => {
@@ -2403,8 +2405,7 @@ function renderStartSitChips() {
       <img ${headshotAttrs(p)} alt="">
       <div class="ss-slot-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
       <div class="ss-slot-meta">${esc(p.position)} · ${esc(p.recent_team)}</div>
-      <select class="opp-select" aria-label="Opponent"><option value="">vs…</option>${state.meta.teams.map((t) => `<option value="${esc(t)}" ${p.opp === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`;
-    slot.querySelector(".opp-select").addEventListener("change", (e) => { p.opp = e.target.value; });
+      <span class="ss-slot-game">${p.opponent ? "vs " + esc(p.opponent) : "Schedule pending"}</span>`;
     slot.querySelector(".ss-slot-x").addEventListener("click", () => {
       state.startsit = state.startsit.filter((x) => x.player_id !== p.player_id);
       renderStartSitChips();
@@ -2417,6 +2418,12 @@ function renderStartSitChips() {
     }
   });
   $("#startsit-compare").disabled = state.startsit.length < 2;
+  $("#startsit-roster-picker").querySelectorAll(".shop-chip").forEach((b) => {
+    const picked = state.startsit.some((p) => p.player_id === b.dataset.pid);
+    b.classList.toggle("selected", picked);
+    b.setAttribute("aria-pressed", String(picked));
+    b.disabled = !picked && state.startsit.length >= 4;
+  });
 }
 
 // Real numbers turned into a sentence — no external AI call, just the same
@@ -2435,25 +2442,11 @@ function formTrendPhrase(form) {
 // can carry its own slice of the analysis, instead of every explanation
 // living in one block up top disconnected from the players it's about.
 function startSitCompareSentence(top, p) {
-  const diff = (top.PROJ - p.PROJ).toFixed(1);
-  const bits = [];
-  let scoreCaveat = "";
-  if (top.SCORE != null && p.SCORE != null && Math.abs(top.SCORE - p.SCORE) >= 3) {
-    if (top.SCORE > p.SCORE) {
-      bits.push(`a higher PVS (${FMT.d1(top.SCORE)} vs ${FMT.d1(p.SCORE)})`);
-    } else {
-      // PROJ favors top despite a lower season-long SCORE — worth flagging as
-      // an upset call, not silently claiming a "higher SCORE" that isn't true.
-      scoreCaveat = ` That's despite a lower season-long PVS (${FMT.d1(top.SCORE)} vs ${FMT.d1(p.SCORE)}) — this week's projection is matchup/form-driven.`;
-    }
-  }
-  const trend = formTrendPhrase(top.FORM);
-  if (trend) bits.push(`${esc(trend)} (FORM ${top.FORM >= 0 ? "+" : ""}${FMT.d1(top.FORM)}%)`);
-  if (top.matchup_tag && top.opponent) bits.push(`a ${esc(top.matchup_tag).toLowerCase()} matchup vs ${esc(top.opponent)}`);
-  const why = bits.length ? ` Backed by ${bits.join(" and ")}.` : "";
-  return `Start <strong>${esc(top.player_display_name)}</strong> over <strong>${esc(p.player_display_name)}</strong> — projected for ${FMT.d1(top.PROJ)} pts vs ${FMT.d1(p.PROJ)} (+${diff}).${why}${scoreCaveat}`;
+  const a = esc(top.player_display_name), b = esc(p.player_display_name);
+  const pts = Number.isFinite(top.PROJ) && Number.isFinite(p.PROJ)
+    ? ` Projected points: ${FMT.d1(top.PROJ)} vs ${FMT.d1(p.PROJ)}.` : "";
+  return `Start <strong>${a}</strong> over <strong>${b}</strong>.${pts}`;
 }
-
 
 // ---- availability tags: how a player is listed this week --------------------------------------------------------
 // BYE, QUESTIONABLE, DOUBTFUL, OUT, IR, PUP or SUS next to his name, everywhere a player appears. statusFlagsHtml is
@@ -2748,14 +2741,11 @@ function animateSSBars(container) {
 function ssNarrativeHtml(top, rival, players) {
   if (!rival) return "";
   const bullets = [startSitCompareSentence(top, rival)];
-  const snapGap = Math.round(((top.snap_pct || 0) - (rival.snap_pct || 0)) * 100);
-  const rzGap = (top.redzone_touches || 0) - (rival.redzone_touches || 0);
-  if (Math.abs(snapGap) >= 5 || Math.abs(rzGap) >= 3) {
-    const who = snapGap >= 0 ? top : rival;
-    const other = snapGap >= 0 ? rival : top;
-    bullets.push(`${esc(who.player_display_name)} carries the real usage edge too — ${Math.abs(snapGap)} points more snap share and ${Math.abs(rzGap)} more red-zone touches than ${esc(other.player_display_name)}.`);
-  } else {
-    bullets.push(`Usage is close between them (snap share within ${Math.abs(snapGap)} points, red-zone touches within ${Math.abs(rzGap)}) — the call comes down to the numbers above, not a lopsided role.`);
+  for (const [key, label] of [["snap_pct", "snap share"], ["redzone_touches", "red-zone touches"]]) {
+    if (!Number.isFinite(top[key]) || !Number.isFinite(rival[key]) || top[key] === rival[key]) continue;
+    const [lead, other] = top[key] > rival[key] ? [top, rival] : [rival, top];
+    const format = (v) => key === "snap_pct" ? Math.round(v * (Math.max(top[key], rival[key]) <= 1 ? 100 : 1)) + "%" : String(v);
+    if (format(lead[key]) !== format(other[key])) bullets.push(`${esc(lead.player_display_name)} leads in ${label}, ${format(lead[key])} vs ${format(other[key])}.`);
   }
   return `<div class="ss-narrative">
     <div class="ss-narrative-head"><span class="ss-narrative-title">Why this call</span><span class="muted small">written from the numbers above, no AI</span></div>
@@ -2884,6 +2874,7 @@ function ssHeadToHeadHtml(players, color) {
   };
   const rows = [
     ["Start/Sit rating", (p) => dd(p).rating, (v) => (v == null ? "—" : `${Math.round(v)}/100`), 1],
+    ["Opponent", (p) => p.opponent, (v) => v || "Pending", 0],
     ["Projection", (p) => p.PROJ, (v) => FMT.d1(v), 1],
     ["Snap share", (p) => rec(p, "snap_pct"), (v) => (v == null ? "—" : `${Math.round(v)}%`), 1, (p) => sea(p, "snap_pct", "%")],
     ["Target share", (p) => rec(p, "target_share"), (v) => (v == null ? "—" : `${FMT.d1(v)}%`), 1, (p) => sea(p, "target_share", "%")],
@@ -2893,7 +2884,7 @@ function ssHeadToHeadHtml(players, color) {
     ["Points vs xFP", (p) => dd(p).xfp_diff, (v) => (v == null ? "—" : sgn(Math.round(v * 10) / 10)), 0],
     ["Team implied total", (p) => game(p).implied_total, (v) => (v == null ? "—" : String(v)), 1],
     ["Spread", (p) => game(p).margin, (v) => (v == null ? "—" : v > 0 ? `Fav by ${v}` : v < 0 ? `Dog by ${-v}` : "Pick'em"), 0],
-    ["Defense vs his position", (p) => dd(p).defense_rank, (v) => (v == null ? "—" : `${v}${v === 1 ? "st" : v === 2 ? "nd" : v === 3 ? "rd" : "th"} easiest`), -1],
+    ["Defense vs his position", (p) => dd(p).defense_rank, (v) => (v == null ? "—" : `#${v} easiest`), -1],
     ["Work share leading / trailing", (p) => dd(p).script_split, (v) => (v ? `${v.leading}% / ${v.trailing}%` : "—"), 0],
     ["Weather at kickoff", (p) => game(p).weather, (v) => (v ? (v.maybe_closed ? "Roof may be closed" : v.index ? `${v.label}: ${v.reasons.join(", ")}` : `${v.temp}°F, ${v.wind} mph`) : "Indoors / n/a"), 0],
   ];
@@ -2906,7 +2897,7 @@ function ssHeadToHeadHtml(players, color) {
       const ok = nums.filter((v) => v != null);
       if (ok.length >= 2 && new Set(ok).size > 1) {
         const target = dir > 0 ? Math.max(...ok) : Math.min(...ok);
-        best = nums.indexOf(target);
+        if (nums.indexOf(target) === nums.lastIndexOf(target)) best = nums.indexOf(target);
       }
     }
     const tag = sub ? ` <small class="ssh-tag">last 4</small>` : "";
@@ -2963,10 +2954,13 @@ async function ssLoadWriteUp(body) {
   }
 }
 
+let compareVersion = 0;
 async function runStartSit() {
+  if (state.startsit.length < 2) return;
+  const request = ++compareVersion;
   const opponents = {};
   state.startsit.forEach((p) => { if (p.opp) opponents[p.player_id] = p.opp; });
-  const body = { player_ids: state.startsit.map((p) => p.player_id), opponents, scoring: scoringDict(), mode: state.ssMode };
+  const body = { week: state.comparisonWeek, player_ids: state.startsit.map((p) => p.player_id), opponents, scoring: scoringDict(), mode: state.ssMode };
 
   // "locking in" flash on the slot cards themselves before the results
   // land — the animation the compare click is supposed to trigger.
@@ -2981,6 +2975,7 @@ async function runStartSit() {
   results.innerHTML = `<div class="loading">Comparing…</div>`;
   try {
     const data = await api("/api/startsit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (request !== compareVersion) return;
     const sorted = data.players.slice().sort((a, b) => (b.rank_value ?? b.PROJ ?? -999) - (a.rank_value ?? a.PROJ ?? -999));
     const valid = sorted.filter((p) => !p.error);
     const scaleMin = Math.min(0, ...valid.map((p) => (p.floor != null ? p.floor : p.PROJ)));
@@ -2996,27 +2991,15 @@ async function runStartSit() {
     const errors = sorted.filter((p) => p.error)
       .map((p) => `<div class="result-card"><span>${esc(p.player_id)}: ${esc(p.error)}</span></div>`).join("");
 
-    // Swap only makes sense as a literal head-to-head — a real 2-player
-    // comparison — not a 3-4 player grid, which has no "other side" to
-    // swap with. Reorders display only; selection/data are untouched.
     const isHeadToHead = valid.length === 2;
-    const heroOrder = isHeadToHead && state.ssSwapped ? [valid[1], valid[0]] : valid;
-    // With a decision card on screen its confidence is the one that counts;
-    // the hero ring is a different number and only confused the read.
-    const heroCards = heroOrder.map((p, i) => startSitCardHtml(p, scaleMin, scaleMax, i, p.player_id === top?.player_id, !!decided)).join("");
-    const swapBtn = isHeadToHead
-      ? `<button type="button" class="ss-swap-btn" id="ss-swap-btn" title="Swap sides">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M7 4v13M7 17l-3-3M7 17l3-3M17 20V7M17 7l3 3M17 7l-3 3"/>
-          </svg>
-        </button>` : "";
-
-    const extra = `${valid.length >= 2 ? ssBreakdownPanelHtml(valid) : ""}
+    const heroOrder = top ? [top, ...valid.filter((p) => p !== top)] : valid;
+    const heroCards = heroOrder.map((p, i) => startSitCardHtml(p, scaleMin, scaleMax, i, p === top, !!decided)).join("");
+    const extra = `${valid.length >= 2 ? ssBreakdownPanelHtml(heroOrder) : ""}
       ${top ? ssNarrativeHtml(top, valid.find((x) => x.player_id !== top.player_id), valid) : ""}`;
     results.innerHTML = `
       ${errors}
-      ${ssDecisionHtml(data, valid)}
-      <div class="ss-hero-row${isHeadToHead ? " head-to-head" : ""}">${heroCards}${swapBtn}</div>
+      ${ssDecisionHtml(data, heroOrder)}
+      <div class="ss-hero-row${isHeadToHead ? " head-to-head" : ""}">${heroCards}</div>
       ${decided ? `<details class="ss-legacy"><summary>More side-by-side stats</summary>${extra}</details>` : extra}
     `;
 
@@ -3031,11 +3014,6 @@ async function runStartSit() {
     $("#ssd-ai-btn")?.addEventListener("click", () => ssLoadWriteUp(body));
     const breakdown = results.querySelector(".ss-breakdown");
     if (breakdown) wireSSBreakdownTabs(breakdown);
-    $("#ss-swap-btn")?.addEventListener("click", (e) => {
-      state.ssSwapped = !state.ssSwapped;
-      e.currentTarget.classList.add("spin");
-      runStartSit();
-    });
     animateSSRings();
     if (breakdown) animateSSBars(breakdown);
     // This comparison just logged fresh predictions server-side (see
@@ -3043,6 +3021,7 @@ async function runStartSit() {
     // rather than waiting for the next tab visit.
     loadTrackRecord();
   } catch (e) {
+    if (request !== compareVersion) return;
     results.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
@@ -3074,36 +3053,36 @@ async function loadTrackRecord() {
   }
 }
 
-async function renderStartSitPicker() {
-  const picker = $("#startsit-roster-picker");
-  try {
-    await ensureMyRoster();
-  } catch (e) { picker.innerHTML = ""; return; }
-  // Nobody weighs starting a player on a bye or listed OUT, IR or PUP, so they are not offered here.
-  const playable = state.shopRoster.filter((p) => !isUnavailable(p));
-  const hidden = state.shopRoster.filter((p) => isUnavailable(p));
-  picker.innerHTML = playable.map((p) => `
-    <button type="button" class="shop-chip${state.startsit.some((x) => x.player_id === p.player_id) ? " selected" : ""}" data-pid="${esc(p.player_id)}">
-      <img ${headshotAttrs(p)} alt="">
-      <span class="pos-badge">${esc(p.position)}</span>
-      <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}</span>
-    </button>
-  `).join("") + (hidden.length ? `<div class="ss-hidden muted small">Not offered: ${hidden.map((p) => `${esc(p.player_display_name)}${statusFlagsHtml(p)}`).join(", ")}</div>` : "");
-  picker.querySelectorAll(".shop-chip").forEach((chip) => {
-    chip.addEventListener("click", () => {
-      const pid = chip.dataset.pid;
-      const already = state.startsit.some((x) => x.player_id === pid);
-      if (already) {
-        state.startsit = state.startsit.filter((x) => x.player_id !== pid);
-      } else {
-        if (state.startsit.length >= 4) return;
-        const p = state.shopRoster.find((x) => x.player_id === pid);
-        state.startsit.push({ ...p, opp: "" });
-      }
-      chip.classList.toggle("selected");
-      renderStartSitChips();
-    });
-  });
+// A mixed-position comparison is opt-in and must fit one real league slot.
+function comparisonChoices(roster, slots) {
+  const playable = roster.filter((p) => POSITIONS.includes(p.position) && !isUnavailable(p) && !p.final && !p.inactive_roster && !p.unresolved && !["IR","IL","TAXI"].includes(p.slot) && Number.isFinite(p.PROJ));
+  const options = [...POSITIONS.map((pos) => [pos]), ...slots].filter((group) =>
+    playable.filter((p) => group.includes(p.position)).length >= 2);
+  return {playable, options};
+}
+
+function renderStartSitPicker(preferred) {
+  const picker = $("#startsit-roster-picker"), filter = $("#ss-position");
+  const {playable, options} = comparisonChoices(state.shopRoster, state.comparisonSlots || []);
+  const labels = options.map((g) => g.join("/"));
+  const chosen = preferred || filter.value;
+  filter.innerHTML = labels.map((key) => `<option value="${esc(key)}">${key.includes("/") ? (key.includes("QB") ? "Superflex · " : "Flex · ") : ""}${esc(key)}</option>`).join("");
+  if (labels.includes(chosen)) filter.value = chosen;
+  filter.disabled = !labels.length;
+  const group = filter.value.split("/");
+  const players = playable.filter((p) => group.includes(p.position));
+  state.startsit = state.startsit.map((p) => players.find((x) => x.player_id === p.player_id)).filter(Boolean);
+  picker.innerHTML = players.map((p) => `<button type="button" class="shop-chip" data-pid="${esc(p.player_id)}">
+    <img ${headshotAttrs(p)} alt=""><span class="pos-badge">${esc(p.slot || p.position)}</span>
+    <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · vs " + esc(p.opponent) : ""}</small></span>
+  </button>`).join("") || '<div class="empty">No eligible pair on this roster this week.</div>';
+  picker.querySelectorAll(".shop-chip").forEach((chip) => chip.addEventListener("click", () => {
+    const p = players.find((x) => x.player_id === chip.dataset.pid);
+    if (state.startsit.some((x) => x.player_id === p.player_id)) state.startsit = state.startsit.filter((x) => x.player_id !== p.player_id);
+    else if (state.startsit.length < 4) state.startsit.push({...p, opp: ""});
+    renderStartSitChips();
+  }));
+  renderStartSitChips();
 }
 
 async function loadStartSitTab() {
@@ -3116,37 +3095,49 @@ async function loadStartSitTab() {
   }
   gate.style.display = "none";
   body.style.display = "";
-  await renderStartSitPicker();
+  const leagueOption = $("#ss-scoring-league");
+  leagueOption.disabled = leagueOption.hidden = !state.leagueScoringDict;
+  $("#ss-scoring-toggle").value = state.scoring || "";
+  if (window.SSTeam) loadStartSitSuggestions(SSTeam.load());
   loadTrackRecord();
-  loadStartSitSuggestions();
-  renderLineupAdvisor();
-  if (window.SSTeam) SSTeam.load();
 }
 
 // ------------------------------------------------ whole-lineup advisor ----
 // engine/lineup_advisor.py: the exact best lineup for this week under the
 // Safe / Balanced / Upside lens, flex slots included, and what it changes.
-const ADVISOR_MODES = [["safe", "Play it safe", "Protecting a lead: favors fewer duds"], ["balanced", "Balanced", "Highest average points"],
-  ["upside", "Need a big week", "Chasing: favors big weeks"]];
+const ADVISOR_MODES = [
+  ["balanced", "Balanced", "Maximize projected points."],
+  ["safe", "Safe floor", "Favor starters with less downside."],
+  ["upside", "High ceiling", "Favor breakout potential, even at a lower average."]
+];
+let lineupMode = "balanced";
+let advisorVersion = 0;
 
-function renderLineupAdvisor(res, loading) {
+function renderLineupAdvisor(res, phase) {
   const host = $("#ss-lineup-advisor");
   if (!host) return;
-  const mode = state.ssMode || "balanced";
-  const pills = ADVISOR_MODES.map(([k, l, t]) => `<button type="button" class="pill${k === mode ? " active" : ""}" data-mode="${k}" title="${esc(t)}">${l}</button>`).join("");
+  const version = ++advisorVersion;
+  const mode = lineupMode;
+  const busy = phase === "roster" || phase === "solving";
+  const pills = ADVISOR_MODES.map(([k, label]) =>
+    `<button type="button" class="pill${k === mode ? " active" : ""}" data-mode="${k}" aria-pressed="${k === mode}"${busy ? " disabled" : ""}>${label}</button>`).join("");
+  const hint = ADVISOR_MODES.find(([k]) => k === mode)[2];
   const face = (p) => `<img class="adv-face" ${headshotAttrs({ headshot_url: p.headshot_url, player_display_name: p.name || "" })} alt="">`;
-  let out = `<div class="muted small">Solves your whole lineup at once, flex slots included, instead of one pair at a time.</div>`;
-  if (loading) out = `<div class="loading small">Solving your lineup…</div>`;
+  let out = "";
+  if (phase === "roster") out = "Loading your roster…";
+  else if (phase === "failed") out = "Your roster is unavailable.";
+  else if (phase === "solving") out = "Checking every eligible starter…";
+  else if (phase === "manual") out = "Custom preview. A new recommendation starts from your synced lineup.";
   else if (res && res.error) out = `<div class="form-msg error">${esc(res.error)}</div>`;
   else if (res) {
-    const gain = res.best_mode_value - res.current_mode_value;
-    const head = res.changes.length
-      ? `<b>${res.changes.length} change${res.changes.length === 1 ? "" : "s"}</b> adds <b>${gain.toFixed(1)}</b> ${esc(mode)}-value points (${FMT.d1(res.current_mean)} → ${FMT.d1(res.best_mean)} average) for Week ${esc(res.week)}.`
-      : `Your Week ${esc(res.week)} lineup is already the best one for the ${esc(mode)} lens (${FMT.d1(res.best_mean)} average).`;
+    const count = res.changes.length;
+    const head = count
+      ? `<b>${count} suggested ${count === 1 ? "change" : "changes"}</b><span>Projected points &nbsp; ${FMT.d1(res.current_mean)} → <b>${FMT.d1(res.best_mean)}</b></span>`
+      : `<b>No changes recommended for Week ${esc(res.week)}</b><span>${FMT.d1(res.best_mean)} projected points</span>`;
     const rows = res.changes.map((c) => {
       const add = res.adds.find((p) => p.player_id === c.in) || res.lineup.find((p) => p.player_id === c.in) || {};
       return `<div class="adv-row">${face(add)}<div class="adv-txt"><b>Start ${esc(c.in_name)}</b> at ${esc(c.slot)}${c.out_name ? ` over ${esc(c.out_name)}` : ""}
-        <span class="muted small">${c.delta_mean >= 0 ? "+" : ""}${c.delta_mean.toFixed(1)} avg · ${c.delta_mode >= 0 ? "+" : ""}${c.delta_mode.toFixed(1)} ${esc(mode)}</span></div></div>`;
+        <span class="muted small">${c.delta_mean >= 0 ? "+" : ""}${c.delta_mean.toFixed(1)} projected points</span></div></div>`;
     }).join("");
     const locked = res.locked_slots.length ? `<div class="muted small">Already kicked off, left alone: ${res.locked_slots.map(esc).join(", ")}.</div>` : "";
     const rg = res.range && res.range.best ? (() => {
@@ -3155,140 +3146,120 @@ function renderLineupAdvisor(res, loading) {
       return `<div class="adv-range"><span class="k">Range this week</span> Best lineup <b>${f(res.range.best)}</b> (10th&ndash;90th percentile)${res.range.current ? `, your current one <b>${f(res.range.current)}</b>` : ""}.
         ${Math.abs(wide) >= 1 ? `<span class="muted small">Stacked offences make it ${Math.abs(wide).toFixed(1)} points ${wide > 0 ? "wider" : "narrower"} than if every starter were unrelated.</span>` : ""}</div>`;
     })() : "";
-    out = `<div class="adv-head">${head}</div>${rows}${rg}${locked}
-      <div class="muted small">Ranks lineups by the lens you picked. It is not a win-probability calculation, and Out players and byes count as zero.</div>`;
+    out = `<div class="adv-head">${head}</div>${rows}${locked}
+      <details><summary>How this was calculated</summary>${rg}
+      <p>${esc(hint)} This compares eligible lineups, including flex slots. Players on bye or ruled out count as zero. The optimizer doesn’t maximize win probability.</p></details>`;
   }
-  host.innerHTML = `<div class="sec-head first"><div><h2>Best lineup, whole roster</h2></div><div class="pill-group adv-modes">${pills}</div></div>
-    ${out}<button type="button" class="primary-btn" id="adv-run"${loading ? " disabled" : ""}>Solve my lineup</button>`;
+  const action = phase === "failed" ? "Reload roster" : res?.error ? "Try again" : res ? "Restore synced lineup" : "Preview best lineup";
+  host.innerHTML = `<h2>Who should I start?</h2>
+    <div class="pill-group adv-modes" role="group" aria-label="Lineup strategy">${pills}</div>
+    <div class="adv-note">${esc(hint)}</div>
+    <div role="status">${out}</div>
+    <button type="button" class="${res && !res.error ? "sst-btn" : "primary-btn"}" id="adv-run"${busy ? " disabled" : ""}>${action}</button>
+    <div class="adv-note">Preview only. Set your starters in ${activeTeam()?.platform === "espn" ? "ESPN" : "Sleeper"}.</div>`;
   host.querySelectorAll(".adv-modes .pill").forEach((b) => b.addEventListener("click", () => {
-    state.ssMode = b.dataset.mode;
-    document.querySelectorAll("#ss-mode [data-mode]").forEach((x) => x.classList.toggle("active", x.dataset.mode === state.ssMode));
-    renderLineupAdvisor();
+    if (mode === b.dataset.mode) return;
+    lineupMode = b.dataset.mode;
+    if (res && !res.error) SSTeam.restore();
+    renderLineupAdvisor(null, phase === "manual" ? phase : undefined);
+    host.querySelector(".adv-modes .active").focus({preventScroll: true});
   }));
   $("#adv-run").addEventListener("click", async () => {
-    renderLineupAdvisor(null, true);
-    try {
-      renderLineupAdvisor(await api(`/api/startsit/lineup?mode=${encodeURIComponent(state.ssMode || "balanced")}${scoringQS()}`));
-    } catch (e) { renderLineupAdvisor({ error: e.message }); }
+    if (version !== advisorVersion || busy) return;
+    if (phase === "failed") return loadStartSitSuggestions(SSTeam.load());
+    if (res && !res.error) {
+      SSTeam.restore();
+      renderLineupAdvisor();
+    } else {
+      renderLineupAdvisor(null, "solving");
+      const request = advisorVersion;
+      try {
+        const result = await api(`/api/startsit/lineup?mode=${mode}${scoringQS()}`);
+        if (request !== advisorVersion) return;
+        if (result.error || !SSTeam.preview(result)) return renderLineupAdvisor(null, "failed");
+        renderLineupAdvisor(result);
+      } catch (e) {
+        if (request !== advisorVersion) return;
+        renderLineupAdvisor({error: "Couldn’t check your lineup. Please try again."});
+      }
+    }
+    $("#adv-run").focus({preventScroll: true});
   });
 }
 
 // ---------------------------------------------- top recommendations ----
-// The real top 3 (or fewer — /api/startsit/suggestions never pads to a
-// fixed count) start/sit calls on your own actual roster, shown above
-// the manual picker/compare tool — see engine.tools.
-// start_sit_suggestions_from_roster for how these are found (same-
-// position weakest-starter vs strongest-bench, real PROJ gap, most
-// actionable first). Each card is a real shortcut into the exact same
-// manual compare flow below, not a separate rendering path — clicking
-// one loads those two players into the picker and runs the real
-// comparison immediately.
 function ssSuggestCardHtml(s) {
-  const [a, b] = s.players; // a = weakest starter, b = strongest bench (start_sit_suggestions_from_roster's own order)
+  const [a, b] = s.players;
   if (!a || !b || a.error || b.error) return "";
-  const swap = s.gap > 0;
-  const verdict = swap
-    ? `<span class="ss-suggest-verdict swap">▲ Real upgrade on your bench — +${FMT.d1(s.gap)} pts</span>`
-    : `<span class="ss-suggest-verdict hold">Starter confirmed — ahead by ${FMT.d1(Math.abs(s.gap))} pts</span>`;
-  const miniRow = (p, tone) => `<div class="ss-suggest-player ${tone}">
-    <img ${headshotAttrs(p)} alt="">
-    <div><div class="ss-suggest-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div><div class="ss-suggest-proj tabular">${FMT.d1(p.PROJ)} pts</div></div>
-  </div>`;
-  // Real bug fixed here: both verdicts used to render with the same
-  // out(struck-through)/in(highlighted) treatment regardless of which
-  // one actually won — so a "Starter confirmed" card still visually
-  // read as "cut your starter for this bench guy," the opposite of its
-  // own text. The tone now follows the real verdict: swap struck-
-  // through/highlights the bench pickup like before; hold instead
-  // highlights the CONFIRMED starter and shows the bench player
-  // neutrally (compared, not cut — nothing here is actually changing).
-  const aTone = swap ? "out" : "confirmed";
-  const bTone = swap ? "in" : "compared";
-  return `<div class="ss-suggest-card kbd-click${swap ? " swap" : ""}" role="button" tabindex="0" data-starter="${esc(a.player_id)}" data-bench="${esc(b.player_id)}">
-    <div class="ss-suggest-pos">${esc(s.position)}</div>
-    <div class="ss-suggest-pair">
-      ${miniRow(a, aTone)}
-      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="ss-suggest-arrow"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-      ${miniRow(b, bTone)}
-    </div>
-    ${verdict}
-  </div>`;
+  const start = s.recommended_id;
+  if (start !== a.player_id && start !== b.player_id) return "";
+  const row = (p, current) => `<div class="ss-suggest-player">
+    <img ${headshotAttrs(p)} alt=""><div><div class="ss-suggest-name">${esc(p.player_display_name)}</div>
+    <div class="ss-suggest-proj">${current}${p.opponent ? " · vs " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</div></div>
+    <b class="${p.player_id === start ? "ll-start" : "muted"}">${p.player_id === start ? "Start" : "Sit"}</b></div>`;
+  return `<button type="button" class="ss-suggest-card" data-starter="${esc(a.player_id)}" data-bench="${esc(b.player_id)}">
+    <div class="ss-suggest-pos">${esc(s.position)} · Balanced</div>${row(a, "Starter")}${row(b, "Bench")}
+    <span class="ll-start">Compare matchups</span></button>`;
 }
 
-async function loadStartSitSuggestions() {
-  const wrap = $("#ss-suggestions");
-  const list = $("#ss-suggestions-list");
-  try {
-    const data = await api("/api/startsit/suggestions");
-    if (!data.suggestions.length) { wrap.style.display = "none"; return; }
-    list.innerHTML = data.suggestions.map(ssSuggestCardHtml).join("");
-    list.querySelectorAll(".ss-suggest-card").forEach((card) => {
-      card.addEventListener("click", () => loadSuggestionIntoCompare(card.dataset.starter, card.dataset.bench));
-    });
-    wrap.style.display = "";
-  } catch (e) {
-    // A real roster with fewer than 2 comparable positions (e.g. a
-    // brand-new team with no bench yet) is a normal state, not an
-    // error worth surfacing — just don't show the section.
-    wrap.style.display = "none";
-  }
+let suggestionVersion = 0;
+async function loadStartSitSuggestions(rosterRequest) {
+  const version = ++suggestionVersion;
+  const wrap = $("#ss-suggestions"), list = $("#ss-suggestions-list");
+  wrap.style.display = "none";
+  state.comparisonSlots = [];
+  compareVersion++;
+  $("#startsit-results").innerHTML = "";
+  $("#startsit-compare").disabled = true;
+  $("#startsit-roster-picker").textContent = "Checking eligible players…";
+  const [roster, response] = await Promise.allSettled([rosterRequest, api("/api/startsit/suggestions?" + scoringQS().replace(/^&/, ""))]);
+  if (version !== suggestionVersion) return;
+  const data = response.value?.week === roster.value?.nfl_week ? response.value || {} : {};
+  state.comparisonWeek = roster.value?.nfl_week;
+  state.shopRoster = roster.value?.my_team.players || [];
+  state.comparisonSlots = data.comparison_slots || [];
+  renderStartSitPicker(state.requestedPosition);
+  state.requestedPosition = null;
+  if (!roster.value) $("#startsit-roster-picker").textContent = "Couldn’t load your players. Reopen Start/Sit to retry.";
+  list.innerHTML = (data.suggestions || []).map(ssSuggestCardHtml).join("");
+  if (list.children.length) wrap.style.display = "";
+  list.querySelectorAll(".ss-suggest-card").forEach((card) => card.addEventListener("click", () =>
+    loadSuggestionIntoCompare(card.dataset.starter, card.dataset.bench)));
 }
 
-async function loadSuggestionIntoCompare(starterId, benchId) {
-  const [starter, bench] = await Promise.all([
-    api(`/api/player/${starterId}`), api(`/api/player/${benchId}`),
-  ]).catch(() => [null, null]);
-  if (!starter || !bench) return;
-  const pick = (p) => ({ player_id: p.player_id, player_display_name: p.player_display_name, position: p.position,
-    recent_team: p.recent_team, headshot_url: p.headshot_url, injury_status: p.injury_status, opp: "" });
-  state.startsit = [pick(starter), pick(bench)];
-  renderStartSitChips();
-  // keep the roster picker's selected chips in step with the slots
-  document.querySelectorAll("#startsit-roster-picker .shop-chip").forEach((c) =>
-    c.classList.toggle("selected", state.startsit.some((x) => x.player_id === c.dataset.pid)));
-  $(".ss-toolbar")?.scrollIntoView({ behavior: "smooth", block: "start" });
+function loadSuggestionIntoCompare(starterId, benchId) {
+  const pair = [starterId, benchId].map((id) => state.shopRoster.find((p) => p.player_id === id));
+  const {playable, options} = comparisonChoices(state.shopRoster, state.comparisonSlots || []);
+  const slot = options.find((group) => pair.every((p) => playable.includes(p) && group.includes(p.position)));
+  if (!slot) return showToast("This pair is no longer eligible. Refresh your roster.");
+  state.startsit = pair.map((p) => ({...p, opp: ""}));
+  state.ssMode = "balanced";
+  document.querySelectorAll("#ss-mode .ss-mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.ssMode));
+  renderStartSitPicker(slot.join("/"));
   runStartSit();
+  $("#startsit-results").scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
 }
-
-$("#startsit-gate-btn")?.addEventListener("click", goToLeagueConnect);
 
 function initStartSit() {
-  $("#startsit-compare").addEventListener("click", runStartSit);
+  $("#ss-position").addEventListener("change", () => { state.startsit = []; renderStartSitPicker(); });
+  $("#startsit-compare").addEventListener("click", () => {
+    runStartSit();
+    $("#startsit-results").scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
+  });
   document.querySelectorAll("#ss-mode .ss-mode-btn").forEach((b) => b.addEventListener("click", () => {
     state.ssMode = b.dataset.mode;
     document.querySelectorAll("#ss-mode .ss-mode-btn").forEach((x) => x.classList.toggle("active", x === b));
-    if (state.startsit.length >= 2 && $("#startsit-results .ss-card")) runStartSit();
+    if (state.startsit.length >= 2) runStartSit();
   }));
   initSSScoringToggle();
 }
 
-// A real segmented toggle in the tool's own header — not a separate,
-// disconnected piece of state: it drives the exact same state.scoring
-// the sidebar's #scoring-select does (and keeps that select in sync,
-// so the two never disagree), then re-runs the live comparison
-// immediately if one's already on screen, so switching formats here
-// actually recomputes real PROJ/floor/ceiling rather than just
-// changing a label.
 function initSSScoringToggle() {
-  const bar = $("#ss-scoring-toggle");
-  const leagueBtn = $("#ss-scoring-league");
-  if (leagueBtn) leagueBtn.style.display = activeTeam() ? "" : "none";
-  const sync = () => {
-    bar.querySelectorAll("button").forEach((b) => b.classList.toggle("active", (state.scoring || "") === b.dataset.scoring));
-  };
-  sync();
-  bar.querySelectorAll("button").forEach((b) => {
-    b.addEventListener("click", () => {
-      if ((state.scoring || "") === b.dataset.scoring) return;
-      state.scoring = b.dataset.scoring;
-      saveScoring();
-      const sel = $("#scoring-select");
-      if (sel) sel.value = state.scoring;
-      sync();
-      if (state.tab === "board") loadBoard();
-      if (window.SSTeam && state.tab === "startsit") SSTeam.load();
-      if (state.startsit.length >= 2 && $("#startsit-results .ss-hero")) runStartSit();
-    });
+  $("#ss-scoring-toggle").addEventListener("change", (event) => {
+    state.scoring = event.target.value;
+    saveScoring();
+    $("#scoring-select").value = state.scoring;
+    loadStartSitSuggestions(SSTeam.load());
   });
 }
 
@@ -3307,7 +3278,16 @@ function renderTradeChips(side) {
     });
     row.appendChild(chip);
   });
-  $("#trade-analyze").disabled = !(state.tradeA.length && state.tradeB.length);
+  if (!state[listKey].length) row.textContent = side === "a" ? "Choose from your roster" : "Choose from their roster";
+  $(`#trade-${side}-roster`).querySelectorAll(".trade-roster-row").forEach((item) => {
+    const picked = state[listKey].some((p) => p.player_id === item.dataset.pid);
+    item.classList.toggle("selected", picked);
+    item.setAttribute("aria-pressed", String(picked));
+    item.querySelector(".check").textContent = picked ? "✓" : "";
+  });
+  tradeAnalysisVersion++;
+  $("#trade-results").replaceChildren();
+  $("#trade-analyze").disabled = !(state.tradeA.length && state.tradeB.length && state.tradeOpponentRosterId != null);
 }
 
 // ---- Trade analysis: value + real roster-needs recommendation, animated. ----
@@ -3457,7 +3437,7 @@ function tradeVerdictHtml(ev, compact) {
   const head = `<div class="tv-head">
       <div class="tv-grade ${cls}">${esc(v.fairness_grade)}</div>
       <div class="tv-head-main">
-        <div><span class="tv-status ${cls}">${label}</span><span class="tv-prob"><b>${v.acceptance_probability_pct}%</b> chance they accept</span></div>
+        <div><span class="tv-status ${cls}">${label}</span><span class="tv-prob"><b>${v.acceptance_probability_pct}%</b> estimated acceptance</span></div>
         <div class="tv-summary">${esc(v.summary_reason)}</div>
       </div>
     </div>
@@ -3502,12 +3482,12 @@ function renderTradeAnalysis(data) {
     <div class="trade-hero"${data.evaluation ? ' style="display:none"' : ""}>
       <div class="trade-hero-value-row">
         <div class="thv-side">
-          <div class="thv-label">Side A gives up</div>
+          <div class="thv-label">You send</div>
           <div class="thv-num" data-target="${data.side_a.total_value}"></div>
         </div>
         <div class="thv-vs">⇄</div>
         <div class="thv-side">
-          <div class="thv-label">Side B gives up</div>
+          <div class="thv-label">You receive</div>
           <div class="thv-num" data-target="${data.side_b.total_value}"></div>
         </div>
       </div>
@@ -3539,7 +3519,9 @@ function renderTradeAnalysis(data) {
   });
 }
 
+let tradeAnalysisVersion = 0;
 async function runTrade() {
+  const version = ++tradeAnalysisVersion;
   const body = {
     side_a: state.tradeA.map((p) => p.player_id),
     side_b: state.tradeB.map((p) => p.player_id),
@@ -3550,8 +3532,11 @@ async function runTrade() {
   results.innerHTML = `<div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Analyzing trade — value, then roster fit…</span></div>`;
   try {
     const data = await api("/api/trade", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (version !== tradeAnalysisVersion) return;
     renderTradeAnalysis(data);
+    results.scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
   } catch (e) {
+    if (version !== tradeAnalysisVersion) return;
     results.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
@@ -3594,59 +3579,96 @@ function renderTradeRosterList(containerSel, players, side) {
   });
 }
 
-async function loadTradeSide(side, rosterId) {
-  const containerSel = side === "a" ? "#trade-a-roster" : "#trade-b-roster";
-  $(containerSel).innerHTML = `<div class="loading">Loading roster…</div>`;
+let tradeVersion = 0;
+let tradeTeams = null;
+function selectTradeTool(tool) {
+  $("#tab-trade").dataset.tool = tool;
+  $("#trade-tabs").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
+}
+
+function openTradeTools() {
+  const connected = !!(state.user && activeTeam());
+  $("#trade-tabs").hidden = !connected;
+  $("#trade-analyzer-gate").style.display = connected ? "none" : "";
+  $("#trade-analyzer-body").style.display = connected ? "" : "none";
+  $("#trade-finder-block").style.display = connected ? "" : "none";
+  tradeVersion++;
+  tradeAnalysisVersion++;
+  tradeTeams = null;
+  selectTradeTool("finder");
+  if (!connected) return;
+  loadTradeFinder();
+  $(".tf-choose").open = !!state.shopSelected.size && !state.tradeWant;
+}
+
+async function loadTradeAnalyzer(offer) {
+  const version = ++tradeVersion;
+  const select = $("#trade-opponent-select");
+  tradeAnalysisVersion++;
+  $("#trade-results").replaceChildren();
+  $("#trade-analyze").disabled = true;
+  select.disabled = true;
+  for (const side of ["a","b"]) {
+    $(`#trade-${side}-roster`).innerHTML = '<div class="loading">Loading roster…</div>';
+    $(`#trade-${side}-chips`).textContent = "Loading…";
+  }
   try {
-    const data = await api(`/api/trade/roster?roster_id=${rosterId}`);
-    renderTradeRosterList(containerSel, data.players, side);
-    const teamInfo = { team_name: data.team_name, avatar_url: data.avatar_url };
-    if (side === "a") state.tradeTeamA = teamInfo;
-    else { state.tradeTeamB = teamInfo; state.tradeOpponentRosterId = rosterId; }
-  } catch (e) {
-    $(containerSel).innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    const data = tradeTeams || await api("/api/trade/teams");
+    if (version !== tradeVersion) return;
+    tradeTeams = data;
+    const partners = data.teams.filter((t) => String(t.roster_id) !== String(data.my_roster_id));
+    const id = offer?.opponent_roster_id ?? state.tradeOpponentRosterId ?? partners[0]?.roster_id;
+    select.innerHTML = partners.map((t) => `<option value="${esc(t.roster_id)}">${esc(t.team_name)}</option>`).join("");
+    select.value = String(id);
+    select.disabled = !partners.length;
+    if (!select.value) throw new Error("Choose an available trade partner.");
+    const roster = (rid) => api(`/api/trade/roster?roster_id=${encodeURIComponent(rid)}${scoringQS()}`);
+    const [mine, theirs] = await Promise.all([roster(data.my_roster_id), roster(id)]);
+    if (version !== tradeVersion) return;
+    const match = (list, selected) => list.filter((p) => selected.some((x) => x.player_id === p.player_id));
+    const give = match(mine.players, offer?.you_give || state.tradeA);
+    const get = match(theirs.players, offer?.you_get || state.tradeB);
+    if (offer && (give.length !== offer.you_give.length || get.length !== offer.you_get.length)) {
+      throw new Error("The rosters changed. Run Trade Finder again.");
+    }
+    state.tradeA = give;
+    state.tradeB = get;
+    state.tradeTeamA = mine;
+    state.tradeTeamB = theirs;
+    state.tradeOpponentRosterId = id;
+    renderTradeRosterList("#trade-a-roster", mine.players, "a");
+    renderTradeRosterList("#trade-b-roster", theirs.players, "b");
+    renderTradeChips("a");
+    renderTradeChips("b");
+  } catch (err) {
+    if (version !== tradeVersion) return;
+    $("#trade-a-roster").textContent = err.message;
+    $("#trade-b-roster").replaceChildren();
+    $("#trade-a-chips").textContent = "Roster unavailable";
+    $("#trade-b-chips").textContent = "Roster unavailable";
+    $("#trade-results").innerHTML = '<button type="button" class="pill">Retry</button>';
+    $("#trade-results button").onclick = () => loadTradeAnalyzer(offer);
   }
 }
 
-async function loadTradeAnalyzer() {
-  const gate = $("#trade-analyzer-gate");
-  const body = $("#trade-analyzer-body");
-  if (!state.user || !activeTeam()) {
-    gate.style.display = "";
-    body.style.display = "none";
-    return;
-  }
-  gate.style.display = "none";
-  body.style.display = "";
-
-  try {
-    const teamsData = await api("/api/trade/teams");
-    const select = $("#trade-opponent-select");
-    select.innerHTML = teamsData.teams
-      .filter((t) => t.roster_id !== teamsData.my_roster_id)
-      .map((t) => `<option value="${esc(t.roster_id)}">${esc(t.team_name)}</option>`).join("");
-
-    await loadTradeSide("a", teamsData.my_roster_id);
-    if (select.options.length) {
-      await loadTradeSide("b", select.value);
-    } else {
-      $("#trade-b-roster").innerHTML = `<div class="empty">No other teams found in this league.</div>`;
-    }
-    select.onchange = () => {
-      // a different opponent's roster makes the old selections from the
-      // PREVIOUS opponent meaningless as "the trade with this team" — your
-      // own side stays put, only side B clears
-      state.tradeB = [];
-      renderTradeChips("b");
-      loadTradeSide("b", select.value);
-    };
-  } catch (e) {
-    $("#trade-a-roster").innerHTML = `<div class="empty">${esc(e.message)}</div>`;
-    $("#trade-b-roster").innerHTML = "";
-  }
+function selectTradeSide(side) {
+  $(".trade-columns").dataset.side = side;
+  $("#trade-sides").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.side === side)));
 }
 
 function initTrade() {
+  $("#trade-tabs").querySelectorAll("button").forEach((b) => b.onclick = () => {
+    if (b.getAttribute("aria-pressed") === "true") return;
+    selectTradeTool(b.dataset.tool);
+    if (b.dataset.tool === "builder") loadTradeAnalyzer();
+  });
+  $("#trade-sides").querySelectorAll("button").forEach((b) => b.onclick = () => selectTradeSide(b.dataset.side));
+  $("#trade-opponent-select").onchange = (e) => {
+    state.tradeOpponentRosterId = e.target.value;
+    state.tradeB = [];
+    selectTradeSide("b");
+    loadTradeAnalyzer();
+  };
   $("#trade-analyze").addEventListener("click", runTrade);
   $("#trade-analyzer-gate-btn")?.addEventListener("click", goToLeagueConnect);
 }
@@ -3747,12 +3769,11 @@ function wvSmartCardHtml(s, i) {
     </div>
     <div class="wv-gain">
       <span class="wv-gain-n ${g >= 0 ? "pos" : "neg"}">${wvSigned(g)}<small>/wk</small></span>
-      <span class="wv-gain-t">to your starting lineup<br><b>${wvSigned(s.gain_next3)}</b> over the next 3 weeks</span>
+      <span class="wv-gain-t">to your starting lineup<br><b>${wvSigned(s.gain_next3)}</b> pts/wk over the next 3 weeks</span>
     </div>
-    <div class="wv-swaprow"><span class="wv-k">Drop</span>${drop}</div>
+    <div class="wv-swaprow"><span class="wv-k">${s.drop ? "Drop" : "Use"}</span>${drop}</div>
     ${why}
-    <div class="wv-parts">${parts}</div>
-    ${wvBidsHtml(s.bids)}
+    <details class="wv-evidence"><summary>Why this pickup?</summary><div class="wv-parts">${parts}</div>${wvBidsHtml(s.bids)}</details>
     <div class="wv-card-foot"><button class="wv-compare" data-i="${i}">Compare the swap →</button></div>
   </div>`;
 }
@@ -3909,8 +3930,9 @@ function wvWireRows(container) {
 
 function wvSmartRender() {
   const d = state.wvData;
-  const more = $("#wv-smart-more");
-  more.style.display = "none";
+  const track = $("#wv-smart");
+  $("#wv-pages").hidden = true;
+  track.scrollLeft = 0;
   if (!d.has_league) {
     $("#wv-smart").innerHTML = `<div class="empty">Connect your Sleeper or ESPN league in Settings to get free agents scored against your roster, with the player to drop.</div>`;
     return;
@@ -3919,36 +3941,55 @@ function wvSmartRender() {
     $("#wv-smart").innerHTML = `<div class="empty">No free agent improves your starting lineup right now.</div>`;
     return;
   }
-  const shown = state.wvShowAll ? d.smart_match : d.smart_match.slice(0, 3);
+  const shown = d.smart_match;
   $("#wv-smart").innerHTML = shown.map(wvSmartCardHtml).join("");
   $("#wv-smart").querySelectorAll(".wv-compare").forEach((b) =>
     b.addEventListener("click", () => wvSwapModal(d.smart_match[Number(b.dataset.i)])));
   wvWireRows($("#wv-smart"));
-  if (d.smart_match.length > 3) {
-    more.style.display = "";
-    more.textContent = state.wvShowAll ? "Show top 3 only" : `Show all ${d.smart_match.length} picks`;
-  }
+  updateWaiverPages();
 }
 
+function updateWaiverPages() {
+  const track = $("#wv-smart");
+  const cards = track.querySelectorAll(".wv-card");
+  const max = track.scrollWidth - track.clientWidth;
+  $("#wv-pages").hidden = !cards.length || max < 2 || !track.clientWidth;
+  if ($("#wv-pages").hidden) return;
+  const left = track.getBoundingClientRect().left;
+  const shown = [...cards].map((c, i) => {
+    const box = c.getBoundingClientRect();
+    const mid = box.left + box.width / 2;
+    return mid >= left && mid <= left + track.clientWidth ? i + 1 : null;
+  }).filter(Boolean);
+  const range = shown.length > 1 ? shown[0] + "–" + shown[shown.length - 1] : shown[0];
+  if (range) $("#wv-count").textContent = range + " of " + cards.length;
+  $("#wv-prev").disabled = track.scrollLeft <= 1;
+  $("#wv-next").disabled = track.scrollLeft >= max - 1;
+}
+
+let waiverVersion = 0;
 async function loadWaivers(pos) {
   // A position pill only re-filters the table already on screen.
   if (pos && state.wvData) {
     wvDeepRender();
     return;
   }
+  const version = ++waiverVersion;
+  $("#wv-pages").hidden = true;
+  state.wvData = null;
   const body = $("#waivers-body");
   body.innerHTML = `<tr><td colspan="6">${skeletonRows(8, 2)}</td></tr>`;
   $("#wv-smart").innerHTML = `<div class="loading">Scoring free agents against your roster…</div>`;
   stillWorking($("#wv-smart .loading"));
   try {
     const d = await api(`/api/waivers/engine?${scoringQS().replace(/^&/, "")}`);
+    if (version !== waiverVersion) return;
     state.wvData = d;
     $("#wv-status").innerHTML = wvStatusHtml(d.league, d.week);
     if (!wvTimer && d.league?.next_run) wvTimer = setInterval(wvTick, 30000);
     wvTick();
     $("#wv-note").textContent = d.note || "";
     $("#wv-needs").innerHTML = wvNeedsHtml(d.needs);
-    state.wvShowAll = false;
     wvSmartRender();
     $("#wv-movers").innerHTML = wvMoversHtml(d.market_movers, d.has_league);
     $("#wv-cuffs").innerHTML = wvCuffsHtml(d.handcuffs, d.has_league);
@@ -3959,6 +4000,7 @@ async function loadWaivers(pos) {
     wvDeepRender();
     ["#wv-movers", "#wv-cuffs"].forEach((sel) => wvWireRows($(sel)));
   } catch (e) {
+    if (version !== waiverVersion) return;
     $("#wv-smart").innerHTML = "";
     body.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
   }
@@ -3979,10 +4021,16 @@ function initWaiverControls() {
     state.wvListAll = !state.wvListAll;
     wvDeepRender();
   });
-  $("#wv-smart-more").addEventListener("click", () => {
-    state.wvShowAll = !state.wvShowAll;
-    wvSmartRender();
-  });
+  const track = $("#wv-smart");
+  track.addEventListener("scroll", updateWaiverPages, {passive: true});
+  new ResizeObserver(updateWaiverPages).observe(track);
+  for (const [id, direction] of [["#wv-prev", -1], ["#wv-next", 1]]) {
+    $(id).onclick = () => {
+      const cards = track.querySelectorAll(".wv-card");
+      if (cards.length < 2) return;
+      track.scrollBy({left: direction * (cards[1].offsetLeft - cards[0].offsetLeft), behavior: reducedMotion() ? "auto" : "smooth"});
+    };
+  }
   $("#wv-head").addEventListener("click", (e) => {
     const th = e.target.closest("th[data-k]");
     if (!th) return;
@@ -4165,6 +4213,24 @@ function replacementBannerHtml(team) {
   return `<div class="rb-banner" role="alert">${rows}<button type="button" class="pill" id="rb-go">Fix it in Start / Sit</button></div>`;
 }
 
+function initRosterPicker(content) {
+  const summary = content.querySelector(".myteam-summary");
+  summary.classList.add("mt-duel");
+  summary.dataset.side = "mine";
+  const picker = el("div", "mt-roster-picker", `
+    <button type="button" data-side="mine" aria-controls="mt-roster-mine" aria-pressed="true">My roster</button>
+    <button type="button" data-side="opponent" aria-controls="mt-roster-opponent" aria-pressed="false">Opponent</button>`);
+  picker.setAttribute("role", "group");
+  picker.setAttribute("aria-label", "Show roster");
+  picker.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-side]");
+    if (!button) return;
+    summary.dataset.side = button.dataset.side;
+    picker.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+  });
+  summary.prepend(picker);
+}
+
 function teamCardHtml(team, kind) {
   const starters = team.players.filter((p) => p.is_starter);
   const bench = team.players.filter((p) => !p.is_starter);
@@ -4178,11 +4244,13 @@ function teamCardHtml(team, kind) {
     : `<span class="team-emoji">🏈</span>`;
   const tv = liveTeamView(team, null);
   return `<div class="myteam-card enter${kind === "opponent" ? " opponent" : ""}">
+      <div class="mt-score-block">
       <div class="mt-label">${kind === "mine" ? "MY TEAM" : "OPPONENT"}</div>
       <div class="mt-name-row">${avatar}<div class="mt-name">${esc(team.team_name)}</div></div>
       <div class="mt-total tabular" data-state="${tv.state}" data-val="${tv.main == null ? "" : tv.main}">${FMT.d1(tv.main)}</div>
       <div class="mt-total-sub tabular${tv.sub == null ? " is-empty" : ""}" data-val="${tv.sub == null ? "" : tv.sub}">${tv.sub == null ? "" : FMT.d1(tv.sub)}</div>
-      <div style="margin-top:14px">${rows}</div>
+      </div>
+      <div class="mt-roster-body" id="mt-roster-${kind}">${rows}</div>
     </div>`;
 }
 
@@ -4336,6 +4404,7 @@ async function loadMyTeam(week, refresh) {
     if (onLiveWeek) content.dataset.lw = "1"; else delete content.dataset.lw;   // holds a line per row so the list doesn't jump when games arrive
     content.innerHTML = html;
     loadTradesPanel();     // first, before any other post-render work: nothing after this line may stop the trades section from loading
+    if (data.opponent) initRosterPicker(content);
     $("#mt-refresh").addEventListener("click", async (e) => {
       e.currentTarget.disabled = true; e.currentTarget.textContent = "Refreshing…";
       await loadMyTeam(data.nfl_week, true);
@@ -4678,7 +4747,8 @@ function tradeFinderTier(pctDiff) {
 }
 
 // Realistic ways to land one specific player: the same trade finder, told who to get. Every suggestion includes him.
-async function runAcquire(results) {
+let finderVersion = 0;
+async function runAcquire(results, version) {
   const want = state.tradeWant;
   const head = `<div class="tf-acquire"><div><span class="tf-acquire-k">Finding a trade for</span> <b>${esc(want.name)}</b></div>
     <button type="button" class="link-btn" id="tf-acquire-clear">Clear</button></div>`;
@@ -4687,6 +4757,7 @@ async function runAcquire(results) {
   $("#tf-acquire-clear").addEventListener("click", () => { state.tradeWant = null; loadTradeFinder(); });
   try {
     const data = await api(`/api/trade-finder?${(scoringQS() + `&want=${encodeURIComponent(want.player_id)}`).replace(/^&/, "")}`);
+    if (version !== finderVersion) return;
     const t = data.target || {};
     const holder = results.querySelector(".trade-analyzing");
     if (!data.suggestions.length) {
@@ -4699,30 +4770,32 @@ async function runAcquire(results) {
     holder.outerHTML = `<div id="tf-acquire-results"></div>`;
     renderTradeFinderResults($("#tf-acquire-results"), data.suggestions);
   } catch (e) {
+    if (version !== finderVersion) return;
     results.querySelector(".trade-analyzing").outerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
 
 async function loadTradeFinder(giveIds) {
+  const version = ++finderVersion;
   const block = $("#trade-finder-block");
   if (!state.user || !activeTeam()) { block.style.display = "none"; return; }
   block.style.display = "";
   if (giveIds) state.tradeWant = null;       // shopping your own players or scanning replaces a pending "find a trade"
   await renderShopPicker();
-  if (!giveIds && state.tradeWant) { runAcquire($("#trade-finder-results")); $("#shop-clear-btn").style.display = "none"; return; }
+  if (version !== finderVersion) return;
+  if (!giveIds && state.tradeWant) { runAcquire($("#trade-finder-results"), version); $("#shop-clear-btn").style.display = "none"; return; }
 
   const results = $("#trade-finder-results");
   const clearBtn = $("#shop-clear-btn");
   const shopping = giveIds && giveIds.length;
-  clearBtn.style.display = shopping ? "" : "none";
+  clearBtn.style.display = state.shopSelected.size ? "" : "none";
+  $("#shop-count").textContent = state.shopSelected.size ? " · " + state.shopSelected.size + " selected" : "";
 
   if (!shopping && !giveIds?.scan) {
-    results.innerHTML = `<div class="hint">Pick one or two of your own players above and hit "Find trades for selected", or let us scan every roster for the best deals for your team.</div>
-      <button class="primary-btn" id="tf-scan-btn">Find my best trades</button>`;
-    $("#tf-scan-btn").addEventListener("click", () => loadTradeFinder(Object.assign([], { scan: true })));
+    results.innerHTML = '<div class="hint">Scan the league for offers, or choose players to trade above.</div>';
     return;
   }
-
+  $(".tf-choose").open = false;
   // Same scan-bar treatment as the Trade Analyzer's "Analyzing trade…" state
   // — this used to be a bare loading string, at a visibly lower visual tier
   // than the rest of the Trade tab.
@@ -4737,12 +4810,14 @@ async function loadTradeFinder(giveIds) {
     // "trade finder always says Not Found" bug. A literal "?" plus
     // stripping one leading "&" is well-formed either way.
     const data = await api(`/api/trade-finder?${(scoringQS() + giveQS).replace(/^&/, "")}`);
+    if (version !== finderVersion) return;
     if (!data.suggestions.length) {
       results.innerHTML = `<div class="empty tf-empty">No fair trade turns up for that pick right now. Try a different player or pair.</div>`;
       return;
     }
     renderTradeFinderResults(results, data.suggestions);
   } catch (e) {
+    if (version !== finderVersion) return;
     results.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
@@ -4750,27 +4825,27 @@ async function loadTradeFinder(giveIds) {
 function renderTradeFinderResults(results, suggestions, showAll) {
   const fair = suggestions.filter((s) => s.kind === "fair").length;
   const realistic = suggestions.filter((s) => s.analysis?.verdict?.status === "APPROVED").length;
-  const LIMIT = 25;
+  const LIMIT = 5;
   const shown = showAll ? suggestions : suggestions.slice(0, LIMIT);
   let html = realistic
     ? `<div class="tf-summary">
         <span class="tf-summary-count" data-target="${realistic}"></span>
         <span class="tf-summary-lbl">trade${realistic === 1 ? "" : "s"} found</span>
-        <span class="tf-summary-best">${fair ? `${fair} dead-even on the trade chart (listed first, even if they don't help a lineup), then the best trades for both teams` : "every one passes all five checks below"}</span>
+        <span class="tf-summary-best">${fair ? `${fair} have equal chart value. Check your projected lineup change below.` : "every one passes all five checks below"}</span>
       </div>`
     : `<div class="tf-summary"><span class="tf-summary-lbl">No trade passes every check right now. These are the closest; each says what to change.</span></div>`;
   html += shown.map((s, i) => `
-      <div class="trade-suggestion tf-clickable${i === 0 && realistic ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
-        <div class="ts-opp"><span>vs ${esc(s.opponent_team_name)}</span>${s.kind === "fair" ? `<span class="badge-fair">DEAD EVEN</span>` : ""}${i === 0 && realistic ? `<span class="badge-recommended">TOP PICK</span>` : ""}</div>
+      <div class="trade-suggestion tf-clickable${i === 0 && s.analysis?.verdict?.status === "APPROVED" ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
+        <div class="ts-opp"><span>vs ${esc(s.opponent_team_name)}</span>${s.kind === "fair" ? `<span class="badge-fair">DEAD EVEN</span>` : ""}${i === 0 && s.analysis?.verdict?.status === "APPROVED" ? `<span class="badge-recommended">TOP PICK</span>` : ""}</div>
         <div class="ts-swap">
-          <div class="ts-side">${playerChipsHtml(s.you_give)}</div>
+          <div class="ts-side"><b class="ll-kicker">You send</b>${playerChipsHtml(s.you_give)}</div>
           <div class="ts-swap-icon">⇄</div>
-          <div class="ts-side">${playerChipsHtml(s.you_get)}</div>
+          <div class="ts-side"><b class="ll-kicker">You receive</b>${playerChipsHtml(s.you_get)}</div>
         </div>
         ${tradeVerdictHtml(s.analysis, true)}
         <div class="ts-footer">
           <span class="tf-open-hint">Tap for the full trade breakdown</span>
-          <button class="pill" data-give='${esc(JSON.stringify(s.you_give))}' data-get='${esc(JSON.stringify(s.you_get))}'>Load into builder</button>
+          <button class="pill" data-offer="${i}">Edit in builder</button>
         </div>
       </div>`).join("");
   if (!showAll && suggestions.length > LIMIT) html += `<button class="pill tf-more" id="tf-more">Show all ${suggestions.length} trades</button>`;
@@ -4779,10 +4854,10 @@ function renderTradeFinderResults(results, suggestions, showAll) {
   wireTradeVerdict(results);
   const countEl = results.querySelector(".tf-summary-count[data-target]");
   if (countEl) countUp(countEl, Number(countEl.dataset.target), { decimals: 0, duration: 500 });
-  results.querySelectorAll("button[data-give]").forEach((b) => {
+  results.querySelectorAll("button[data-offer]").forEach((b) => {
     b.addEventListener("click", (e) => {
       e.stopPropagation();
-      loadTradeIntoBuilder(JSON.parse(b.dataset.give), JSON.parse(b.dataset.get));
+      loadTradeIntoBuilder(shown[Number(b.dataset.offer)]);
     });
   });
   results.querySelectorAll(".tf-clickable").forEach((card) => {
@@ -4792,11 +4867,12 @@ function renderTradeFinderResults(results, suggestions, showAll) {
   });
 }
 
-function loadTradeIntoBuilder(give, get) {
-  state.tradeA = give;
-  state.tradeB = get;
-  renderTradeChips("a"); renderTradeChips("b");
-  window.scrollTo({ top: document.querySelector(".trade-columns").offsetTop - 80, behavior: "smooth" });
+function loadTradeIntoBuilder(offer) {
+  if (offer.opponent_roster_id == null) return showToast("This offer is missing its partner. Refresh Trade Finder.");
+  selectTradeTool("builder");
+  selectTradeSide("a");
+  loadTradeAnalyzer(offer);
+  $("#trade-tabs").scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
 }
 
 function tdPlayerRowHtml(p) {
@@ -4840,7 +4916,7 @@ function openTradeDetail(s) {
   root.querySelector(".modal-backdrop").addEventListener("click", (e) => { if (e.target.classList.contains("modal-backdrop")) closeModal(); });
   root.querySelector(".modal-close").addEventListener("click", closeModal);
   $("#td-close").addEventListener("click", closeModal);
-  $("#td-load").addEventListener("click", () => { closeModal(); loadTradeIntoBuilder(s.you_give, s.you_get); });
+  $("#td-load").addEventListener("click", () => { closeModal(); loadTradeIntoBuilder(s); });
   wireTradeVerdict(root);
 }
 
@@ -4848,7 +4924,9 @@ function openTradeDetail(s) {
 // the Start/Sit picker draw from the same synced roster, one fetch covers both.
 async function ensureMyRoster() {
   if (!state.shopRoster.length) {
+    const owner = activeTeam();
     const data = await api(`/api/myteam?${scoringQS().replace(/^&/, "")}`);
+    if (owner !== activeTeam()) return [];
     state.shopRoster = data.my_team.players;
   }
   return state.shopRoster;
@@ -4885,6 +4963,8 @@ async function renderShopPicker() {
         state.shopSelected.add(pid);
       }
       chip.classList.toggle("selected");
+      $("#shop-count").textContent = state.shopSelected.size ? " · " + state.shopSelected.size + " selected" : "";
+      $("#shop-clear-btn").style.display = state.shopSelected.size ? "" : "none";
       $("#shop-find-btn").disabled = state.shopSelected.size === 0;
     });
   });
@@ -4892,6 +4972,10 @@ async function renderShopPicker() {
 }
 
 function initTradeFinder() {
+  $("#tf-scan-btn").onclick = () => {
+    state.shopSelected.clear();
+    loadTradeFinder(Object.assign([], {scan: true}));
+  };
   $("#shop-find-btn").addEventListener("click", () => loadTradeFinder([...state.shopSelected]));
   $("#shop-clear-btn").addEventListener("click", () => {
     state.shopSelected.clear();
@@ -5189,7 +5273,8 @@ async function doSignOut() {
   await api("/api/auth/logout", { method: "POST" });
   state.user = null; state.settings = null; state.teams = []; state.leagueScoringDict = null;
   state.shopRoster = []; state.shopSelected = new Set(); state.startsit = [];
-  state.tradeA = []; state.tradeB = [];
+  compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++;
+  state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null;
   state.notifications = [];
   document.querySelector(".account-dropdown")?.remove();
   document.querySelector(".notif-dropdown")?.remove();
@@ -5940,8 +6025,8 @@ const NEXT_STEP_KEY = "ll_next_step_seen";
 function showNextStepCard() {
   try { if (localStorage.getItem(NEXT_STEP_KEY)) return; localStorage.setItem(NEXT_STEP_KEY, "1"); } catch (e) {}
   if ($("#next-step-card")) return;
-  const card = el("div", "next-step-card", `<span>Next: <b>Start/Sit</b> → <b>Solve my lineup</b></span>
-    <button type="button" class="primary-btn" id="next-step-go">Open Start/Sit</button>
+  const card = el("div", "next-step-card", `<span>See who to start this week.</span>
+    <button type="button" class="primary-btn" id="next-step-go">Review my lineup</button>
     <button type="button" class="next-step-x" id="next-step-x" aria-label="Dismiss">×</button>`);
   card.id = "next-step-card";
   $("#myteam-content").before(card);

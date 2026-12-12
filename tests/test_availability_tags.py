@@ -87,8 +87,12 @@ class WiringTests(unittest.TestCase):
         js = read("static/app.js")
         self.assertIn("/api/slate", js)
         self.assertIn("state.byeTeams", js)
-        body = js[js.index("async function renderStartSitPicker"):][:2500]
-        self.assertIn("isUnavailable", body)
+        choices = js[js.index("function comparisonChoices("):js.index("function renderStartSitPicker(")]
+        picker = js[js.index("function renderStartSitPicker("):js.index("async function loadStartSitTab(")]
+        self.assertIn("!isUnavailable(p)", choices)
+        self.assertIn("!p.inactive_roster", choices)
+        self.assertIn("comparisonChoices(state.shopRoster", picker)
+        self.assertIn("players = playable.filter", picker)
 
 
 if __name__ == "__main__":

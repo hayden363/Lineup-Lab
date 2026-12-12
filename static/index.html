@@ -179,7 +179,7 @@
       <div id="myteam-gate" class="gate-card" style="display:none">
         <div class="gate-icon">⬢</div>
         <div class="gate-title">Sync your league to see your team</div>
-        <div class="gate-sub">Sign in, then connect Sleeper and pick your roster in Settings.</div>
+        <div class="gate-sub">Connect Sleeper or ESPN and choose your team in Settings.</div>
         <button class="primary-btn" id="myteam-gate-btn">Go to Settings</button>
       </div>
       <div class="controls" id="myteam-week-controls" style="display:none">
@@ -220,37 +220,33 @@
     <section id="tab-startsit" style="display:none">
       <div class="page-header">
         <h1>Start / Sit</h1>
-        <p>Pick 2–4 players from your own roster, optionally set who they play this week, then compare.</p>
+        <p>Tap a starter to compare eligible replacements or preview a swap.</p>
       </div>
       <div id="startsit-gate" class="gate-card" style="display:none">
         <div class="gate-icon" aria-hidden="true">⇄</div>
         <div class="gate-title">Sync your league to compare your own players</div>
-        <div class="gate-sub">Sign in, then connect Sleeper and pick your roster in Settings.</div>
+        <div class="gate-sub">Connect Sleeper or ESPN and choose your team in Settings.</div>
         <button class="primary-btn" id="startsit-gate-btn">Go to Settings</button>
       </div>
       <div id="startsit-body" style="display:none">
+        <label class="ss-toolbar">Scoring format
+          <select id="ss-scoring-toggle">
+            <option value="">Full PPR</option>
+            <option value="half_ppr">Half PPR</option>
+            <option value="standard">Standard</option>
+            <option value="te_premium">TE Premium</option>
+            <option value="league" id="ss-scoring-league" disabled hidden>My League</option>
+          </select>
+        </label>
+        <div id="ss-lineup-advisor" class="lab-card"></div>
         <div id="ss-hero" class="sst-hero lab-card" aria-live="polite"></div>
         <div id="sst-scrim" class="sst-scrim"></div>
         <aside id="sst-drawer" class="sst-drawer" role="dialog" aria-label="Swap a starter" aria-hidden="true"></aside>
         <div id="track-record-strip" class="track-record-strip" style="display:none"></div>
-        <div class="ss-toolbar">
-          <div class="ss-toolbar-brand">
-            <span class="ss-toolbar-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4v13M7 17l-3-3M7 17l3-3M17 20V7M17 7l3 3M17 7l-3 3"/></svg></span>
-            <div><div class="ss-toolbar-title">Start/Sit Engine</div><div class="ss-toolbar-sub">This season's data, Vegas lines and game-day weather, rescored for your format.</div></div>
-          </div>
-          <div class="ss-scoring-toggle" id="ss-scoring-toggle">
-            <button type="button" data-scoring="">Full PPR</button>
-            <button type="button" data-scoring="half_ppr">Half PPR</button>
-            <button type="button" data-scoring="standard">Standard</button>
-            <button type="button" data-scoring="te_premium" title="Full PPR plus 0.5 per tight-end catch">TE Premium</button>
-            <button type="button" data-scoring="league" id="ss-scoring-league" style="display:none" title="Your synced league's exact scoring, including any bonuses">My League</button>
-          </div>
-        </div>
-        <div id="ss-lineup-advisor" class="lab-card"></div>
         <div id="ss-suggestions" style="display:none">
           <div class="sec-head first">
             <span class="sec-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/></svg></span>
-            <div><h2>Closest calls on your roster</h2><p>Your weakest starter vs your best bench option at each spot. Tap one to run the full comparison.</p></div>
+            <div><h2>Closest calls on your roster</h2><p>Tap a matchup to see the projections and the reasoning.</p></div>
           </div>
           <div id="ss-suggestions-list" class="ss-suggest-grid"></div>
         </div>
@@ -258,15 +254,16 @@
           <div class="startsit-left">
             <div class="sec-head">
               <span class="sec-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6"/><path d="M16 5.5a3 3 0 0 1 0 5.6M18 14.6c1.4.6 2.3 2 2.6 4.4"/></svg></span>
-              <div><h2>Pick 2–4 of your players</h2><p>Optionally set who each one plays, choose what you're playing for, then compare.</p></div>
+              <div><h2>Compare players</h2><p>Pick 2–4 players for the same starting spot. Matchups follow the schedule.</p></div>
             </div>
+            <label class="ll-filter">Lineup spot <select id="ss-position" aria-label="Lineup spot"></select></label>
             <div id="startsit-roster-picker" class="shop-roster-picker startsit-picker-grid"></div>
             <div class="ss-slot-row" id="startsit-chips"></div>
             <div class="startsit-actions">
               <div class="ss-mode" id="ss-mode" role="group" aria-label="What to optimize for">
-                <button type="button" class="ss-mode-btn" data-mode="safe" title="You're the favorite this week: minimize the chance of a dud">Play it safe</button>
+                <button type="button" class="ss-mode-btn" data-mode="safe" title="You're the favorite this week: minimize the chance of a dud">Safe floor</button>
                 <button type="button" class="ss-mode-btn active" data-mode="balanced" title="Best typical outcome">Balanced</button>
-                <button type="button" class="ss-mode-btn" data-mode="upside" title="You're the underdog: maximize the chance of a big week">Need a big week</button>
+                <button type="button" class="ss-mode-btn" data-mode="upside" title="You're the underdog: maximize the chance of a big week">High ceiling</button>
               </div>
               <button class="primary-btn" id="startsit-compare" disabled>Compare</button>
             </div>
@@ -285,47 +282,44 @@
     <section id="tab-trade" style="display:none">
       <div class="page-header">
         <h1>Trade</h1>
-        <p>Build both sides of a trade to see who's giving up more rest-of-season value — and, synced to your league, a real recommendation on whether it actually fills either team's roster needs.</p>
+      </div>
+      <div id="trade-tabs" class="ll-segments" role="group" aria-label="Trade tool" hidden>
+        <button type="button" aria-controls="trade-finder-block" aria-pressed="true" data-tool="finder">Trade Finder</button>
+        <button type="button" aria-controls="trade-analyzer-body" aria-pressed="false" data-tool="builder">Build a Trade</button>
       </div>
       <div id="trade-finder-block" style="display:none">
-        <div class="tf-hero">
-          <h2>Trade Finder <span class="opt-badge">scans your whole league</span></h2>
-          <div class="hint">Pick one or two of your own players to shop, and every other roster gets scanned for the best realistic return.</div>
-        </div>
+        <button class="primary-btn" id="tf-scan-btn">Find my best trades</button>
+        <details class="tf-choose"><summary>Shop specific players <span id="shop-count"></span></summary>
+        <div class="hint">Choose one or two players to offer.</div>
         <div id="shop-roster-picker" class="shop-roster-picker"></div>
         <div class="shop-actions">
           <button class="primary-btn" id="shop-find-btn" disabled>Find trades for selected</button>
           <button class="link-btn" id="shop-clear-btn" type="button" style="display:none">Clear selection</button>
         </div>
+        </details>
         <div id="trade-finder-results"></div>
       </div>
       <div id="trade-analyzer-gate" class="gate-card" style="display:none">
         <div class="gate-icon">⇄</div>
         <div class="gate-title">Sync your league to build a trade</div>
-        <div class="gate-sub">Sign in, then connect Sleeper and pick your roster in Settings.</div>
+        <div class="gate-sub">Connect Sleeper or ESPN and choose your team in Settings.</div>
         <button class="primary-btn" id="trade-analyzer-gate-btn">Go to Settings</button>
       </div>
       <div id="trade-analyzer-body" style="display:none">
-        <div class="sec-head">
-          <span class="sec-head-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3l3 3-3 3M16 6H4M11 21l-3-3 3-3M8 18h12"/></svg></span>
-          <div><h2>Build a trade</h2><p>Tap players on either roster to add them to that side, then analyze.</p></div>
+        <label class="ll-filter">Trade partner <select id="trade-opponent-select" aria-label="Trade partner"></select></label>
+        <div class="trade-package" aria-live="polite">
+          <div><h3>You send</h3><div class="chip-row" id="trade-a-chips"></div></div>
+          <div><h3>You receive</h3><div class="chip-row" id="trade-b-chips"></div></div>
         </div>
-        <div class="trade-columns">
-          <div class="trade-side">
-            <h3>Your Roster</h3>
-            <div id="trade-a-roster" class="trade-roster-list"></div>
-            <div class="chip-row" id="trade-a-chips"></div>
-          </div>
-          <div class="trade-side">
-            <div class="trade-side-header">
-              <h3>Opponent</h3>
-              <select id="trade-opponent-select" aria-label="Trade partner"></select>
-            </div>
-            <div id="trade-b-roster" class="trade-roster-list"></div>
-            <div class="chip-row" id="trade-b-chips"></div>
-          </div>
+        <button class="primary-btn" id="trade-analyze" disabled>Analyze trade</button>
+        <div class="ll-segments" id="trade-sides" role="group" aria-label="Choose roster">
+          <button type="button" data-side="a" aria-controls="trade-a-roster" aria-pressed="true">Your roster</button>
+          <button type="button" data-side="b" aria-controls="trade-b-roster" aria-pressed="false">Partner roster</button>
         </div>
-        <button class="primary-btn" id="trade-analyze" disabled>Analyze Trade</button>
+        <div class="trade-columns" data-side="a">
+          <div class="trade-side"><h3>Your roster</h3><div id="trade-a-roster" class="trade-roster-list"></div></div>
+          <div class="trade-side"><h3>Partner roster</h3><div id="trade-b-roster" class="trade-roster-list"></div></div>
+        </div>
         <div id="trade-results"></div>
       </div>
     </section>
@@ -340,11 +334,16 @@
 
       <div class="wv-head">
         <span class="wv-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg></span>
-        <div><h2>Best fits for your roster</h2><p>Free agents scored against your team, each with the player you'd drop.</p></div>
+        <div><h2>Best fits for your roster</h2><p>Each move is a separate option based on your current roster.</p></div>
       </div>
       <div id="wv-needs" class="wv-needs"></div>
-      <div id="wv-smart" class="wv-smart"></div>
-      <button id="wv-smart-more" class="wv-more" style="display:none"></button>
+      <div id="wv-pages" hidden>
+        <button type="button" aria-label="Previous waiver suggestion" id="wv-prev">←</button>
+        <span id="wv-count" aria-live="polite"></span>
+        <button type="button" aria-label="Next waiver suggestion" id="wv-next">→</button>
+      </div>
+      <div id="wv-smart" class="wv-smart" role="region" aria-label="Recommended pickups"></div>
+
 
       <div class="wv-head">
         <span class="wv-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/></svg></span>

@@ -175,3 +175,103 @@ class LayoutTests(unittest.TestCase):
         self.assertIn("sst-row", ss)
         css = open(os.path.join(ROOT, "static/style.css")).read()
         self.assertIn("#tab-startsit .lab-card::after", css)
+
+
+class BrowserPreviewTests(unittest.TestCase):
+    def run_browser(self, body):
+        source = os.path.join(ROOT, "static/ss-team.js")
+        fixture = r"""
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+
+const hero = {innerHTML: ""};
+const score = {textContent: ""};
+const advisorCalls = [];
+const team = {
+    nfl_week: 6,
+    my_team: {team_name: "Fixture team", players: [
+        {player_id: "q", player_display_name: "Starter", position: "QB", slot: "QB", is_starter: true, PROJ: 12},
+        {player_id: "b", player_display_name: "Backup", position: "QB", is_starter: false, PROJ: 20},
+    ]},
+};
+const context = {
+    document: {
+        getElementById() {},
+        addEventListener() {},
+        querySelector(selector) {
+            if (selector === "#ss-hero") return hero;
+            if (selector === "#sst-me") return score;
+            return null;
+        },
+    },
+    matchMedia: () => ({matches: true}),
+    headshotAttrs: () => "",
+    scoringQS: () => "&rec=1",
+    renderLineupAdvisor: (...args) => advisorCalls.push(args),
+    api: async (path) => {
+        assert.equal(path, "/api/myteam?rec=1");
+        return team;
+    },
+};
+context.window = context;
+vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"), context);
+const {SSTeam} = context;
+const solution = {week: 6, lineup: [{slot: "QB", player_id: "b"}]};
+
+function assertStarter(id, projection) {
+    assert.match(hero.innerHTML, new RegExp('class="sst-slot" data-pid="' + id + '"'));
+    assert.match(hero.innerHTML, new RegExp('<b>' + projection.replace(".", "[.]") + '</b>'));
+}
+"""
+        script = fixture + "\n(async () => {\n" + body + "\n})().catch(error => {\n" \
+            "console.error(error); process.exitCode = 1;\n});"
+        result = subprocess.run(["node", "-e", script, source], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_preview_and_restore_render_the_correct_starter(self):
+        self.run_browser(r"""
+await SSTeam.load();
+assert.match(hero.innerHTML, /Synced lineup/);
+assertStarter("q", "12.0");
+assert.equal(SSTeam.preview(solution), true);
+assert.match(hero.innerHTML, /Preview only/);
+assert.match(hero.innerHTML, /Restore synced lineup/);
+assertStarter("b", "20.0");
+SSTeam.restore();
+assert.match(hero.innerHTML, /Synced lineup/);
+assert.doesNotMatch(hero.innerHTML, /Preview only/);
+assertStarter("q", "12.0");
+""")
+
+    def test_stale_week_and_unknown_players_leave_the_current_lineup_intact(self):
+        self.run_browser(r"""
+await SSTeam.load();
+assert.equal(SSTeam.preview(solution), true);
+const preview = hero.innerHTML;
+assert.equal(SSTeam.preview({...solution, week: 5}), false);
+assert.equal(SSTeam.preview({week: 6, lineup: [{slot: "QB", player_id: "unknown"}]}), false);
+assert.equal(hero.innerHTML, preview);
+""")
+
+    def test_reset_invalidates_an_inflight_load_and_allows_a_fresh_load(self):
+        self.run_browser(r"""
+await SSTeam.load();
+assert.equal(SSTeam.preview(solution), true);
+SSTeam.reset();
+assert.equal(SSTeam.preview(solution), false);
+let resolveRoster;
+const fixtureApi = context.api;
+context.api = () => new Promise(resolve => { resolveRoster = resolve; });
+const pending = SSTeam.load();
+assert.match(hero.innerHTML, /Loading your team/);
+SSTeam.reset();
+resolveRoster(team);
+await pending;
+assert.match(hero.innerHTML, /Loading your team/);
+assert.equal(SSTeam.preview(solution), false);
+context.api = fixtureApi;
+await SSTeam.load();
+assertStarter("q", "12.0");
+assert.equal(SSTeam.preview(solution), true);
+""")

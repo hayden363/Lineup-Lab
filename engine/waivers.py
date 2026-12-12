@@ -4,8 +4,8 @@ WAIVER ENGINE — who fills my hole, and who is the best talent out there
 Two tracks over the same pool of free agents:
 
   * Smart Match: every free agent scored against YOUR roster (Waiver Priority
-    Score), paired with the bench player you'd drop, and the net change to
-    your starting lineup.
+    Score), paired with a drop when needed, and the net change to your
+    starting lineup.
   * Discovery: platform-wide add/drop velocity, a usage deep dive, trap and
     breakout flags, and a handcuff index.
 
@@ -321,27 +321,56 @@ def handcuffs_on(players, depth):
 
 
 def best_swap(add, my_players, slots, roster_full, protected, byes, week):
-    """(drop player or None, ROS gain/wk, next-3-weeks gain/wk) for adding `add`."""
-    base = lineup_total(slots, my_players)
+    """Choose a move that preserves lineup coverage and improves one projection horizon.
+
+    Require at least +0.3 points/week rest of season or +1 point/week over
+    the next three weeks, with no loss in either horizon. Return the drop
+    (if needed) and both gains, or three Nones when no move qualifies.
+    """
+    def evaluate(players):
+        total, starters = optimizer.best_assignment(slots, players, lineup_layer.eligible)
+        return total, sum(p is not None for p in starters)
 
     def window(players):
-        return np.mean([lineup_total(slots, [{**p, "value": week_value(p, w, byes)} for p in players])
-                        for w in range(week, week + WINDOW)])
+        return [evaluate([{**p, "value": value} for p in players
+                          if (value := week_value(p, w, byes)) > 0])
+                for w in range(week, week + WINDOW)]
 
-    base_w = window(my_players)
+    base, filled = evaluate(my_players)
+    base_window = window(my_players)
+
+    def gains(after):
+        projected, after_filled = evaluate(after)
+        gain = round(projected - base, 8)
+        if after_filled < filled or gain < 0:
+            return None
+        after_window = window(after)
+        if any(new[1] < old[1] for new, old in zip(after_window, base_window)):
+            return None
+        gain3 = round(sum(new[0] - old[0] for new, old in zip(after_window, base_window)) / WINDOW, 8)
+        if gain3 < 0 or (gain < 0.3 and gain3 < 1.0):
+            return None
+        return gain, gain3
+
+    expanded = my_players + [add]
+    add_gains = gains(expanded)
+    if add_gains is None:
+        return None, None, None
     if not roster_full:
-        after = my_players + [add]
-        return None, lineup_total(slots, after) - base, window(after) - base_w
+        return None, *add_gains
+
     choices = []
     for cand in my_players:
-        if cand["player_id"] in protected or cand.get("position") not in POSITIONS:
+        if cand["player_id"] in protected or cand["position"] not in POSITIONS:
             continue
-        after = [p for p in my_players if p["player_id"] != cand["player_id"]] + [add]
-        choices.append((lineup_total(slots, after) - base, cand, after))
+        after = [p for p in expanded if p["player_id"] != cand["player_id"]]
+        result = gains(after)
+        if result is not None:
+            choices.append((*result, cand))
     if not choices:
         return None, None, None
-    gain, drop, after = max(choices, key=lambda c: (round(c[0], 2), -c[1]["value"]))
-    return drop, gain, window(after) - base_w
+    gain, gain3, drop = max(choices, key=lambda c: (c[0], c[1], -c[2]["value"]))
+    return drop, gain, gain3
 
 
 def bid_tiers(wps, need_mult, status):
@@ -551,16 +580,19 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
     depth = depth_by_team()
 
     rostered, status, my_players, slots, league_rosters, roster_full = set(), None, [], [], [], False
-    mine_raw = {}
+    mine_found = False
     roster_positions, n_teams = None, 0
 
     def as_players(ids):
         out = []
-        for g in ids:
+        for g in dict.fromkeys(ids):
             if g and g in pool.index:
                 row = pool.loc[g]
+                value = float(row["value"])
+                if not np.isfinite(value):
+                    continue
                 out.append({"player_id": g, "position": row["position"], "team": row["recent_team"],
-                            "value": float(row["value"]), "name": row["player_display_name"],
+                            "value": value, "name": row["player_display_name"],
                             "injury_status": row.get("injury_status") if isinstance(row.get("injury_status"), str) else None,
                             "week0": week})
         return out
@@ -578,6 +610,7 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
             ps = as_players([g for p, g in zip(t.roster, ids) if p.lineupSlot != "IR"])
             if t.team_id == espn["team_id"]:
                 my_players = ps
+                mine_found = True
             league_rosters.append(ps)
         counts = getattr(eleague.settings, "position_slot_counts", None) or {}
         cap = sum(n for k, n in counts.items() if k != "IR")
@@ -592,14 +625,17 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
         slots = scoring_slots(roster_positions)
         cw = sleeper.id_crosswalk()
         for r in rosters:
-            rostered |= {cw.get(str(x)) for x in (r.get("players") or [])}
-            ps = as_players([cw.get(str(raw)) for raw in r.get("players") or []])
+            inactive = {str(p) for p in (r.get("reserve") or []) + (r.get("taxi") or [])}
+            owned = {str(p) for p in (r.get("players") or [])} | inactive
+            active = owned - inactive
+            rostered.update(cw.get(raw) for raw in owned)
+            ps = as_players(cw.get(raw) for raw in sorted(active))
             if r.get("roster_id") == my_roster_id:
                 my_players = ps
-                mine_raw = r
+                mine_found = True
+                capacity = sum(s not in ("IR", "TAXI") for s in (roster_positions or []))
+                roster_full = len(active) >= capacity
             league_rosters.append(ps)
-        active = len(mine_raw.get("players") or []) - len(mine_raw.get("reserve") or []) - len(mine_raw.get("taxi") or [])
-        roster_full = active >= len([s_ for s_ in league.get("roster_positions") or [] if s_ not in ("IR", "TAXI")])
         rostered.discard(None)
 
     avail = pool[~pool.index.isin(rostered) & ~pool.index.isin(bundle["retired_ids"])]
@@ -617,16 +653,19 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
     # ---- Smart Match
     smart = []
     need = None
-    if my_players:
+    if mine_found and slots:
         need = needs(my_players, slots, [r for r in league_rosters if r is not my_players], week, byes)
         protected = handcuffs_on(my_players, depth)
         # IR/PUP/suspended players can't help a lineup soon; they stay in the
         # deep dive (flagged) but aren't Smart Match adds.
         repl_level = replacement_levels(pool, roster_positions, n_teams)
-        healthy = avail[~avail["injury_status"].isin(UNAVAILABLE_LONG)
-                        & ~avail.apply(lambda r: injuries.out_long(r, schedule), axis=1)]
-        candidates = healthy.sort_values("value", ascending=False).head(120)
+        eligible_positions = {pos for pos in POSITIONS if any(lineup_layer.eligible(slot, pos) for slot in slots)}
+        viable = avail[avail["position"].isin(eligible_positions) & np.isfinite(avail["value"]) & (avail["value"] > 0)
+                       & ~avail["injury_status"].isin(UNAVAILABLE_LONG)]
+        candidates = viable.sort_values("value", ascending=False)
         for pid, r in candidates.iterrows():
+            if injuries.out_long(r, schedule):
+                continue
             add = {"player_id": pid, "position": r["position"], "team": r["recent_team"], "value": float(r["value"]),
                    "injury_status": r.get("injury_status") if isinstance(r.get("injury_status"), str) else None,
                    "week0": week}
@@ -648,16 +687,13 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
                                                               "position": drop["position"], "team": drop["team"],
                                                               "ros": round(drop["value"], 1)},
                           "bids": bid_tiers(wps, n["multiplier"], status)})
-        # Only moves that actually help: +0.3/wk rest of season, or +1/wk
-        # over the next 3 weeks (covering a bye or injury).
-        smart = [s for s in smart if s["gain_ros"] >= 0.3 or s["gain_next3"] >= 1.0]
-        smart.sort(key=lambda s: -s["wps"])
+        smart.sort(key=lambda s: (-s["wps"], -s["gain_ros"], -s["gain_next3"], s["player_id"]))
         smart = smart[:limit]
         for s in smart:
             s["swap"] = swap_detail(s, pool, my_players, slots, sched_for, byes, week)
 
     # ---- Market movers
-    movers = market_movers(pool, rostered, sched_for, badge_for, bool(my_players))
+    movers = market_movers(pool, rostered, sched_for, badge_for, mine_found)
 
     # ---- The ranked list (+ usage columns) and handcuffs
     # Ranked by SCORE like the original waiver list. Top 20 per position, so filtering to one position in the table still
@@ -675,7 +711,7 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
 
     return {"season": bundle["season"], "week": week, "league": status,
             "needs": need, "smart_match": smart, "market_movers": movers, "deep_dive": deep,
-            "handcuffs": cuffs, "has_league": bool(my_players),
+            "handcuffs": cuffs, "has_league": mine_found,
             "weights": WEIGHTS, "not_available": ["Route participation (no public 2026 data)",
                                                   "Roster % and claim share (Sleeper doesn't publish them)",
                                                   "Playoff odds"]}
@@ -693,21 +729,18 @@ def swap_detail(s, pool, my_players, slots, sched_for, byes, week):
                                    "goal_line_share", "floor", "ceiling", "xfp_pg")} | {"schedule_score": c["schedule"]["score"],
                                                                                     "schedule_grade": c["schedule"]["grade"]}
     def lineup_band(players):
-        # starters chosen by value; floor/ceiling summed over those starters
-        order = sorted(slots, key=lambda x: len(lineup_layer.ELIGIBLE.get(x, {x})))
-        used, proj, lo, hi = set(), 0.0, 0.0, 0.0
-        for slot in order:
-            cand = [p for p in players if p["player_id"] not in used and lineup_layer.eligible(slot, p["position"])]
-            if cand:
-                b = max(cand, key=lambda p: p["value"])
-                used.add(b["player_id"])
-                r = pool.loc[b["player_id"]]
-                proj += b["value"]
-                f, c = _band(r, "floor"), _band(r, "ceiling")
-                lo += float(f) if f is not None and pd.notna(f) else b["value"]
-                hi += float(c) if c is not None and pd.notna(c) else b["value"]
+        proj, starters = optimizer.best_assignment(slots, players, lineup_layer.eligible)
+        lo, hi = 0.0, 0.0
+        for player in starters:
+            if player is None:
+                continue
+            row = pool.loc[player["player_id"]]
+            f, c = _band(row, "floor"), _band(row, "ceiling")
+            lo += float(f) if f is not None and pd.notna(f) else player["value"]
+            hi += float(c) if c is not None and pd.notna(c) else player["value"]
         return {"proj": round(proj, 1), "floor": round(lo, 1), "ceiling": round(hi, 1)}
-    add = {"player_id": s["player_id"], "position": s["position"], "team": s["team"], "value": s["ros"]}
+    add = {"player_id": s["player_id"], "position": s["position"], "team": s["team"],
+           "value": float(pool.at[s["player_id"], "value"])}
     after = [p for p in my_players if not drop or p["player_id"] != drop["player_id"]] + [add]
     return {"add": side(s["player_id"]), "drop": side(drop["player_id"]) if drop else None,
             "before": lineup_band(my_players), "after": lineup_band(after)}

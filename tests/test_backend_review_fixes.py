@@ -40,20 +40,75 @@ class FlexSuggestionLabels(unittest.TestCase):
     """The FLEX comparison only looked for slot == "FLEX"; ESPN's "RB/WR/TE"
     (and Sleeper's WRRB_FLEX/REC_FLEX) starters were never compared."""
 
-    def test_espn_flex_slot_gets_a_flex_suggestion_with_an_eligible_bench_player(self):
+    def test_lineup_excludes_inactive_reserves(self):
+        roster = [{"player_id": "a", "is_starter": True}, {"player_id": "b", "inactive_roster": True}]
+        _, _, players = server._lineup_inputs({"my_team": {"players": roster}})
+        self.assertEqual(set(players), {"a"})
+
+    def test_explicit_current_week_tracks_only_real_unlocked_games(self):
+        req = server.StartSitRequest(player_ids=["a", "b"], week=8)
+        player = {"week": 8, "tier": "Start", "actual_opponent": "DAL"}
+        result = {"season": 2026, "players": [dict(player, recent_team="NYG"), dict(player, recent_team="PHI")]}
+        with (mock.patch.object(server, "_effective_scoring", return_value=None),
+              mock.patch.object(server, "_startsit_comparison", return_value=result),
+              mock.patch.object(server, "load_bundle", return_value={"schedule": []}),
+              mock.patch.object(server.waivers_layer, "target_week", return_value=8) as active,
+              mock.patch.object(server.locks, "is_locked", side_effect=lambda s, t, w: t == "PHI"),
+              mock.patch.object(db, "log_predictions") as log):
+            server.api_startsit(req, user=USER)
+            self.assertEqual([p["recent_team"] for p in log.call_args.args[1]], ["NYG"])
+            active.return_value = 9
+            server.api_startsit(req, user=USER)
+            active.return_value = 8
+            result["players"][0]["hypothetical"] = True
+            server.api_startsit(req, user=USER)
+            log.assert_called_once()
+
+    def test_espn_flex_uses_the_actual_slot_and_keeps_the_ranking_direction(self):
         roster = [
-            {"player_id": "a", "position": "WR", "slot": "WR", "is_starter": True, "PROJ": 14.0},
-            {"player_id": "b", "position": "TE", "slot": "RB/WR", "is_starter": True, "PROJ": 6.0},
-            {"player_id": "c", "position": "TE", "slot": None, "is_starter": False, "PROJ": 11.0},
-            {"player_id": "d", "position": "RB", "slot": None, "is_starter": False, "PROJ": 9.0},
+            {"player_id": "a", "position": "WR", "slot": "RB/WR", "is_starter": True, "PROJ": 6.0},
+            {"player_id": "b", "position": "TE", "slot": None, "is_starter": False, "PROJ": 11.0},
+            {"player_id": "c", "position": "RB", "slot": None, "is_starter": False, "PROJ": 9.0},
         ]
-        with mock.patch.object(tools, "start_sit", side_effect=lambda ids, **k: {"players": ids}):
-            out = tools.start_sit_suggestions_from_roster(roster, limit=5)
-        flex = [s for s in out if s["position"] == "FLEX"]
-        self.assertEqual(len(flex), 1)
-        # "RB/WR" can't take the TE, so the RB is the bench option
-        self.assertEqual(flex[0]["players"], ["b", "d"])
-        self.assertEqual(flex[0]["gap"], 3.0)
+        starter = {"player_id": "a", "PROJ": 9.0, "rank_value": 6.5, "recommended": False}
+        bench = {"player_id": "c", "PROJ": 7.0, "rank_value": 8.5, "recommended": True}
+        with mock.patch.object(tools, "start_sit", return_value={"players": [starter, bench]}) as compare:
+            [suggestion] = tools.start_sit_suggestions_from_roster(roster, week=8)
+        compare.assert_called_once_with(["a", "c"], scoring=None, season=None, week=8)
+        self.assertEqual(suggestion["position"], "RB/WR")
+        self.assertEqual(suggestion["recommended_id"], "c")
+        self.assertEqual(suggestion["gap"], 2.0)
+        self.assertEqual(suggestion["projection_gap"], -2.0)
+
+    def test_superflex_contract_uses_the_real_league_positions(self):
+        self.assertEqual(tools.start_sit_comparison_slots(["QB", "REC_FLEX", "OP", "IR", "SUPER_FLEX"]),
+                         [("QB", "RB", "TE", "WR"), ("TE", "WR")])
+        req = server.StartSitRequest(player_ids=["qb", "wr"])
+        active = {"platform": "espn", "league_id": "foo"}
+        with mock.patch.object(server, "load_bundle", return_value={"season": 2026}), \
+             mock.patch.object(tools, "_position_of", side_effect=["QB", "WR", "QB", "WR"]), \
+             mock.patch.object(server.db, "get_active_team", return_value=active), \
+             mock.patch.object(server.db, "get_espn_secrets", return_value=("s2", "swid")), \
+             mock.patch.object(server.espn_layer, "get_league") as get_league, \
+             mock.patch.object(server.espn_layer, "roster_positions", return_value=["OP"]), \
+             mock.patch.object(tools, "start_sit") as compare:
+            with self.assertRaises(server.HTTPException) as error:
+                server._startsit_comparison(req, None, None)
+            self.assertEqual(error.exception.status_code, 400)
+            server._startsit_comparison(req, USER, None)
+        self.assertEqual(get_league.call_args.args[-2:], ("s2", "swid"))
+        compare.assert_called_once()
+
+    def test_one_real_slot_must_fit_every_player(self):
+        req = server.StartSitRequest(player_ids=["rb", "wr", "te"])
+        active = {"platform": "sleeper", "league_id": "foo"}
+        with mock.patch.object(server, "load_bundle", return_value={"season": 2026}), \
+             mock.patch.object(tools, "_position_of", side_effect=["RB", "WR", "TE"]), \
+             mock.patch.object(server.db, "get_active_team", return_value=active), \
+             mock.patch.object(server.sleeper_layer, "get_league", return_value={"roster_positions": ["WRRB_FLEX", "REC_FLEX"]}):
+            with self.assertRaises(server.HTTPException) as error:
+                server._startsit_comparison(req, USER, None)
+        self.assertEqual(error.exception.status_code, 400)
 
 
 # ------------------------------------------------------------- team codes ----
