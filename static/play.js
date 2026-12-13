@@ -30,6 +30,16 @@
   function lsSet(k, v) { try { window.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked: the game still works */ } }
   function lsDel(k) { try { window.localStorage.removeItem(k); } catch (e) { /* ignore */ } }
 
+  // where a visitor came from (?src= or utm_source, first visit wins); app.js sends it with sign-up
+  function rememberSignupSource() {
+    try {
+      var q = new URLSearchParams(window.location.search);
+      var v = (q.get("src") || q.get("utm_source") || "").trim().toLowerCase();
+      if (/^[a-z0-9_-]{1,40}$/.test(v) && !window.localStorage.getItem("ll_signup_src")) window.localStorage.setItem("ll_signup_src", v);
+    } catch (e) { /* storage blocked */ }
+  }
+  rememberSignupSource();
+
   // ---------------------------------------------------------------- helpers
   function h(tag, attrs) {
     var el = document.createElement(tag);
