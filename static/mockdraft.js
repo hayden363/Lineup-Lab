@@ -1,0 +1,370 @@
+/* Mock Draft tab (2027 NFL Draft, round 1). Data: /api/mockdraft. The draft logic at the top has no DOM in it, so
+   tests/test_mock_draft.py runs it under node. Uses app.js's esc / api / proxyImg / initialsAvatarUri at run time. */
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------- draft logic ----
+  const ROUND = 32;
+  const AUTO_WEIGHTS = [0.6, 0.23, 0.11, 0.06];   // the computer takes one of the best 4 left, mostly the best
+
+  function available(state, prospects) {
+    const taken = new Set(state.picks.map((p) => p.id));
+    return prospects.filter((p) => !taken.has(p.id));
+  }
+
+  function autoPick(state, prospects, rng) {
+    const pool = available(state, prospects).sort((a, b) => a.consensus_rank - b.consensus_rank)
+      .slice(0, AUTO_WEIGHTS.length);
+    if (!pool.length) return null;
+    const total = pool.reduce((s, _, i) => s + AUTO_WEIGHTS[i], 0);
+    let roll = (rng || Math.random)() * total;
+    for (let i = 0; i < pool.length; i++) { roll -= AUTO_WEIGHTS[i]; if (roll < 0) return pool[i]; }
+    return pool[pool.length - 1];
+  }
+
+  const isDone = (state) => state.picks.length >= ROUND;
+  const onClock = (state) => (isDone(state) ? null : state.order[state.picks.length]);
+  const isUsersTurn = (state) => !isDone(state) && (state.mode === "all" || onClock(state) === state.team);
+
+  function runAuto(state, prospects, rng) {
+    while (!isDone(state) && !isUsersTurn(state)) {
+      const p = autoPick(state, prospects, rng);
+      if (!p) break;
+      state.picks.push({ id: p.id, own: false });
+    }
+    return state;
+  }
+
+  function newState(data, mode, team, rng) {
+    const state = { v: 1, updated: data.updated, mode, team: mode === "team" ? team : null,
+      order: data.order.picks.map((k) => k.team), picks: [], submit: null };
+    return runAuto(state, data.prospects, rng);
+  }
+
+  function userPick(state, id, prospects, rng) {
+    if (!isUsersTurn(state) || !available(state, prospects).some((p) => p.id === id)) return false;
+    state.picks.push({ id, own: true });
+    runAuto(state, prospects, rng);
+    return true;
+  }
+
+  const canUndo = (state) => state.picks.some((p) => p.own);
+
+  // Back to just before the person's latest pick (computer picks made after it go with it).
+  function undo(state) {
+    for (let i = state.picks.length - 1; i >= 0; i--) {
+      if (state.picks[i].own) { state.picks.length = i; state.submit = null; return true; }
+    }
+    return false;
+  }
+
+  // A saved mock survives a weekly update only if the pick order and every picked player are still there.
+  function restore(saved, data) {
+    if (!saved || saved.v !== 1 || !Array.isArray(saved.picks) || !Array.isArray(saved.order)) return null;
+    const ids = new Set(data.prospects.map((p) => p.id));
+    const order = data.order.picks.map((k) => k.team);
+    if (saved.order.join() !== order.join() || saved.picks.some((p) => !p || !ids.has(p.id))) return null;
+    if (saved.updated !== data.updated) saved.updated = data.updated;
+    return saved;
+  }
+
+  const core = { ROUND, autoPick, available, newState, userPick, undo, canUndo, restore, isDone, isUsersTurn, onClock };
+  if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
+
+  // ---------------------------------------------------------------- page ----
+  const KEY = "ll_mockdraft_v1";
+  const POS_ORDER = ["QB", "RB", "WR", "TE", "OT", "IOL", "EDGE", "DL", "LB", "CB", "S"];
+  const view = { data: null, draft: null, loading: false, setup: { mode: "all", team: null }, q: "", pos: "ALL",
+    pane: "players", sort: "consensus", notice: "", sending: false, opener: null };
+  const root = () => document.getElementById("md-root");
+
+  function store() {
+    try {
+      if (view.draft) localStorage.setItem(KEY, JSON.stringify(view.draft));
+      else localStorage.removeItem(KEY);
+    } catch (e) { /* storage off: the mock still works until the page closes */ }
+  }
+  function readSaved() {
+    try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { return null; }
+  }
+
+  const byId = (id) => view.data.prospects.find((p) => p.id === id);
+  const pickInfo = (n) => view.data.order.picks[n - 1];
+  const llAdp = (p) => view.data.lineup_lab.adp[p.id];
+  const niceDate = (iso) => {
+    const d = iso ? new Date(iso + "T12:00:00") : null;
+    return d && !isNaN(d) ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "unknown date";
+  };
+  const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+
+  function face(p, cls) {
+    const fallback = initialsAvatarUri(p.name);
+    const src = p.photo ? proxyImg(p.photo) : fallback;
+    return `<img class="${cls}" src="${src}" data-fb="${fallback}" alt="" loading="lazy" decoding="async">`;
+  }
+  function logo(abbr) {
+    return `<img class="md-logo" src="${proxyImg(`https://a.espncdn.com/i/teamlogos/nfl/500/${abbr.toLowerCase()}.png`)}" data-fb-hide alt="" loading="lazy" decoding="async">`;
+  }
+
+  async function load() {
+    if (view.loading || !root()) return;
+    view.loading = true;
+    if (!view.data) root().innerHTML = `<p class="muted">Loading the board…</p>`;
+    try {
+      view.data = await api("/api/mockdraft");
+      const saved = view.draft || readSaved();
+      view.draft = restore(saved, view.data);
+      view.notice = saved && !view.draft ? "The draft board was updated, so your earlier mock was cleared." : "";
+      render();
+      maybeSubmit();
+    } catch (e) {
+      if (!view.data) {
+        root().innerHTML = `<div class="md-box"><p>${esc(e.message)}</p><button type="button" class="primary-btn" data-md="retry">Try again</button></div>`;
+      }
+    } finally {
+      view.loading = false;
+    }
+  }
+
+  function render() {
+    if (!view.data) return;
+    if (!view.draft) return renderStart();
+    if (isDone(view.draft)) return renderResults();
+    return renderDraft();
+  }
+
+  // ---- start
+  function aboutHtml() {
+    const d = view.data, o = d.order;
+    return `<details class="md-box md-about"><summary>Where this comes from (updated ${esc(niceDate(d.updated))})</summary>
+      <p><strong>Projected order</strong> from NFL standings as of ${esc(niceDate(o.as_of))}. ${esc(o.note)} The order is not final. Team needs are not shown.</p>
+      <p><strong>Traded first round picks:</strong> ${o.trades.map((t) => esc(t.why)).join("; ")}. Sources: ${o.trade_sources.map((s) => link(s.url, s.name)).join(", ")}.</p>
+      <p><strong>Consensus ADP</strong> is the average rank across these public boards (read ${esc(niceDate(d.board.sources[0].fetched))}):</p>
+      <ul>${d.board.sources.map((s) => `<li>${link(s.url, s.name)}${s.published ? ` · ${esc(niceDate(s.published))}` : ""}</li>`).join("")}</ul>
+      <p><strong>Lineup Lab ADP</strong> is the average pick where people took a player in mocks finished here (computer picks don't count). It shows once a player has ${d.lineup_lab.min_drafts} picks. One mock per account counts per board update.</p>
+      <p>Photos and college stats: ESPN.</p></details>`;
+  }
+
+  function renderStart() {
+    const d = view.data, s = view.setup;
+    const teams = {};
+    d.order.picks.forEach((k) => { (teams[k.team] = teams[k.team] || { name: k.name, picks: [] }).picks.push(k.pick); });
+    const card = (mode, title, sub) => `<button type="button" class="md-mode${s.mode === mode ? " on" : ""}" data-md="mode" data-mode="${mode}" aria-pressed="${s.mode === mode}"><strong>${title}</strong><span>${sub}</span></button>`;
+    root().innerHTML = `${view.notice ? `<p class="md-notice">${esc(view.notice)}</p>` : ""}
+      <div class="md-modes">${card("all", "Draft for every team", "You make all 32 picks.")}${card("team", "Draft for one team", "Everyone else picks automatically.")}</div>
+      ${s.mode === "team" ? `<h2 class="md-h2">Pick your team</h2><div class="md-teams">${Object.keys(teams)
+        .sort((a, b) => teams[a].picks[0] - teams[b].picks[0])
+        .map((a) => `<button type="button" class="md-team${s.team === a ? " on" : ""}" data-md="team" data-team="${esc(a)}" aria-pressed="${s.team === a}">${logo(a)}<span><strong>${esc(teams[a].name)}</strong><em>Pick ${teams[a].picks.join(", ")}</em></span></button>`).join("")}</div>
+        <p class="muted md-small">Teams not listed have no first round pick in this projection.</p>` : ""}
+      <button type="button" class="primary-btn md-start" data-md="start"${s.mode === "team" && !s.team ? " disabled" : ""}>Start mock draft</button>
+      <p class="muted md-small">${d.prospects.length} prospects. Projected order from standings as of ${esc(niceDate(d.order.as_of))}.</p>
+      ${aboutHtml()}`;
+  }
+
+  // ---- draft
+  function clockHtml() {
+    const n = view.draft.picks.length + 1, k = pickInfo(n);
+    const via = k.original !== k.team ? ` · from ${esc(k.original)} (${esc(k.original_record)})` : "";
+    const mine = view.draft.mode === "team" ? "You're on the clock" : "On the clock";
+    return `<div class="md-clock">${logo(k.team)}<div class="md-clock-who"><span class="md-kicker">${mine} · Pick ${n} of ${ROUND}</span>
+      <strong>${esc(k.name)}</strong><span class="muted">${esc(k.record)}${via}</span></div>
+      <div class="md-actions"><button type="button" class="md-btn" data-md="undo"${canUndo(view.draft) ? "" : " disabled"}>Undo</button>
+      <button type="button" class="md-btn" data-md="restart">Restart</button></div></div>`;
+  }
+
+  function pickRow(n) {
+    const k = pickInfo(n), made = view.draft.picks[n - 1], p = made && byId(made.id);
+    const current = n === view.draft.picks.length + 1;
+    const mine = view.draft.mode === "team" && k.team === view.draft.team;
+    const inner = `<span class="md-num">${n}</span>${logo(k.team)}<span class="md-pick-team">${esc(k.team)}</span>` +
+      (p ? `${face(p, "md-face sm")}<span class="md-pick-name"><strong>${esc(p.name)}</strong><em>${esc(p.position)} · ${esc(p.school)}</em></span>`
+        : `<span class="md-pick-name muted">${current ? "On the clock" : ""}</span>`);
+    const cls = `md-pick${current ? " current" : ""}${mine ? " mine" : ""}`;
+    return p ? `<button type="button" class="${cls}" data-md="card" data-id="${esc(p.id)}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
+  }
+
+  function renderDraft() {
+    const made = view.draft.picks.length;
+    const last = made ? `Last pick: ${made}. ${esc(pickInfo(made).team)} took ${esc(byId(view.draft.picks[made - 1].id).name)}` : "No picks yet.";
+    const positions = POS_ORDER.filter((pos) => view.data.prospects.some((p) => p.position === pos));
+    const hasLl = Object.keys(view.data.lineup_lab.adp).length > 0;
+    root().innerHTML = `${view.notice ? `<p class="md-notice">${esc(view.notice)}</p>` : ""}${clockHtml()}
+      <p class="muted md-small md-last">${last}</p>
+      <div class="md-seg" role="group" aria-label="Show">
+        <button type="button" data-md="pane" data-pane="players" class="${view.pane === "players" ? "on" : ""}">Players</button>
+        <button type="button" data-md="pane" data-pane="board" class="${view.pane === "board" ? "on" : ""}">Draft board (${made}/${ROUND})</button>
+      </div>
+      <div class="md-draft" data-pane="${view.pane}">
+        <div class="md-players">
+          <input type="search" class="md-search" id="md-search" placeholder="Search player or school" aria-label="Search player or school" value="${esc(view.q)}" autocomplete="off">
+          <div class="md-chips" role="group" aria-label="Position">${["ALL"].concat(positions)
+            .map((pos) => `<button type="button" class="md-chip${view.pos === pos ? " on" : ""}" data-md="pos" data-mdpos="${pos}">${pos === "ALL" ? "All" : pos}</button>`).join("")}</div>
+          ${hasLl ? `<div class="md-chips" role="group" aria-label="Sort by">${[["consensus", "Sort: consensus ADP"], ["ll", "Sort: Lineup Lab ADP"]]
+            .map(([k, t]) => `<button type="button" class="md-chip${view.sort === k ? " on" : ""}" data-md="sort" data-sort="${k}">${t}</button>`).join("")}</div>` : ""}
+          <div class="md-list" id="md-list"></div>
+        </div>
+        <div class="md-board"><h2 class="md-h2">Draft board</h2>${Array.from({ length: ROUND }, (_, i) => pickRow(i + 1)).join("")}</div>
+      </div>`;
+    renderList();
+    document.getElementById("md-search").addEventListener("input", (e) => { view.q = e.target.value; renderList(); });
+  }
+
+  function renderList() {
+    const list = document.getElementById("md-list");
+    if (!list) return;
+    const q = view.q.trim().toLowerCase();
+    const sortKey = view.sort === "ll" ? (p) => (llAdp(p) ? llAdp(p).adp : 1000 + p.consensus_rank) : (p) => p.consensus_rank;
+    const rows = available(view.draft, view.data.prospects)
+      .filter((p) => (view.pos === "ALL" || p.position === view.pos) && (!q || `${p.name} ${p.school}`.toLowerCase().includes(q)))
+      .sort((a, b) => sortKey(a) - sortKey(b));
+    list.innerHTML = rows.map((p) => {
+      const ll = llAdp(p);
+      return `<button type="button" class="md-row" data-md="card" data-id="${esc(p.id)}">${face(p, "md-face")}
+        <span class="md-who"><strong>${esc(p.name)}</strong><em>${esc(p.position)} · ${esc(p.school)}</em></span>
+        <span class="md-adp"><strong>${p.avg_rank.toFixed(1)}</strong><em>ADP${ll ? ` · LL ${ll.adp.toFixed(1)}` : ""}</em></span></button>`;
+    }).join("") || `<p class="muted">No available player matches.</p>`;
+  }
+
+  // ---- results
+  function submitLine() {
+    const s = view.draft.submit;
+    if (view.sending) return "Saving your mock…";
+    if (s === "saved") return "Counted toward Lineup Lab ADP.";
+    if (s === "unsaved") return "Not counted: saving mocks isn't available right now.";
+    if (s) return `Not counted: ${esc(s)} <button type="button" class="md-btn" data-md="resend">Try again</button>`;
+    return "";
+  }
+
+  function renderResults() {
+    root().innerHTML = `<div class="md-results-head"><div><h2 class="md-h2">Round 1 complete</h2>
+        <p class="muted md-small" id="md-submit">${submitLine()}</p></div>
+        <div class="md-actions"><button type="button" class="md-btn" data-md="undo"${canUndo(view.draft) ? "" : " disabled"}>Undo last pick</button>
+        <button type="button" class="md-btn" data-md="restart">Restart</button></div></div>
+      <div class="md-results">${Array.from({ length: ROUND }, (_, i) => pickRow(i + 1)).join("")}</div>
+      <p class="muted md-small">Projected order from standings as of ${esc(niceDate(view.data.order.as_of))}. ${view.draft.mode === "team" ? "Highlighted picks were yours; the rest were automatic." : ""}</p>
+      ${aboutHtml()}`;
+  }
+
+  async function maybeSubmit() {
+    const draft = view.draft;
+    if (!draft || !isDone(draft) || draft.submit || view.sending) return;
+    view.sending = true;
+    const line = () => { const el_ = document.getElementById("md-submit"); if (el_) el_.innerHTML = submitLine(); };
+    line();
+    try {
+      const res = await api("/api/mockdraft/submit", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updated: draft.updated, mode: draft.mode, team: draft.team, picks: draft.picks.map((p) => p.id) }) });
+      draft.submit = res.saved ? "saved" : "unsaved";
+    } catch (e) {
+      draft.submit = e.message;
+    }
+    view.sending = false;
+    if (view.draft === draft) { store(); line(); }
+  }
+
+  // ---- player card
+  function statsHtml(p) {
+    if (!p.stats || !p.stats.length) return `<p class="muted">College stats: not available.</p>`;
+    const title = { passing: "Passing", rushing: "Rushing", receiving: "Receiving", defensive: "Defense" };
+    return p.stats.map((c) => `<h3>${title[c.name] || esc(c.name)}</h3><div class="md-scroll"><table class="md-table">
+      <thead><tr><th>Season</th><th>School</th>${c.labels.map((l) => `<th>${esc(l)}</th>`).join("")}</tr></thead>
+      <tbody>${c.rows.map((r) => `<tr><td>${esc(r.season)}</td><td>${esc(r.team || "—")}</td>${r.values.map((v) => `<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`).join("");
+  }
+
+  function cardHtml(p) {
+    const d = view.data, ll = llAdp(p), na = "not available";
+    const taken = view.draft ? view.draft.picks.findIndex((x) => x.id === p.id) : -1;
+    const canDraft = view.draft && taken < 0 && isUsersTurn(view.draft);
+    const llText = ll ? `${ll.adp.toFixed(1)} <em>(${ll.drafts} drafts)</em>`
+      : `<em>${d.lineup_lab.available ? "not enough drafts yet" : na}</em>`;
+    return `<div class="md-card" role="dialog" aria-modal="true" aria-label="${esc(p.name)}">
+      <div class="md-card-head">${face(p, "md-face lg")}<div><h2>${esc(p.name)}</h2>
+        <p>${esc(p.position)} · ${esc(p.school)}</p>
+        <p class="muted">Class: ${esc(p.class || na)} · Height: ${esc(p.height || na)} · Weight: ${esc(p.weight || na)}</p></div>
+        <button type="button" class="md-close" data-md="close" aria-label="Close">×</button></div>
+      <div class="md-card-body">
+        <div class="md-tiles"><div><span>Consensus ADP</span><strong>${p.avg_rank.toFixed(1)}</strong><em>${p.sources_count} of ${d.board.sources.length} boards</em></div>
+          <div><span>Lineup Lab ADP</span><strong>${llText}</strong></div></div>
+        ${statsHtml(p)}
+        <h3>Rank on each board</h3>
+        <ul class="md-ranks">${d.board.sources.map((s) => `<li>${link(s.url, s.name)}<span>${p.ranks[s.id] ? "#" + p.ranks[s.id] : "not listed"}</span></li>`).join("")}</ul>
+        <p class="muted md-small">${p.espn_url ? `Stats and photo: ${link(p.espn_url, "ESPN player page")}.` : "No ESPN match, so no photo or stats."}
+          ${p.class_source ? `Class as listed by ${esc((d.board.sources.find((s) => s.id === p.class_source) || {}).name || p.class_source)}.` : ""}</p>
+      </div>
+      <div class="md-card-foot">${canDraft ? `<button type="button" class="primary-btn" data-md="draft" data-id="${esc(p.id)}">Draft ${esc(p.name)}</button>`
+        : taken >= 0 ? `<span class="muted">Taken at pick ${taken + 1} by ${esc(pickInfo(taken + 1).team)}</span>` : ""}</div></div>`;
+  }
+
+  function openCard(id) {
+    const p = byId(id);
+    if (!p) return;
+    closeCard(true);
+    view.opener = document.activeElement;
+    const overlay = document.createElement("div");
+    overlay.id = "md-overlay";
+    overlay.innerHTML = cardHtml(p);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeCard(); else onClick(e); });
+    document.body.appendChild(overlay);
+    document.body.classList.add("md-locked");
+    overlay.querySelector(".md-close").focus();
+  }
+
+  function closeCard(keepFocus) {
+    const overlay = document.getElementById("md-overlay");
+    if (!overlay) return;
+    overlay.remove();
+    document.body.classList.remove("md-locked");
+    if (!keepFocus && view.opener && view.opener.isConnected) view.opener.focus({ preventScroll: true });
+  }
+
+  // ---- actions
+  function onClick(e) {
+    const t = e.target.closest("[data-md]");
+    if (!t || t.disabled) return;
+    const act = t.dataset.md;
+    if (act === "retry") return load();
+    if (act === "mode") { view.setup.mode = t.dataset.mode; return renderStart(); }
+    if (act === "team") { view.setup.team = t.dataset.team; return renderStart(); }
+    if (act === "start") {
+      view.draft = newState(view.data, view.setup.mode, view.setup.team);
+      Object.assign(view, { q: "", pos: "ALL", pane: "players", notice: "" });
+      store(); render(); return window.scrollTo({ top: 0 });
+    }
+    if (act === "pos") {
+      view.pos = t.dataset.mdpos;   // not data-pos: skin.js CSS paints that
+      t.parentNode.querySelectorAll(".md-chip").forEach((b) => b.classList.toggle("on", b === t));
+      return renderList();
+    }
+    if (act === "sort") {
+      view.sort = t.dataset.sort;
+      t.parentNode.querySelectorAll(".md-chip").forEach((b) => b.classList.toggle("on", b === t));
+      return renderList();
+    }
+    if (act === "pane") { view.pane = t.dataset.pane; return render(); }
+    if (act === "card") return openCard(t.dataset.id);
+    if (act === "close") return closeCard();
+    if (act === "draft") {
+      if (!userPick(view.draft, t.dataset.id, view.data.prospects)) return;
+      closeCard(true); view.q = ""; store(); render(); maybeSubmit();
+      return window.scrollTo({ top: 0 });
+    }
+    if (act === "undo") { if (undo(view.draft)) { store(); render(); } return; }
+    if (act === "resend") { view.draft.submit = null; return maybeSubmit(); }
+    if (act === "restart") {
+      if (t.dataset.armed !== "1") {          // two taps, so one stray tap can't wipe a mock
+        const label = t.textContent;
+        t.dataset.armed = "1"; t.textContent = "Tap again to restart";
+        setTimeout(() => { t.dataset.armed = ""; t.textContent = label; }, 3000);
+        return;
+      }
+      view.draft = null; view.notice = ""; store(); render();
+      return window.scrollTo({ top: 0 });
+    }
+  }
+
+  const host = root();
+  if (host) host.addEventListener("click", onClick);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCard(); });
+
+  window.MockDraft = Object.assign({ load }, core);
+})();

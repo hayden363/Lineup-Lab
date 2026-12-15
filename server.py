@@ -62,6 +62,7 @@ from engine import espn as espn_layer
 from engine import external_projections as external_projections_layer
 from engine import league_trades as league_trades_layer
 from engine import boxscore as boxscore_layer
+from engine import mock_draft
 from engine import campaigns as campaigns_layer
 from engine import schemas
 from engine import live_scores as live_scores_layer
@@ -606,7 +607,7 @@ def export_account(user=Depends(require_user)):
     except Exception:                       # column not migrated yet: nothing is stored, so there is nothing to export
         source = None
     return {"account": user, "signup_source": source, "settings": settings, "connected_teams": db.list_connected_teams(user["id"]),
-            "track_record": db.get_track_record(user["id"])}
+            "track_record": db.get_track_record(user["id"]), "mock_drafts": mock_draft.user_mocks(user["id"])}
 
 
 @app.get("/.well-known/security.txt", include_in_schema=False)
@@ -2711,6 +2712,39 @@ def play_vault(request: Request, team: Optional[str] = None, preview: bool = Fal
     if not user:
         return {"signed_in": False, "moments": []}
     return _clean({"signed_in": True, **dd_vault.for_team(_favorite_team(user, team))})
+
+
+# ---- Mock Draft (2027, round 1): facts from engine/mock_draft_2027.json plus our own ADP ----
+mockdraft_read_limit = rate_limit("mockdraft", limit=60, window_seconds=60)
+mockdraft_submit_limit = rate_limit("mockdraft_submit", limit=10, window_seconds=10 * 60)
+
+
+class MockDraftSubmit(BaseModel):
+    updated: str = Field(max_length=10)
+    mode: str = Field(max_length=4)
+    team: Optional[str] = Field(default=None, max_length=4)
+    picks: List[str] = Field(max_length=32)
+
+
+@app.get("/api/mockdraft", dependencies=[Depends(mockdraft_read_limit)])
+def mockdraft_board():
+    available, adp = mock_draft.lineup_lab_adp()
+    return {**mock_draft.load(), "lineup_lab": {"available": available, "min_drafts": mock_draft.MIN_DRAFTS, "adp": adp}}
+
+
+@app.post("/api/mockdraft/submit", dependencies=[Depends(mockdraft_submit_limit)])
+def mockdraft_submit(body: MockDraftSubmit, user=Depends(require_user)):
+    data = mock_draft.load()
+    try:
+        own = mock_draft.validate_mock(data, body.mode, body.team, body.picks, body.updated)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    try:
+        mock_draft.save_mock(user["id"], data["updated"], body.mode, body.picks, own)
+    except Exception as e:          # no database, or the migration isn't applied yet: the mock still works, uncounted
+        print(f"[mockdraft] not saved: {type(e).__name__}")
+        return {"saved": False}
+    return {"saved": True}
 
 
 @app.get("/play", include_in_schema=False)
