@@ -567,39 +567,113 @@ function renderSidebarTeams() {
         showToast(e.message || "Couldn't switch leagues.", "error");
         return;
       }
-      state.teams = res.teams;
+      await syncTeams(res.teams);
+      reloadTeamTab();
       const active = activeTeam();
-      state.leagueScoringDict = null;
-      state.shopRoster = [];           // stale roster for the old team — refetch on next Trade/Start-Sit tab visit
-      state.shopSelected = new Set();
-      state.startsit = [];
-      if (window.SSTeam) SSTeam.reset();
-      compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++;
-      state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null;
-      const boardUsedLeagueScoring = state.scoring === "league";
-      state.leagueScoringDict = await fetchLeagueScoring(active);
-      if (state.scoring === "league" && !state.leagueScoringDict) { state.scoring = ""; saveScoring(); }
-      refreshScoringLeagueOption();
-      renderSidebarTeams();
-      // Screens that were not in the list above but also depend on the active league:
-      // the Big Board when it is scored by league rules, the live games tab's "your players", and league chat.
-      if (boardUsedLeagueScoring || state.scoring === "league") {
-        state.boardLoaded = false;
-        if (state.tab === "board") loadBoard();
-      }
-      if (window.LiveTab && LiveTab.resetRoster) { LiveTab.resetRoster(); if (state.tab === "live") LiveTab.load(); }
-      if (typeof chatFollowActiveLeague === "function") { chatFollowActiveLeague(); if (state.tab === "chat") loadChatTab(); }
-      if (state.tab === "settings") { renderTeamsList(); renderScoringPills(); }
-      if (state.tab === "myteam") loadMyTeam();
-      if (state.tab === "waivers") loadWaivers();
-      if (state.tab === "news") loadNews();
-      if (state.tab === "draft") loadDraftTab();
-      if (state.tab === "trade") { openTradeTools(); }
-      if (state.tab === "startsit") loadStartSitTab();
       showToast(`Switched to "${active ? active.team_name : ""}".`, "success");
     });
   });
 }
+
+// Every change to the connected teams (sidebar switch, Settings switch / remove / connect, the connect step after
+// sign-up) goes through here, so the sidebar, the scoring and anything built for the old active team stay in step.
+async function syncTeams(teams) {
+  const before = activeTeam();
+  state.teams = teams;
+  const active = activeTeam();
+  if ((before && before.id) === (active && active.id)) { renderSidebarTeams(); return; }
+  state.shopRoster = [];           // stale roster for the old team — refetch on next Trade/Start-Sit tab visit
+  state.shopSelected = new Set();
+  state.startsit = [];
+  if (window.SSTeam) SSTeam.reset();
+  compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++;
+  state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null;
+  const boardUsedLeagueScoring = state.scoring === "league";
+  state.leagueScoringDict = null;
+  state.leagueScoringDict = await fetchLeagueScoring(active);
+  if (state.scoring === "league" && !state.leagueScoringDict) { state.scoring = ""; saveScoring(); }
+  refreshScoringLeagueOption();
+  renderSidebarTeams();
+  // Screens that also depend on the active league but are not redrawn by reloadTeamTab: the Big Board when it is
+  // scored by league rules, the live games tab's "your players", and league chat.
+  if (boardUsedLeagueScoring || state.scoring === "league") {
+    state.boardLoaded = false;
+    if (state.tab === "board") loadBoard();
+  }
+  if (window.LiveTab && LiveTab.resetRoster) { LiveTab.resetRoster(); if (state.tab === "live") LiveTab.load(); }
+  if (typeof chatFollowActiveLeague === "function") { chatFollowActiveLeague(); if (state.tab === "chat") loadChatTab(); }
+}
+
+// Redraw whichever team screen is open after syncTeams.
+function reloadTeamTab() {
+  if (state.tab === "settings") { renderTeamsList(); renderScoringPills(); }
+  if (state.tab === "myteam") loadMyTeam();
+  if (state.tab === "waivers") loadWaivers();
+  if (state.tab === "news") loadNews();
+  if (state.tab === "draft") loadDraftTab();
+  if (state.tab === "trade") { openTradeTools(); }
+  if (state.tab === "startsit") loadStartSitTab();
+}
+
+// ---- connecting a league ----------------------------------------------------------------------------------------
+// Shared by the connect step after sign-up and by Settings. `raw` is a league URL or ID, or (Sleeper only) a username:
+// then the user picks a league first. Then they pick their team, and `onConnected` gets the saved team.
+async function lookupLeague({ raw, platform, results, onConnected, sleeperUserId }) {
+  results.innerHTML = `<div class="hint">Looking up your league…</div>`;
+  stillWorking(results.firstElementChild);
+  let snap;
+  try {
+    snap = await api("/api/teams/lookup", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ league_id_or_url: raw, platform }),
+    });
+  } catch (e) {
+    results.innerHTML = `<div class="form-msg error" role="alert">${esc(e.message)}</div>`;
+    return;
+  }
+  if (snap.leagues) {
+    results.innerHTML = `<div class="hint">Pick a league:</div>` + snap.leagues.map((l) => `<div class="league-team-row">
+        <span>${esc(l.name)}${l.total_rosters ? ` — ${esc(l.total_rosters)} teams` : ""}</span>
+        <button type="button" class="pill" data-league="${esc(l.league_id)}">Choose</button>
+      </div>`).join("");
+    results.querySelectorAll("button[data-league]").forEach((b) => b.addEventListener("click", () =>
+      lookupLeague({ raw: b.dataset.league, platform, results, onConnected, sleeperUserId: snap.sleeper_user_id })));
+    return;
+  }
+  const isMine = (t) => !!sleeperUserId && (t.owner_id === sleeperUserId || (t.co_owner_ids || []).includes(sleeperUserId));
+  const teams = [...snap.teams].sort((a, b) => isMine(b) - isMine(a));
+  results.innerHTML = `<div class="hint">Which team is yours in "${esc(snap.league_name)}"?</div>` +
+    teams.map((t) => `<div class="league-team-row${isMine(t) ? " mine" : ""}">
+        <span>${t.avatar_url ? `<img class="inline-avatar" src="${proxyImg(t.avatar_url)}" data-fb-hide="1" alt="">` : ""}
+          ${esc(t.team_name)}${t.owner ? " (" + esc(t.owner) + ")" : ""} — ${esc(t.player_ids.length)} rostered</span>
+        <button type="button" class="pill${isMine(t) ? " active" : ""}" data-roster="${esc(t.roster_id)}" data-name="${esc(t.team_name)}" data-avatar="${safeUrl(t.avatar_url)}">This is me</button>
+      </div>`).join("") + `<div class="form-msg" role="alert"></div>`;
+  const msg = results.querySelector(".form-msg");
+  const buttons = results.querySelectorAll("button[data-roster]");
+  buttons.forEach((b) => b.addEventListener("click", async () => {
+    buttons.forEach((x) => { x.disabled = true; });
+    msg.className = "form-msg"; msg.textContent = "";
+    try {
+      const team = await api("/api/teams", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          league_id: snap.league_id, league_name: snap.league_name,
+          roster_id: parseInt(b.dataset.roster, 10), team_name: b.dataset.name, avatar_url: b.dataset.avatar || null,
+          platform,
+        }),
+      });
+      const teamsRes = await api("/api/teams");
+      await onConnected(team, teamsRes.teams);
+    } catch (e) {
+      buttons.forEach((x) => { x.disabled = false; });
+      msg.className = "form-msg error"; msg.textContent = e.message;
+      msg.scrollIntoView({ block: "nearest" });
+    }
+  }));
+}
+
+const connectPlaceholder = (platform) =>
+  platform === "espn" ? "Paste ESPN league URL or ID" : "Sleeper username or league URL";
 
 function initPosPills() {
   const boardPills = $("#pos-pills");
@@ -4207,10 +4281,10 @@ function replacementBannerHtml(team) {
   const gaps = SSTeam.replacements(team.players || [], 2);
   if (!gaps.length) return "";
   const rows = gaps.map(({ starter, options }) => {
-    const best = options.length
-      ? options.map((o) => `<b>${esc(o.player.player_display_name)}</b>${statusFlagsHtml(o.player)} (${FMT.d1(o.player.PROJ)} proj, +${FMT.d1(o.delta)})`).join(" or ")
-      : "nobody on your bench who can fill that slot";
-    return `<div class="rb-row"><b>${esc(starter.player_display_name)}</b>${statusFlagsHtml(starter)} is starting at ${esc(starter.slot || starter.position)} and can't play this week. Start ${best}.</div>`;
+    const head = `<b>${esc(starter.player_display_name)}</b>${statusFlagsHtml(starter)} is starting at ${esc(starter.slot || starter.position)}`;
+    if (!options.length) return `<div class="rb-row">${head} and can't play this week. Nobody on your bench can fill that slot.</div>`;
+    const best = options.map((o) => `<b>${esc(o.player.player_display_name)}</b>${statusFlagsHtml(o.player)} (${FMT.d1(o.player.PROJ)} proj, +${FMT.d1(o.delta)})`).join(" or ");
+    return `<div class="rb-row">${head} and can't play this week. Start ${best}.</div>`;
   }).join("");
   return `<div class="rb-banner" role="alert">${rows}<button type="button" class="pill" id="rb-go">Fix it in Start / Sit</button></div>`;
 }
@@ -5375,33 +5449,64 @@ function authPanelHtml(mode) {
       </a>` : ""}`;
 }
 
+// A password input with a Show / Hide button (wired once, below, for every form that uses it).
+function passwordFieldHtml(id, label, placeholder, autocomplete) {
+  return `<div class="pw-wrap">
+    <input type="password" id="${id}" name="password" aria-label="${label}" placeholder="${placeholder}" autocomplete="${autocomplete}" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <button type="button" class="pw-toggle" data-pw="${id}" aria-label="Show password" aria-pressed="false">Show</button>
+  </div>`;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target instanceof Element && e.target.closest(".pw-toggle");
+  if (!b) return;
+  const input = document.getElementById(b.dataset.pw);
+  const show = input.type === "password";
+  input.type = show ? "text" : "password";
+  b.textContent = show ? "Hide" : "Show";
+  b.setAttribute("aria-pressed", String(show));
+});
+
+// One request per submit: a second Enter or tap while it is in flight does nothing.
+function onSubmit(form, handler) {
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (form.dataset.busy) return;
+    form.dataset.busy = "1";
+    try { await handler(); } finally { delete form.dataset.busy; }
+  });
+}
+
 function wireAuthPanel(container, mode, onSuccess) {
   const renderForm = (m) => {
     const area = $("#auth-form-area");
     if (m === "login") {
-      area.innerHTML = `<div class="form-grid">
-        <input type="text" id="auth-identifier" aria-label="Username or email" placeholder="Username or email">
-        <input type="password" id="auth-password" aria-label="Password" placeholder="Password">
-        <button class="primary-btn" id="auth-submit">Sign In</button>
+      area.innerHTML = `<form class="form-grid" id="auth-form" novalidate>
+        <input type="text" id="auth-identifier" name="username" aria-label="Username or email" placeholder="Username or email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+        ${passwordFieldHtml("auth-password", "Password", "Password", "current-password")}
+        <button type="submit" class="primary-btn" id="auth-submit">Sign In</button>
         <button class="link-btn" id="auth-forgot" type="button">Forgot password?</button>
-        <div class="form-msg" id="auth-msg"></div>
-      </div>`;
-      $("#auth-submit").addEventListener("click", async () => {
+        <div class="form-msg" id="auth-msg" role="alert"></div>
+      </form>`;
+      onSubmit($("#auth-form"), async () => {
         const msg = $("#auth-msg");
         msg.className = "form-msg"; msg.textContent = "";
+        if (!$("#auth-identifier").value.trim() || !$("#auth-password").value) {
+          msg.className = "form-msg error"; msg.textContent = "Enter your username or email and your password.";
+          return;
+        }
         try {
           const user = await api("/api/auth/login", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ identifier: $("#auth-identifier").value, password: $("#auth-password").value }),
+            body: JSON.stringify({ identifier: $("#auth-identifier").value.trim(), password: $("#auth-password").value }),
           });
           await onSuccess(user);
         } catch (e) { msg.className = "form-msg error"; msg.textContent = e.message; }
       });
       $("#auth-forgot").addEventListener("click", () => renderForgotForm());
     } else {
-      area.innerHTML = `<div class="form-grid signup-form">
+      area.innerHTML = `<form class="form-grid signup-form" id="auth-form" novalidate>
         <div class="field">
-          <input type="text" id="auth-username" aria-label="Username" placeholder="Username (3-20 chars, letters/numbers/_)" autocomplete="username">
+          <input type="text" id="auth-username" aria-label="Username" placeholder="Username (3-20 chars, letters/numbers/_)" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
           <div class="field-hint" id="hint-username"></div>
         </div>
         <div class="field">
@@ -5409,17 +5514,17 @@ function wireAuthPanel(container, mode, onSuccess) {
           <div class="field-hint" id="hint-email"></div>
         </div>
         <div class="field">
-          <input type="password" id="auth-password" aria-label="Password" placeholder="Password (8+ characters)" autocomplete="new-password">
+          ${passwordFieldHtml("auth-password", "Password", "Password (8+ characters)", "new-password")}
           <div class="pw-strength" id="pw-strength"><div class="pw-strength-bar" id="pw-strength-bar"></div></div>
           <div class="field-hint" id="hint-password"></div>
         </div>
         <label class="terms-row">
           <input type="checkbox" id="auth-terms">
-          <span>I agree to the Terms of Service and Privacy Policy</span>
+          <span>I agree to the <a href="/legal/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/legal/privacy" target="_blank" rel="noopener">Privacy Policy</a></span>
         </label>
-        <button class="primary-btn" id="auth-submit" disabled>Create Account</button>
-        <div class="form-msg" id="auth-msg"></div>
-      </div>`;
+        <button type="submit" class="primary-btn" id="auth-submit" disabled>Create Account</button>
+        <div class="form-msg" id="auth-msg" role="alert"></div>
+      </form>`;
 
       const uField = $("#auth-username"), eField = $("#auth-email"), pField = $("#auth-password");
       const termsBox = $("#auth-terms"), submitBtn = $("#auth-submit");
@@ -5485,7 +5590,12 @@ function wireAuthPanel(container, mode, onSuccess) {
       };
 
       const updateSubmit = () => {
-        submitBtn.disabled = !(valid.username && valid.email && valid.password && termsBox.checked);
+        const filled = valid.username && valid.email && valid.password;
+        submitBtn.disabled = !(filled && termsBox.checked);
+        // a greyed-out button with no reason is a dead end: say what is left to do
+        const msg = $("#auth-msg");
+        msg.className = "form-msg";
+        msg.textContent = filled && !termsBox.checked ? "Tick the box above to create your account." : "";
       };
 
       uField.addEventListener("input", checkUsername);
@@ -5493,7 +5603,8 @@ function wireAuthPanel(container, mode, onSuccess) {
       pField.addEventListener("input", checkPassword);
       termsBox.addEventListener("change", updateSubmit);
 
-      submitBtn.addEventListener("click", async () => {
+      onSubmit($("#auth-form"), async () => {
+        if (submitBtn.disabled) return;
         const msg = $("#auth-msg");
         msg.className = "form-msg"; msg.textContent = "";
         submitBtn.classList.add("loading");
@@ -5528,20 +5639,23 @@ function wireAuthPanel(container, mode, onSuccess) {
 
   const renderForgotForm = () => {
     const area = $("#auth-form-area");
-    area.innerHTML = `<div class="form-grid">
+    const typed = ($("#auth-identifier") || {}).value || "";
+    area.innerHTML = `<form class="form-grid" id="forgot-form" novalidate>
       <div class="hint" style="margin:0 0 4px">Enter your account email — if it matches an account, a reset link is sent to it. The email may land in your spam or junk folder.</div>
-      <input type="email" id="forgot-email" aria-label="Email" placeholder="Email">
-      <button class="primary-btn" id="forgot-submit">Send Reset Link</button>
+      <input type="email" id="forgot-email" name="email" aria-label="Email" placeholder="Email" autocomplete="email">
+      <button type="submit" class="primary-btn" id="forgot-submit">Send Reset Link</button>
       <button class="link-btn" id="forgot-back" type="button">Back to sign in</button>
-      <div class="form-msg" id="auth-msg"></div>
-    </div>`;
-    $("#forgot-submit").addEventListener("click", async () => {
+      <div class="form-msg" id="auth-msg" role="alert"></div>
+    </form>`;
+    $("#forgot-email").value = typed.includes("@") ? typed : "";
+    onSubmit($("#forgot-form"), async () => {
       const msg = $("#auth-msg");
       msg.className = "form-msg"; msg.textContent = "";
+      if (!$("#forgot-email").value.trim()) { msg.className = "form-msg error"; msg.textContent = "Enter your account email."; return; }
       try {
         const res = await api("/api/auth/forgot-password", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: $("#forgot-email").value }),
+          body: JSON.stringify({ email: $("#forgot-email").value.trim() }),
         });
         msg.className = "form-msg success"; msg.textContent = res.message;
       } catch (e) { msg.className = "form-msg error"; msg.textContent = e.message; }
@@ -5581,14 +5695,14 @@ function openResetPasswordModal(token) {
   const root = $("#auth-modal-root");
   root.innerHTML = `<div class="modal-backdrop auth-modal"><div class="modal">
     <div class="modal-header"><h2>Reset Password</h2><button class="modal-close" aria-label="Close">✕</button></div>
-    <div class="form-grid">
-      <input type="password" id="reset-new-password" aria-label="New password" placeholder="New password (8+ characters)">
-      <button class="primary-btn" id="reset-submit">Set New Password</button>
-      <div class="form-msg" id="reset-msg"></div>
-    </div>
+    <form class="form-grid" id="reset-form" novalidate>
+      ${passwordFieldHtml("reset-new-password", "New password", "New password (8+ characters)", "new-password")}
+      <button type="submit" class="primary-btn" id="reset-submit">Set New Password</button>
+      <div class="form-msg" id="reset-msg" role="alert"></div>
+    </form>
   </div></div>`;
   syncModalScrollLock();
-  $("#reset-submit").addEventListener("click", async () => {
+  onSubmit($("#reset-form"), async () => {
     const msg = $("#reset-msg");
     msg.className = "form-msg"; msg.textContent = "";
     try {
@@ -5702,6 +5816,7 @@ function handleUrlRedirects() {
     const ok = params.get("verified") === "1";
     showToast(ok ? "Email verified — you're all set." : "That verification link is invalid or expired.", ok ? "success" : "error");
     params.delete("verified");
+    params.set("auth", "login");     // keeps a signed-out visitor on the sign-in screen, where the message shows
     window.history.replaceState({}, "", window.location.pathname + (params.toString() ? `?${params}` : ""));
   }
   if (params.has("reset_token")) {
@@ -5718,6 +5833,7 @@ function handleUrlRedirects() {
   if (params.has("oauth_error")) {
     showToast("Sign-in didn't go through — try again.", "error");
     params.delete("oauth_error");
+    params.set("auth", "login");
     window.history.replaceState({}, "", window.location.pathname + (params.toString() ? `?${params}` : ""));
   }
 }
@@ -5821,24 +5937,33 @@ function renderTeamsList() {
       </div>`).join("");
 
     list.querySelectorAll("button[data-activate]").forEach((b) => b.addEventListener("click", async () => {
-      const res = await api(`/api/teams/${b.dataset.activate}/activate`, { method: "POST" });
-      state.teams = res.teams;
+      b.disabled = true;
+      try {
+        const res = await api(`/api/teams/${b.dataset.activate}/activate`, { method: "POST" });
+        await syncTeams(res.teams);
+      } catch (e) { b.disabled = false; showToast(e.message, "error"); return; }
+      reloadTeamTab();
       const active = activeTeam();
-      state.leagueScoringDict = await fetchLeagueScoring(active);
-      refreshScoringLeagueOption();
-      renderTeamsList();
-      renderScoringPills();
       showToast(`Switched to "${active ? active.team_name : ""}".`, "success");
     }));
     list.querySelectorAll("button[data-remove]").forEach((b) => b.addEventListener("click", async () => {
-      const res = await api(`/api/teams/${b.dataset.remove}`, { method: "DELETE" });
-      state.teams = res.teams;
-      const active = activeTeam();
-      state.leagueScoringDict = null;
-      state.leagueScoringDict = await fetchLeagueScoring(active);
-      refreshScoringLeagueOption();
-      renderTeamsList();
-      renderScoringPills();
+      const team = state.teams.find((t) => String(t.id) === b.dataset.remove);
+      const name = team ? team.team_name : "this team";
+      // two taps, in the page: the iOS app's web view shows no confirm() dialog (it just answers "no")
+      if (!b.classList.contains("arm")) {
+        b.classList.add("arm");
+        b.textContent = "Remove?";
+        b.setAttribute("aria-label", `Tap again to remove ${name}. Your league is not changed.`);
+        setTimeout(() => { b.classList.remove("arm"); b.textContent = "✕"; b.setAttribute("aria-label", `Remove ${name}`); }, 4000);
+        return;
+      }
+      b.disabled = true;
+      try {
+        const res = await api(`/api/teams/${b.dataset.remove}`, { method: "DELETE" });
+        await syncTeams(res.teams);
+      } catch (e) { b.disabled = false; showToast(e.message, "error"); return; }
+      reloadTeamTab();
+      showToast(`Removed "${name}".`, "success");
     }));
   }
 
@@ -5852,55 +5977,28 @@ function renderTeamsList() {
     p.onclick = () => {
       connectPlatform = p.dataset.platform;
       $("#set-connect-platform").querySelectorAll(".pill").forEach((x) => x.classList.toggle("active", x === p));
-      $("#set-connect-input").placeholder = connectPlatform === "espn"
-        ? "Paste ESPN league URL or ID" : "Paste Sleeper league URL or ID";
+      $("#set-connect-input").placeholder = connectPlaceholder(connectPlatform);
       $("#set-espn-disclaimer").style.display = connectPlatform === "espn" ? "" : "none";
       $("#set-espn-public-note").style.display = connectPlatform === "espn" ? "" : "none";
       connectArea.innerHTML = "";
     };
   });
 
-  $("#set-connect-btn").onclick = async () => {
+  $("#set-connect-form").onsubmit = async (e) => {
+    e.preventDefault();
     const raw = $("#set-connect-input").value.trim();
-    if (!raw) return;
+    if (!raw) { $("#set-connect-input").focus(); return; }
     const btn = $("#set-connect-btn");
     btn.disabled = true; btn.textContent = "Loading…";
-    connectArea.innerHTML = "";
-    try {
-      const snap = await api("/api/teams/lookup", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ league_id_or_url: raw, platform: connectPlatform }),
-      });
-      connectArea.innerHTML = `<div class="hint">Which team is yours in "${esc(snap.league_name)}"?</div>` +
-        snap.teams.map((t) => `<div class="league-team-row">
-            <span>${t.avatar_url ? `<img class="inline-avatar" src="${proxyImg(t.avatar_url)}" data-fb-hide="1" alt="">` : ""}
-              ${esc(t.team_name)}${t.owner ? " (" + esc(t.owner) + ")" : ""} — ${esc(t.player_ids.length)} rostered</span>
-            <button class="pill" data-roster="${esc(t.roster_id)}" data-name="${esc(t.team_name)}" data-avatar="${safeUrl(t.avatar_url)}">This is me</button>
-          </div>`).join("");
-      connectArea.querySelectorAll("button[data-roster]").forEach((b) => {
-        b.addEventListener("click", async () => {
-          const team = await api("/api/teams", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              league_id: snap.league_id, league_name: snap.league_name,
-              roster_id: parseInt(b.dataset.roster, 10), team_name: b.dataset.name, avatar_url: b.dataset.avatar || null,
-              platform: connectPlatform,
-            }),
-          });
-          const teamsRes = await api("/api/teams");
-          state.teams = teamsRes.teams;
-          state.leagueScoringDict = snap.scoring;
-          refreshScoringLeagueOption();
-          renderTeamsList();
-          renderScoringPills();
-          showToast(`Connected "${team.team_name}".`, "success");
-        });
-      });
-    } catch (e) {
-      connectArea.innerHTML = `<div class="form-msg error">${esc(e.message)}</div>`;
-    } finally {
-      btn.disabled = false; btn.textContent = "Connect";
-    }
+    await lookupLeague({
+      raw, platform: connectPlatform, results: connectArea,
+      onConnected: async (team, teams) => {
+        await syncTeams(teams);
+        reloadTeamTab();
+        showToast(`Connected "${team.team_name}".`, "success");
+      },
+    });
+    btn.disabled = false; btn.textContent = "Connect";
   };
 }
 
@@ -6010,6 +6108,7 @@ function renderGateAuth(mode) {
   $("#gate-subcopy").textContent = "No mock projections, no paid grading service — every number here comes from real NFL stats, real Next Gen Stats, and your real Sleeper league.";
   const panel = $("#gate-panel");
   panel.innerHTML = `<div class="gate-form-wrap">
+    ${IS_NATIVE_APP ? "" : `<a class="gate-home-link" href="/welcome">&larr; Home</a>`}
     <div class="gate-mobile-brand"><img src="/icons/icon-192.png" alt=""><span>Lineup Lab</span></div>
     <div class="modal-header"><h2>Welcome</h2></div>
     ${authPanelHtml(mode)}
@@ -6062,7 +6161,7 @@ function showNextStepCard() {
 function renderGateConnectLeague() {
   showGate();
   $("#gate-headline").textContent = "Sync your league";
-  $("#gate-subcopy").textContent = "Paste your league's URL (or just its ID) and pick which team is yours — My Team, Waivers, Trade, and News all follow it from here.";
+  $("#gate-subcopy").textContent = "Type your Sleeper username or paste your league's URL, then pick which team is yours — My Team, Waivers, Trade, and News all follow it from here.";
   const panel = $("#gate-panel");
   panel.innerHTML = `<div class="gate-form-wrap">
     <div class="gate-mobile-brand"><img src="/icons/icon-192.png" alt=""><span>Lineup Lab</span></div>
@@ -6075,10 +6174,10 @@ function renderGateConnectLeague() {
       <strong>Your ESPN league must be set to public.</strong>
       <span>On ESPN go to <em>League → Settings → Basic Settings</em> (commissioner only) and tick <em>“Make League Viewable to Public”</em>. Private league? <button type="button" class="link-btn" id="gate-espn-private">Set it up in Settings</button></span>
     </div>
-    <div class="form-grid">
-      <input type="text" id="gate-connect-input" aria-label="Sleeper or ESPN league URL or ID" placeholder="Paste Sleeper league URL or ID" autocomplete="off">
-      <button class="primary-btn" id="gate-connect-btn">Connect</button>
-    </div>
+    <form class="form-grid" id="gate-connect-form" novalidate>
+      <input type="text" id="gate-connect-input" aria-label="Sleeper username, or Sleeper or ESPN league URL or ID" placeholder="Sleeper username or league URL" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
+      <button type="submit" class="primary-btn" id="gate-connect-btn">Connect</button>
+    </form>
     <div id="gate-connect-results"></div>
     <button class="link-btn" id="gate-skip-league" type="button">Skip for now</button>
   </div>`;
@@ -6090,53 +6189,28 @@ function renderGateConnectLeague() {
     p.addEventListener("click", () => {
       connectPlatform = p.dataset.platform;
       $("#gate-connect-platform").querySelectorAll(".pill").forEach((x) => x.classList.toggle("active", x === p));
-      $("#gate-connect-input").placeholder = connectPlatform === "espn"
-        ? "Paste ESPN league URL or ID" : "Paste Sleeper league URL or ID";
+      $("#gate-connect-input").placeholder = connectPlaceholder(connectPlatform);
       $("#gate-espn-public-note").style.display = connectPlatform === "espn" ? "" : "none";
       resultsArea.innerHTML = "";
     });
   });
   const leaveGateFor = (fn) => { hideGate(); initScoringSelect(); fn(); };
   $("#gate-espn-private").addEventListener("click", () => leaveGateFor(goToLeagueConnect));
-  $("#gate-connect-btn").addEventListener("click", async () => {
+  $("#gate-connect-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
     const raw = $("#gate-connect-input").value.trim();
-    if (!raw) return;
+    if (!raw) { $("#gate-connect-input").focus(); return; }
     const btn = $("#gate-connect-btn");
     btn.disabled = true; btn.textContent = "Loading…";
-    resultsArea.innerHTML = "";
-    try {
-      const snap = await api("/api/teams/lookup", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ league_id_or_url: raw, platform: connectPlatform }),
-      });
-      resultsArea.innerHTML = `<div class="hint">Which team is yours in "${esc(snap.league_name)}"?</div>` +
-        snap.teams.map((t) => `<div class="league-team-row">
-            <span>${t.avatar_url ? `<img class="inline-avatar" src="${proxyImg(t.avatar_url)}" data-fb-hide="1" alt="">` : ""}
-              ${esc(t.team_name)}${t.owner ? " (" + esc(t.owner) + ")" : ""} — ${esc(t.player_ids.length)} rostered</span>
-            <button class="pill" data-roster="${esc(t.roster_id)}" data-name="${esc(t.team_name)}" data-avatar="${safeUrl(t.avatar_url)}">This is me</button>
-          </div>`).join("");
-      resultsArea.querySelectorAll("button[data-roster]").forEach((b) => {
-        b.addEventListener("click", async () => {
-          const team = await api("/api/teams", {
-            method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              league_id: snap.league_id, league_name: snap.league_name,
-              roster_id: parseInt(b.dataset.roster, 10), team_name: b.dataset.name, avatar_url: b.dataset.avatar || null,
-              platform: connectPlatform,
-            }),
-          });
-          const teamsRes = await api("/api/teams");
-          state.teams = teamsRes.teams;
-          state.leagueScoringDict = snap.scoring;
-          showToast(`Connected "${team.team_name}".`, "success");
-          await proceedPastGate(true);
-        });
-      });
-    } catch (e) {
-      resultsArea.innerHTML = `<div class="form-msg error">${esc(e.message)}</div>`;
-    } finally {
-      btn.disabled = false; btn.textContent = "Connect";
-    }
+    await lookupLeague({
+      raw, platform: connectPlatform, results: resultsArea,
+      onConnected: async (team, teams) => {
+        await syncTeams(teams);
+        showToast(`Connected "${team.team_name}".`, "success");
+        await proceedPastGate(true);
+      },
+    });
+    btn.disabled = false; btn.textContent = "Connect";
   });
   $("#gate-skip-league").addEventListener("click", () => leaveGateFor(() => switchTab(DEFAULT_TAB)));
 }

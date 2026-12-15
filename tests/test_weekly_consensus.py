@@ -88,15 +88,16 @@ class StartSitUsesConsensus(unittest.TestCase):
             self.skipTest("not enough healthy QBs")
         low = qbs.iloc[10]      # a mid QB whom the (fake) experts put first
         none = pd.DataFrame(columns=["page_type", "player", "pos", "team", "ecr", "sd", "best", "worst", "bye", "scrape_date"])
+        # week=week: after a week's Sunday games each player's next game is the week after, which this page is not for
         with mock.patch.object(consensus, "load_ecr", return_value=none):   # whatever the real cache holds is out of the picture
-            base = tools.start_sit([low.name, qbs.index[0]])
+            base = tools.start_sit([low.name, qbs.index[0]], week=week)
         base_row = next(p for p in base["players"] if p["player_id"] == low.name)
         if base_row.get("on_bye") or not base_row["PROJ"]:
             self.skipTest("test player not playing")
         self.assertIsNone(base_row["consensus"])
         ecr = _page("QB", [(low["player_display_name"], 1)], (after + pd.Timedelta(days=1)).strftime("%Y-%m-%d"))
         with mock.patch.object(consensus, "load_ecr", return_value=ecr):
-            res = tools.start_sit([low.name, qbs.index[0]])
+            res = tools.start_sit([low.name, qbs.index[0]], week=week)
         row = next(p for p in res["players"] if p["player_id"] == low.name)
         self.assertEqual(row["consensus"]["rank"], 1)
         self.assertEqual(row["consensus"]["weight"], consensus.WEEKLY_WEIGHT)

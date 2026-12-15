@@ -5,6 +5,7 @@ const html=htm.bind(React.createElement);
 const L=window.LucideReact||{};
 const Ico=(name,props)=>{const C=L[name];return C?React.createElement(C,props):React.createElement('span',{style:{display:'inline-block',width:props&&props.size||16}})};
 const APP_URL='/?auth=login';
+const SIGNUP_URL='/?auth=signup';   // the "free" buttons are for new people: open Create Account, not Sign In
 /* where a visitor came from: ?src= or utm_source on the first visit, kept for sign-up (app.js sends it; the server checks it) */
 try{const q=new URLSearchParams(window.location.search);const v=(q.get('src')||q.get('utm_source')||'').trim().toLowerCase();
   if(/^[a-z0-9_-]{1,40}$/.test(v)&&!localStorage.getItem('ll_signup_src'))localStorage.setItem('ll_signup_src',v)}catch(e){}
@@ -192,9 +193,10 @@ function Nav({user,onOpenAuth,onLogout}){
         </div>
       </nav>
       <${AnimatePresence}>${open&&html`<${motion.div} key="m" initial=${{opacity:0,y:-8}} animate=${{opacity:1,y:0}} exit=${{opacity:0,y:-8}} className="glass rounded-2xl mt-2 p-2 md:hidden">
-        ${links.map(([t,h])=>html`<a key=${h} href=${h} onClick=${e=>{go(e,h);setOpen(false)}} className="block px-4 py-3 rounded-xl text-[15px] font-semibold no-underline text-white hover:bg-white/5">${t}</a>`)}
+        ${links.filter(([,h])=>h!=='/play').map(([t,h])=>html`<a key=${h} href=${h} onClick=${e=>{go(e,h);setOpen(false)}} className="block px-4 py-3 rounded-xl text-[15px] font-semibold no-underline text-white hover:bg-white/5">${t}</a>`)}
         <a href="/play" className="block px-4 py-3 rounded-xl text-[15px] font-semibold no-underline hover:bg-white/5" style=${{color:'#7CF2A6'}}>The Daily Drive</a>
         ${!user&&html`<button className="w-full text-left px-4 py-3 rounded-xl text-[15px] font-semibold hover:bg-white/5" onClick=${()=>{setOpen(false);onOpenAuth('login')}}>Log In</button>`}
+        ${!user&&html`<button className="w-full text-left px-4 py-3 rounded-xl text-[15px] font-semibold hover:bg-white/5" style=${{color:'#7CF2A6'}} onClick=${()=>{setOpen(false);onOpenAuth('signup')}}>Create a free account</button>`}
       <//>`}<//>
     </div>
   </header>`;
@@ -237,7 +239,7 @@ function BrandHero(){
             ['Tv','Live scores','Your players in every game, as it happens'],
             ['BarChart3','Big Board','Rest-of-season rankings built from real NFL data']].map(c=>html`<div className="door-li" key=${c[1]}><span className="ic">${Ico(c[0],{size:16,color:'#7CF2A6'})}</span><div><b>${c[1]}</b><span>${c[2]}</span></div></div>`)}</div>
           <div className="door-cta">
-            <a className="btn btn-ghost no-underline" href=${APP_URL} style=${{borderColor:'rgba(124,242,166,.5)'}}>${Ico('Zap',{size:15})}Launch Lineup Lab free</a>
+            <a className="btn btn-ghost no-underline" href=${SIGNUP_URL} style=${{borderColor:'rgba(124,242,166,.5)'}}>${Ico('Zap',{size:15})}Launch Lineup Lab free</a>
             <a className="btn btn-ghost no-underline" href="#lab" onClick=${e=>jump(e,'#lab')}>See the tools</a>
           </div>
         <//>
@@ -360,7 +362,7 @@ function Hero(){
           Somewhere on your roster or the waiver wire is a better lineup than the one you set. Lineup Lab finds it every week: who to start, who to pick up, and which trades actually help your team.
         <//>
         <${motion.div} initial=${{opacity:0,y:14}} animate=${{opacity:1,y:0}} transition=${{delay:1}} className="flex flex-wrap gap-3 mt-8">
-          <a className="btn btn-mint no-underline" href=${APP_URL}>${Ico('Zap',{size:17})}Launch Lineup Lab Free</a>
+          <a className="btn btn-mint no-underline" href=${SIGNUP_URL}>${Ico('Zap',{size:17})}Launch Lineup Lab Free</a>
           <button className="btn btn-ghost" onClick=${()=>document.querySelector('#sandbox').scrollIntoView({behavior:'smooth'})}>${Ico('Play',{size:15})}Watch Live Engine</button>
         <//>
         <${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} transition=${{delay:1.2}} className="flex flex-wrap gap-x-6 gap-y-2 mt-8 mono text-[12px] muted">

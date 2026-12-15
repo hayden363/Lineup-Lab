@@ -64,7 +64,11 @@ class LeagueSwitchingFromTheSidebar(unittest.TestCase):
 
     def setUp(self):
         self.js = read("static/app.js")
-        self.handler = block(self.js, 'row.addEventListener("click", async () => {', "showToast(`Switched to")
+        click = block(self.js, 'row.addEventListener("click", async () => {', "showToast(`Switched to")
+        self.assertIn("await syncTeams(res.teams)", click)
+        self.assertIn("reloadTeamTab()", click)
+        # the click hands on to the two functions every other league change uses too
+        self.handler = click + block(self.js, "async function syncTeams(", "const connectPlaceholder")
 
     def test_sidebar_lists_every_league_as_a_clickable_keyboard_row(self):
         fn = block(self.js, "function renderSidebarTeams()", "function initPosPills()")

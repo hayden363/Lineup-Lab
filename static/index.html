@@ -410,7 +410,7 @@
       <div id="settings-logged-in" style="display:none">
         <div class="settings-block">
           <div class="settings-block-title">My Leagues &amp; Teams</div>
-          <div class="hint">Connect as many teams as you play in, Sleeper or ESPN — paste the league's URL (from your browser's address bar) or just its ID. An ESPN league must be set to public (see the note when you pick ESPN). Switch which one is "active" any time; My Team, Waivers, and News all follow whichever team is active.</div>
+          <div class="hint">Connect as many teams as you play in, Sleeper or ESPN — type your Sleeper username, or paste the league's URL (from your browser's address bar) or just its ID. An ESPN league must be set to public (see the note when you pick ESPN). Switch which one is "active" any time; My Team, Waivers, and News all follow whichever team is active.</div>
           <div id="set-teams-list"></div>
           <div class="pill-group" id="set-connect-platform" style="margin-top:14px;">
             <button type="button" class="pill active" data-platform="sleeper">Sleeper</button>
@@ -421,10 +421,10 @@
             <span>This app can only read a league that anyone with the link can view. To turn that on: open your league on ESPN, go to <em>League → Settings → Basic Settings</em> (commissioner only), and tick <em>“Make League Viewable to Public”</em>. Then paste the league URL or ID here. Not the commissioner? Ask them to switch it on. You can switch it back off after connecting.</span>
           </div>
           <div class="hint" id="set-espn-disclaimer" style="display:none;margin-top:8px">This isn't an official ESPN integration — it uses your own ESPN session cookies to read your league the same way your browser does, and may stop working if ESPN changes something on their end. Your cookies are encrypted at rest and never shown back to you or anyone else once saved. Disconnect anytime below.</div>
-          <div class="form-grid" style="margin-top:10px;">
-            <input type="text" id="set-connect-input" aria-label="Sleeper or ESPN league URL or ID" placeholder="Paste Sleeper league URL or ID">
-            <button class="primary-btn" id="set-connect-btn">Connect</button>
-          </div>
+          <form class="form-grid" id="set-connect-form" style="margin-top:10px;" novalidate>
+            <input type="text" id="set-connect-input" aria-label="Sleeper username, or Sleeper or ESPN league URL or ID" placeholder="Sleeper username or league URL" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
+            <button type="submit" class="primary-btn" id="set-connect-btn">Connect</button>
+          </form>
           <div id="set-connect-results"></div>
         </div>
 

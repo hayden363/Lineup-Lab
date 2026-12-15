@@ -1417,11 +1417,29 @@ def _espn_error_message(e):
     return f"Couldn't load that ESPN league right now ({e}). If it keeps happening, check the league is public."
 
 
-@app.post("/api/teams/lookup")
+lookup_rate_limit = rate_limit("lookup", limit=30, window_seconds=60)
+
+
+def _sleeper_leagues_for_username(username):
+    try:
+        found = sleeper_layer.user_leagues(username)
+    except Exception as e:
+        print(f"[sleeper] username lookup failed: {type(e).__name__}")
+        raise HTTPException(400, "Couldn't reach Sleeper just now. Try again in a minute, or paste your league's URL.")
+    if found is None:
+        raise HTTPException(400, f'Sleeper has no user called "{username}". Check the spelling, or paste your '
+                                 "league's URL instead.")
+    if not found["leagues"]:
+        raise HTTPException(400, f'"{username}" has no Sleeper NFL leagues this season. Paste the league URL or ID instead.')
+    return {"leagues": found["leagues"], "sleeper_user_id": found["user_id"]}
+
+
+@app.post("/api/teams/lookup", dependencies=[Depends(lookup_rate_limit)])
 def api_teams_lookup(req: ConnectTeamRequest, user=Depends(current_user)):
     """Step 1 of connecting a team: accepts a bare league ID OR a pasted
     league URL for either platform, and returns that league's teams to
-    pick from. A private ESPN league needs the signed-in user's own
+    pick from. For Sleeper a username works too: it returns {"leagues": [...]}
+    to pick one, which is then looked up by its ID. A private ESPN league needs the signed-in user's own
     espn_s2/SWID already saved in Settings (see engine/db.py
     get_espn_secrets) — a public one works signed out, same as Sleeper."""
     if req.platform == "espn":
@@ -1433,9 +1451,13 @@ def api_teams_lookup(req: ConnectTeamRequest, user=Depends(current_user)):
         except Exception as e:
             raise HTTPException(400, _espn_error_message(e))
 
+    username = sleeper_layer.parse_username(req.league_id_or_url)
+    if username:
+        return _sleeper_leagues_for_username(username)
     league_id = sleeper_layer.parse_league_id(req.league_id_or_url)
     if not league_id:
-        raise HTTPException(400, "Couldn't find a league ID in that — paste the league URL or its numeric ID.")
+        raise HTTPException(400, "Couldn't find a league in that — type your Sleeper username, or paste the league "
+                                 "URL or its numeric ID.")
     try:
         snap = sleeper_layer.league_snapshot(league_id)
     except Exception as e:

@@ -81,6 +81,42 @@ def parse_league_id(raw):
     return m.group(1) if m else None
 
 
+# a Sleeper username (optionally typed with an @); anything with a slash, dot or space is a URL, and digits alone are an ID
+USERNAME_RE = re.compile(r"^@?([A-Za-z0-9_]{2,40})$")
+
+
+def parse_username(raw):
+    """The username in what was typed into the connect box, or None when it should be read as a league URL or ID."""
+    m = USERNAME_RE.match((raw or "").strip())
+    if not m or m.group(1).isdigit():
+        return None
+    return m.group(1)
+
+
+def _public_get(url, timeout=15):
+    """One uncached read of Sleeper's public API. None when Sleeper has nothing there."""
+    resp = requests.get(url, timeout=timeout)
+    if resp.status_code == 404:
+        return None
+    resp.raise_for_status()
+    return resp.json()
+
+
+def user_leagues(username):
+    """A Sleeper user's NFL leagues for the current season, from the public API (no sign-in, nothing stored):
+    {"user_id", "season", "leagues": [{league_id, name, total_rosters}]}, or None when there is no such user.
+    Not cached on disk: the name is free text from a visitor."""
+    user = _public_get(f"{SLEEPER_BASE}/user/{username}")
+    if not user or not user.get("user_id"):
+        return None
+    state = get_nfl_state()
+    season = str(state.get("league_season") or state.get("season") or "")
+    rows = _public_get(f"{SLEEPER_BASE}/user/{user['user_id']}/leagues/nfl/{season}") or []
+    leagues = [{"league_id": str(lg["league_id"]), "name": lg.get("name") or "Unnamed league",
+                "total_rosters": lg.get("total_rosters")} for lg in rows if lg.get("league_id")]
+    return {"user_id": str(user["user_id"]), "season": season, "leagues": leagues}
+
+
 def avatar_url(avatar_id):
     return f"{AVATAR_BASE}/{avatar_id}" if avatar_id else None
 
@@ -412,6 +448,8 @@ def league_snapshot(league_id, force=False):
         team_avatar = (r.get("metadata") or {}).get("avatar") or owner.get("avatar")
         teams.append({
             "roster_id": r.get("roster_id"),
+            "owner_id": r.get("owner_id"),
+            "co_owner_ids": r.get("co_owners") or [],
             "owner": owner.get("display_name"),
             "owner_avatar_url": avatar_url(owner.get("avatar")),
             "team_name": team_name,
