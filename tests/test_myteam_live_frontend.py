@@ -24,7 +24,9 @@ def body_of(sig):
 def run_js(expr):
     start = JS.index("function liveRowView(")
     end = JS.index("// Counts el's number from")
+    scale = JS.index("const scaleHue = ")
     code = ("const FMT = { d1: (v) => (v == null ? '—' : Number(v).toFixed(1)) };"
+            + JS[scale:JS.index("\n", JS.index("const perfHue = ")) + 1]
             + JS[start:end] + f"console.log(JSON.stringify({expr}));")
     r = subprocess.run(["node", "-e", code], capture_output=True, text=True)
     if r.returncode:
@@ -33,19 +35,18 @@ def run_js(expr):
 
 
 class ViewTests(unittest.TestCase):
-    def test_pre_game_row_is_one_big_green_number_and_nothing_under_it(self):
+    def test_pre_game_row_is_one_big_number_and_nothing_under_it(self):
         v = run_js('liveRowView({PROJ: 14.2, final: false}, {game_state: "pre", points: null, live_proj: 14.2})')
         self.assertEqual((v["state"], v["main"], v["sub"]), ("pre", 14.2, None))
 
-    def test_in_game_row_is_white_points_with_the_green_live_projection_under(self):
-        v = run_js('liveRowView({PROJ: 14.2}, {game_state: "in", points: 6.4, live_proj: 15.8, quarter: 3, clock: "10:42", pregame_proj: 14.2})')
-        self.assertEqual((v["state"], v["main"], v["sub"], v["title"]), ("in", 6.4, 15.8, "Q3 10:42"))
+    def test_in_game_row_is_the_points_with_the_live_projection_under(self):
+        v = run_js('liveRowView({PROJ: 14.2}, {game_state: "in", points: 6.4, live_proj: 15.8, quarter: 3, clock: "10:42", original_proj: 14.2})')
+        self.assertEqual((v["state"], v["main"], v["sub"], v["title"]), ("in", 6.4, 15.8, "Q3 10:42 · Projected 14.2 before the game"))
 
-    def test_final_row_shows_only_the_white_score_and_no_word(self):
-        v = run_js('liveRowView({PROJ: 14.2}, {game_state: "post", points: 19.1, live_proj: 19.1, pregame_proj: 14.2})')
-        self.assertEqual((v["state"], v["main"], v["sub"]), ("post", 19.1, None))
+    def test_final_row_shows_the_score_with_the_original_projection_under(self):
+        v = run_js('liveRowView({PROJ: 14.2}, {game_state: "post", points: 19.1, live_proj: 19.1, original_proj: 14.2})')
+        self.assertEqual((v["state"], v["main"], v["sub"]), ("post", 19.1, 14.2))
         self.assertNotIn("Final", json.dumps(v))
-        self.assertNotIn("proj", json.dumps(v).replace("Projected", "").lower().replace("pregame_proj", ""))
 
     def test_server_settled_rows_are_post_without_live_data(self):
         v = run_js('liveRowView({PROJ: 17.3, final: true}, null)')
@@ -76,10 +77,10 @@ class ViewTests(unittest.TestCase):
 
 
 class WiringTests(unittest.TestCase):
-    def test_starters_get_the_live_number_and_bench_rows_do_not(self):
+    def test_every_row_gets_the_live_number_and_the_bench_keeps_its_range_until_kickoff(self):
         b = body_of("function rosterRowHtml")
-        self.assertIn("isBench ? null : liveRowView", b)
-        self.assertIn('class="proj-num tabular lv"', b)
+        self.assertIn('liveNumHtml(liveRowView(p, null), rangeTxt, isBench && !p.final ? range : "")', b)
+        self.assertIn('class="proj-num tabular lv"', body_of("function liveNumHtml"))
 
     def test_polls_the_endpoint_every_30_seconds_only_on_the_my_team_tab(self):
         self.assertIn("const LIVE_POLL_MS = 30000;", JS)
@@ -106,8 +107,9 @@ class WiringTests(unittest.TestCase):
 
     def test_starter_rows_carry_no_words_or_range_text(self):
         b = JS[JS.index("function rosterRowHtml"):JS.index("// ---- live scoring on My Team")]
-        starter = b[b.index(": `<span class=\"proj-num tabular lv\""):b.index("return `<div class=\"myteam-roster-row")]
-        self.assertNotIn("proj-range", starter)         # the range lives in the tooltip
+        starter = b[b.index("function rosterRowHtml"):b.index("return `<div class=\"myteam-roster-row")]
+        starter += JS[JS.index("function liveNumHtml"):JS.index("function animateNumber")]
+        self.assertIn('isBench && !p.final ? range : ""', starter)     # a starter's range lives in the tooltip
         self.assertNotRegex(starter, r">\s*(proj|Final|Projected)")
         live = JS[JS.index("function liveRowView"):JS.index("function animateNumber")]
         for word in ('"Final"', "`proj ", '"proj '):
@@ -137,14 +139,14 @@ class WiringTests(unittest.TestCase):
             self.assertIn(token, CSS)
         self.assertIn("@media (prefers-reduced-motion: reduce)", CSS[CSS.index("lvBump"):])
         self.assertIn("prefersReducedMotion", body_of("function bumpNumber"))
-        self.assertIn("lv-dot", body_of("function rosterRowHtml"))
+        self.assertIn("lv-dot", body_of("function liveNumHtml"))
         self.assertIn("bumpNumber(mainEl)", body_of("function paintLiveNum"))
 
-    def test_colors_are_the_green_token_and_text_not_theme_variables(self):
+    def test_unstarted_players_are_neutral_and_scale_colors_are_not_theme_variables(self):
         self.assertIn("--live-pts: var(--text); --live-proj: var(--pos);", CSS)
-        self.assertRegex(CSS, r'\.lv\[data-state="pre"\] \.lv-main \{ color: var\(--live-proj\); \}')
+        self.assertRegex(CSS, r'\.lv\[data-state="pre"\] \.lv-main \{ color: var\(--live-pts\); \}')
         self.assertRegex(CSS, r'\.lv\[data-state="in"\] \.lv-main, \.lv\[data-state="post"\] \.lv-main \{ color: var\(--live-pts\); \}')
-        self.assertRegex(CSS, r"\.lv-sub \{[^}]*color: var\(--live-proj\)")
+        self.assertRegex(CSS, r"\.lv-sub \{[^}]*color: var\(--muted\)")
         self.assertIn("--pos: #2fd9a0", CSS)
         themes = read("static/team-themes.js")
         for tok in ("--live-pts", "--live-proj", "'--pos'", '"--pos"', "'--text'", '"--text"'):

@@ -8,6 +8,9 @@ matchup-aware board is the single source of truth for every decision
 surface in the app.
 """
 
+import datetime
+import hashlib
+import json
 import time
 
 import numpy as np
@@ -16,6 +19,7 @@ import pandas as pd
 from . import consensus as consensus_layer
 from . import lineup as lineup_layer
 from . import profile
+from . import pregame
 from . import context, correlation, data, db, decision, kdef_model, schemas, play_prob, draft_runs, history, trade_engine, locks, trade_reasons, defense_scoring, kicker_scoring, role_baseline, sleeper, waivers, weather
 from .board import (POSITIONS, build_board, load_bundle, rest_of_season_value,
                      project_vs)
@@ -43,6 +47,10 @@ class _Actuals:
     def __init__(self, bundle, scoring, week, league_id=None):
         self.week = int(week)
         sched = bundle["schedule"]
+        self.schedule = sched
+        # one store per season, week and scoring rules: a projection is only comparable with its own settings
+        fingerprint = json.dumps([scoring, str(league_id)], sort_keys=True, default=str)
+        self.key = f"{bundle.get('season')}_w{self.week}_{hashlib.sha1(fingerprint.encode()).hexdigest()[:12]}"
         s = sched[(sched["week"] == self.week) & sched["home_score"].notna()]
         if "game_type" in s.columns:
             s = s[s["game_type"] == "REG"]
@@ -74,6 +82,23 @@ class _Actuals:
 
     def any(self):
         return bool(self.final_teams)
+
+    def freeze(self, row, now=None):
+        """Put the pre-game projection on a roster row as `pregame_proj` (engine/pregame.py). Until his game kicks off
+        that is today's PROJ, remembered; after kickoff it is the remembered one, which PROJ is also held to so nothing
+        that happens in the game can move it. None when it was never seen before kickoff."""
+        team = defense_scoring.to_nflverse_team(row.get("recent_team"))
+        kickoff = locks.kickoff(self.schedule, team, self.week) if team else None
+        started = team in self.final_teams or bool(kickoff and (now or datetime.datetime.now(locks.ET)) >= kickoff)
+        pid, proj = row.get("player_id"), row.get("PROJ")
+        if not started:
+            # a 0.0 with no rating is a player we could not price, not a projection
+            unpriced = not proj and row.get("SCORE") is None
+            if kickoff and proj is not None and not unpriced:
+                pregame.record(self.key, pid, proj)
+            return {**row, "pregame_proj": None if unpriced else proj}
+        stored = pregame.lookup(self.key, pid)
+        return {**row, "pregame_proj": stored, **({"PROJ": stored} if stored is not None else {})}
 
     def skill(self, gsis_id, team):
         if team not in self.final_teams:
@@ -639,7 +664,7 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         usage = context.usage_trend(bundle["wk"], pid, pos)
         spread = (ceil_v - floor_v) if (floor_v is not None and ceil_v is not None) else None
         results.append({
-            "base_proj": base_proj, "consensus": consensus_info, "environment": {"factor": env_f, "notes": env_notes, "game": ctx},
+            "base_proj": base_proj, "form_mult": _clean_num(row.get("form_mult")) if opp else None, "consensus": consensus_info, "environment": {"factor": env_f, "notes": env_notes, "game": ctx},
             "head_to_head": h2h,
             "usage": usage, "cv": (spread / proj if spread is not None and proj else None),
             "player_id": pid, "position": pos,
@@ -693,7 +718,7 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         if call:
             best = next(r for r in playing if r["player_id"] == call["pick"])
             call["correlated"] = bool(chart.get("correlated"))
-            summary = call["line"]
+            summary = " ".join(x for x in (call["line"], call.get("why")) if x)
         else:
             best = max(playing, key=lambda r: r["rank_value"])
             summary = context.comparison_reason(best, [r for r in valid if r is not best], mode)
@@ -845,7 +870,9 @@ def start_sit_suggestions_from_roster(roster_players, season=None, scoring=None,
         if recommended is None:
             continue
         gap = abs(b["rank_value"] - a["rank_value"])
+        call = cmp.get("decision") or {}
         suggestions.append({
+            "why": call.get("why") if call.get("pick") == recommended["player_id"] else None,
             "position": label, "gap": gap if recommended is b else -gap, "gap_kind": "ranking",
             "projection_gap": round(b["PROJ"] - a["PROJ"], 1),
             "recommended_id": recommended["player_id"], "players": cmp["players"],
@@ -1090,6 +1117,7 @@ def _roster_players(raw_ids, bundle, get_board, scoring, crosswalk=None, starter
         """Swap in the real score once his game has been played."""
         if row is None or actuals is None:
             return row
+        row = actuals.freeze(row)
         pts = actuals.points(row)
         if pts is None:
             return row
@@ -2197,6 +2225,9 @@ def waiver_wire(positions=None, rostered_ids=None, season=None, scoring=None, li
 BACKTEST = {"mae": 5.15, "games": 32004, "seasons": "2016-2024"}
 
 
+RECENT_FORM_GAMES = 4
+
+
 def projection_explain(player_id, scoring=None, season=None):
     """One player's projection for the coming week, laid out plainly: the expected
     number, the typical and the floor-to-ceiling range, and each thing that moved it
@@ -2221,8 +2252,9 @@ def projection_explain(player_id, scoring=None, season=None):
     def pct(f):
         return None if f is None else round((f - 1) * 100)
 
-    def add(label, text, effect=None, detail=None):
-        direction = "flat" if effect is None or abs(effect) < 2 else "up" if effect > 0 else "down"
+    def add(label, text, effect=None, detail=None, direction=None):
+        if direction is None:
+            direction = "flat" if effect is None or abs(effect) < 2 else "up" if effect > 0 else "down"
         out["drivers"].append({"label": label, "text": text, "effect_pct": effect, "direction": direction, "detail": detail})
 
     games = len([g for g in ros.get("past_games", [])])
@@ -2234,20 +2266,31 @@ def projection_explain(player_id, scoring=None, season=None):
             detail = (f"Blended with his last {hist['lookback']} seasons ({hist['career_ppg']:.1f} a game over {hist['career_games']} games), "
                       f"which makes up {round(hist['weight'] * 100)}% of the starting rate.")
         add("Season scoring", f"{ppg:.1f} points a game over {games or p.get('games') or '?'} games", None, detail)
-    if p.get("FORM") not in (None, 0):
-        add("Recent form", f"Last few games {'above' if p['FORM'] > 0 else 'below'} his season pace", round(p["FORM"]),
-            "Recent games count more, but a hot or cold streak only moves the number partway: past seasons show weekly scoring regresses fast.")
+    # The arrow and the words both come from his real points, last 4 games against all of this season's. FORM is not
+    # used here: it blends per-play efficiency, so its sign can disagree with what he actually scored.
+    pts = [g["points"] for g in ros.get("past_games", [])]
+    if len(pts) > RECENT_FORM_GAMES:
+        recent, season_avg = sum(pts[-RECENT_FORM_GAMES:]) / RECENT_FORM_GAMES, sum(pts) / len(pts)
+        diff = round(recent, 1) - round(season_avg, 1)
+        way = "up" if diff >= 1 else "down" if diff <= -1 else "flat"
+        words = {"up": "above", "down": "below", "flat": "level with"}[way]
+        add("Recent form", f"Last {RECENT_FORM_GAMES} games: {recent:.1f} a game, {words} his {season_avg:.1f} season average",
+            None, None, way)
+    form_effect = pct(p.get("form_mult"))
+    if form_effect:
+        add("Form adjustment", f"His scoring and efficiency trend moved the number {'up' if form_effect > 0 else 'down'}", form_effect,
+            "Recent games count more, but a hot or cold streak only moves the number partway.")
     xfp = (ros.get("usage") or {}).get("xfp_pg") or {}
-    if xfp.get("recent") is not None and ppg is not None:
-        gap = ppg - xfp["recent"]
+    if xfp.get("season") is not None and ppg is not None:       # both sides are season averages
+        gap = ppg - xfp["season"]
         if gap >= 3:
-            add("Usage vs results", f"Scoring {gap:.1f} a game more than his touches usually produce ({xfp['recent']:.1f} expected)", None,
-                "Yards and touchdowns above his workload tend to even out. His rest-of-season baseline weights usage at 70%, so it sits below his scoring.")
+            add("Usage vs results", f"Scoring {gap:.1f} a game more than his touches usually produce ({xfp['season']:.1f} expected)", None,
+                "Yards and touchdowns above his workload tend to even out.")
         elif gap <= -3:
-            add("Usage vs results", f"Scoring {abs(gap):.1f} a game less than his touches usually produce ({xfp['recent']:.1f} expected)", None,
-                "His workload says better days are coming. His rest-of-season baseline weights usage at 70%, so it sits above his scoring.")
+            add("Usage vs results", f"Scoring {abs(gap):.1f} a game less than his touches usually produce ({xfp['season']:.1f} expected)", None,
+                "His workload says better days are coming.")
         else:
-            add("Usage vs results", f"Scoring in line with his touches ({xfp['recent']:.1f} expected a game)")
+            add("Usage vs results", f"Scoring in line with his touches ({xfp['season']:.1f} expected a game)")
     if p.get("usage") and p["usage"].get("label") in ("rising", "falling"):
         u = p["usage"]
         add("Role trend", f"{u['metric'].capitalize()} {u['label']}: {u['recent_avg']:g} a game lately vs {u['earlier_avg']:g} earlier", None)
@@ -2257,6 +2300,16 @@ def projection_explain(player_id, scoring=None, season=None):
     if env.get("factor") not in (None, 1.0) or env.get("notes"):
         add("Game environment", "; ".join(env.get("notes") or []) or "Betting lines", pct(env.get("factor")),
             "Capped at 10% either way.")
+    h2h = p.get("head_to_head")
+    if h2h and pct(h2h.get("factor")):
+        add("History vs opponent", f"{h2h['avg']:.1f} points a game over {h2h['meetings']} meetings with {p['opponent']}", pct(h2h["factor"]))
+    c = p.get("consensus")
+    if c and c.get("model_proj"):
+        # the biggest input: without it the arrows above can all point one way while the number sits the other way
+        blended = c["weight"] * c["points"] + (1 - c["weight"]) * c["model_proj"]
+        add("Expert consensus", f"Experts rank him {p['position']}{c['rank']} this week, worth {c['points']:.1f} points; "
+            f"our own model says {c['model_proj']:.1f}", pct(blended / c["model_proj"]),
+            f"Their number is {round(c['weight'] * 100)}% of the projection. The percentages above move our own model's part.")
     pc = p.get("play_chance")
     if pc:
         add("Health", f"Listed {p.get('injury_status')}: {round(pc['p_play'] * 100)}% chance he plays", round((pc["p_play"] - 1) * 100), pc.get("basis"))

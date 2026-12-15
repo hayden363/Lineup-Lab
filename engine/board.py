@@ -728,6 +728,7 @@ def project_vs(board, position, opp, bundle=None, season=None, scoring=None):
     board["matchup_tag"] = matchup_tag(raw)
     board["injury_factor"] = injury_mult
     board["injury_sample_n"] = injury_n
+    board["form_mult"] = form_mult      # 1.0 when the rate is the fitted model's (form is already inside it)
     board["PROJ"] = (_rate(board) * form_mult * factor * injury_mult).round(1)
     board.attrs["matchup_breakdown"] = breakdown
     return board

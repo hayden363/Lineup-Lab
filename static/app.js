@@ -2074,6 +2074,14 @@ function pjFollowCardHtml(g, d, p, top) {
     <div class="pj-mults">Game ${pjMult(g.m_vegas)} Defense ${pjMult(g.m_defense)} History ${pjMult(g.m_h2h)}</div></div>`;
 }
 
+// What this game says about him against his own usual, not against your other players.
+function pjAdvice(first, ratio) {
+  if (first.out) return `Listed ${esc(first.out)}: he will not play this game, so do not start him.`;
+  if (ratio >= 1.05) return "Good spot: this game projects above his usual.";
+  if (ratio <= 0.85) return "Tough spot: this game projects below his usual.";
+  return "A normal week: nothing here says move him up or down.";
+}
+
 function projPageHtml(d, p) {
   if (!d.games || !d.games.length) {
     return `<div class="ros-empty">${p.bye_week != null ? "No games left on his schedule." : "No upcoming games found."}</div>`;
@@ -2081,9 +2089,7 @@ function projPageHtml(d, p) {
   const top = Math.max(...d.games.map((g) => g.ceiling)) * 1.06 || 1;
   const first = d.games[0], follow = d.games.slice(1, 4);
   const ratio = d.baseline ? first.proj / d.baseline : 1;
-  const advice = ratio >= 1.05 ? "Start with confidence: next week sets up better than his usual."
-    : ratio <= 0.85 ? "Tough spot: start him on name value only if your options are worse."
-    : "A normal week: nothing here says move him up or down.";
+  const advice = pjAdvice(first, ratio);
   const smash = d.games.find((g) => g.week === d.smash_week), trap = d.games.find((g) => g.week === d.trap_week);
   const spot = (g) => `Wk ${esc(g.week)} ${g.home === false ? "@" : "vs"} ${esc(g.opponent)}`;
   const take = d.games.length > 1 && smash && trap && smash.week !== trap.week
@@ -2374,7 +2380,8 @@ function projectionCompareHtml(ourProj, consensus, week, blend) {
   const ourPct = Math.max(2, Math.round((ourProj / max) * 100));
   const theirPct = Math.max(2, Math.round((consensus.proj / max) * 100));
   const delta = ourProj - consensus.proj;
-  const ahead = delta >= 0;
+  const even = Math.abs(delta) < 0.05;
+  const ahead = delta > 0;
 
   return `<div class="pc-card">
     <div class="section-label pc-header"><span>Projection Breakdown</span>${wkTag}</div>
@@ -2386,7 +2393,7 @@ function projectionCompareHtml(ourProj, consensus, week, blend) {
       <div class="pc-row-label"><span>${esc(consensus.source)}</span><span class="pc-val pc-val-theirs">${FMT.d1(consensus.proj)}</span></div>
       <div class="pc-track"><span class="pc-fill pc-fill-theirs" data-pct="${theirPct}"></span></div>
     </div>
-    <div class="pc-badge ${ahead ? "pc-up" : "pc-down"}">${ahead ? "▲" : "▼"} ${Math.abs(delta).toFixed(1)} PTS ${ahead ? "AHEAD OF" : "BEHIND"} CONSENSUS</div>
+    <div class="pc-badge ${even ? "pc-even" : ahead ? "pc-up" : "pc-down"}">${even ? "EVEN WITH CONSENSUS" : `${ahead ? "▲" : "▼"} ${Math.abs(delta).toFixed(1)} PTS ${ahead ? "AHEAD OF" : "BEHIND"} CONSENSUS`}</div>
     ${blend && blend.blended != null ? `<div class="pc-blend small" title="Judgment-call weights, not fitted to data: our model keeps more weight early in the week, the experts more as kickoff nears">Blended ${FMT.d1(blend.blended)} pts · ${Math.round(blend.alpha * 100)}% Lineup Lab / ${Math.round((1 - blend.alpha) * 100)}% experts</div>` : ""}
     <div class="muted small pc-source-note">${esc(consensus.detail)}</div>
   </div>`;
@@ -2671,6 +2678,7 @@ function startSitCardHtml(p, scaleMin, scaleMax, i, recommended, hideRing) {
       <div class="ss-proj-num">${FMT.d1(p.PROJ)}<span class="ss-proj-lbl">proj pts</span></div>
       <div class="ss-tier-badge ${tierClass}">${esc(p.tier || "—")}</div>
     </div>
+    ${p.outcomes && !p.outcomes.out && p.outcomes.p_play < 1 ? `<div class="ss-expected">${FMT.d1(p.outcomes.mean)} expected with a ${Math.round(p.outcomes.p_play * 100)}% chance to play</div>` : ""}
     ${rangeBarHtml(p, scaleMin, scaleMax)}
     ${reasonsHtml(p)}
     <div class="ss-stat-chips">${statChipsHtml(p)}</div>
@@ -2779,7 +2787,7 @@ function ssBreakdownPanelHtml(players) {
   </div>`;
 
   const trends = `<div class="ss-metric-block">
-      <div class="ss-metric-head"><span class="ss-metric-label">Recent Form</span><span class="ss-metric-sub">recency-weighted vs. own season average</span></div>
+      <div class="ss-metric-head"><span class="ss-metric-label">Recent Form</span><span class="ss-metric-sub">recent points and per-play efficiency vs. his own season</span></div>
       ${players.map((p) => ssDivergeRowHtml(p)).join("")}
     </div>
     <div class="ss-metric-block">
@@ -2841,9 +2849,10 @@ function animateSSBars(container) {
 // invented narrative. Second bullet adds the volume/usage angle that
 // sentence doesn't already cover, so it's a genuine second point, not a
 // rephrasing of the first.
-function ssNarrativeHtml(top, rival, players) {
+function ssNarrativeHtml(top, rival, players, why) {
   if (!rival) return "";
   const bullets = [startSitCompareSentence(top, rival)];
+  if (why) bullets.push(esc(why));
   for (const [key, label] of [["snap_pct", "snap share"], ["redzone_touches", "red-zone touches"]]) {
     if (!Number.isFinite(top[key]) || !Number.isFinite(rival[key]) || top[key] === rival[key]) continue;
     const [lead, other] = top[key] > rival[key] ? [top, rival] : [rival, top];
@@ -2912,6 +2921,7 @@ function ssDecisionHtml(data, players) {
         <div class="ssd-k">The call · ${esc(SS_MODE_TEXT[d.mode] || d.mode)}</div>
         <div class="ssd-pick">Start <span style="color:${color(d.pick)}">${esc(d.pick_name)}</span> <span class="ssd-over">over ${esc(d.over_name)}</span></div>
         <div class="ssd-line">${esc(d.line)}</div>
+        ${d.why ? `<div class="ssd-line ssd-why">${esc(d.why)}</div>` : ""}
       </div>
       <div class="ssd-conf ssd-conf-${esc(String(d.confidence || "").toLowerCase().replace(/\s+/g, "-"))}">
         <b>${esc(d.confidence || "")}</b>
@@ -2976,7 +2986,7 @@ function ssHeadToHeadHtml(players, color) {
     return x && x.season != null ? `season ${k === "snap_pct" ? Math.round(x.season) : FMT.d1(x.season)}${suf}` : "";
   };
   const rows = [
-    ["Start/Sit rating", (p) => dd(p).rating, (v) => (v == null ? "—" : `${Math.round(v)}/100`), 1],
+    ["Role & matchup grade", (p) => dd(p).rating, (v) => (v == null ? "—" : `${Math.round(v)}/100`), 1],
     ["Opponent", (p) => p.opponent, (v) => v || "Pending", 0],
     ["Projection", (p) => p.PROJ, (v) => FMT.d1(v), 1],
     ["Snap share", (p) => rec(p, "snap_pct"), (v) => (v == null ? "—" : `${Math.round(v)}%`), 1, (p) => sea(p, "snap_pct", "%")],
@@ -3010,7 +3020,7 @@ function ssHeadToHeadHtml(players, color) {
     }).join("")}</tr>`;
   }).join("");
   return `<div class="ssd-panel">
-    <div class="ssd-h">Head to head <span class="muted small">green = the edge on that line · usage rows are his last 4 games, season average underneath</span></div>
+    <div class="ssd-h">Head to head <span class="muted small">green = the edge on that line, not the call · usage rows are his last 4 games, season average underneath</span></div>
     <div class="ssh-wrap"><table class="ssh-table"><thead><tr><th></th>${head}</tr></thead><tbody>${body}</tbody></table></div>
     <div class="ssd-foot">Route participation, DVOA and man/zone coverage splits aren't available from any free source, so they aren't shown.</div>
   </div>`;
@@ -3098,7 +3108,7 @@ async function runStartSit() {
     const heroOrder = top ? [top, ...valid.filter((p) => p !== top)] : valid;
     const heroCards = heroOrder.map((p, i) => startSitCardHtml(p, scaleMin, scaleMax, i, p === top, !!decided)).join("");
     const extra = `${valid.length >= 2 ? ssBreakdownPanelHtml(heroOrder) : ""}
-      ${top ? ssNarrativeHtml(top, valid.find((x) => x.player_id !== top.player_id), valid) : ""}`;
+      ${top ? ssNarrativeHtml(top, (decided && valid.find((x) => x.player_id === data.decision.over)) || valid.find((x) => x.player_id !== top.player_id), valid, decided ? data.decision.why : null) : ""}`;
     results.innerHTML = `
       ${errors}
       ${ssDecisionHtml(data, heroOrder)}
@@ -3216,6 +3226,11 @@ const ADVISOR_MODES = [
 let lineupMode = "balanced";
 let advisorVersion = 0;
 
+function advisorWhy(c, mode) {
+  if (c.delta_mean >= 0) return "";
+  return mode === "safe" ? ", for a higher floor" : mode === "upside" ? ", for a higher ceiling" : ", part of a better lineup overall";
+}
+
 function renderLineupAdvisor(res, phase) {
   const host = $("#ss-lineup-advisor");
   if (!host) return;
@@ -3240,7 +3255,7 @@ function renderLineupAdvisor(res, phase) {
     const rows = res.changes.map((c) => {
       const add = res.adds.find((p) => p.player_id === c.in) || res.lineup.find((p) => p.player_id === c.in) || {};
       return `<div class="adv-row">${face(add)}<div class="adv-txt"><b>Start ${esc(c.in_name)}</b> at ${esc(c.slot)}${c.out_name ? ` over ${esc(c.out_name)}` : ""}
-        <span class="muted small">${c.delta_mean >= 0 ? "+" : ""}${c.delta_mean.toFixed(1)} projected points</span></div></div>`;
+        <span class="muted small">${c.delta_mean >= 0 ? "+" : ""}${c.delta_mean.toFixed(1)} projected points${advisorWhy(c, res.mode)}</span></div></div>`;
     }).join("");
     const locked = res.locked_slots.length ? `<div class="muted small">Already kicked off, left alone: ${res.locked_slots.map(esc).join(", ")}.</div>` : "";
     const rg = res.range && res.range.best ? (() => {
@@ -3302,6 +3317,7 @@ function ssSuggestCardHtml(s) {
     <b class="${p.player_id === start ? "ll-start" : "muted"}">${p.player_id === start ? "Start" : "Sit"}</b></div>`;
   return `<button type="button" class="ss-suggest-card" data-starter="${esc(a.player_id)}" data-bench="${esc(b.player_id)}">
     <div class="ss-suggest-pos">${esc(s.position)} · Balanced</div>${row(a, "Starter")}${row(b, "Bench")}
+    ${s.why ? `<div class="ss-suggest-why">${esc(s.why)}</div>` : ""}
     <span class="ll-start">Compare matchups</span></button>`;
 }
 
@@ -3930,7 +3946,7 @@ const WV_ADV = [["rank", "#"], ["name", "Player"], ["SCORE", "PVS"], ["ros", "RO
   ["target_share", "Target %"], ["xfp_pg", "xFP/G"], ["xfp_diff", "Pts vs xFP"], ["hvt_pg", "HVT/G"], ["wopr", "WOPR"], ["sched", "Next 4"]];
 const WV_TIPS = {
   SCORE: "Player Value Score, 0-100: how much more he gives a lineup than a freely available replacement at his position. Same number as the Big Board.",
-  FORM: "Recent games vs. his season average.",
+  FORM: "Recent points and per-play efficiency vs. his season.",
   fpts_pg: "Fantasy points per game this season.",
   ros: "Rest-of-season points per week: projected fantasy points per week for the rest of the season.",
   snap_pct: "Share of his team's offensive snaps in his most recent game.",
@@ -4174,13 +4190,9 @@ function rosterRowHtml(p, isBench, idx) {
   const unscored = p.SCORE == null;
   const rangeTxt = p.floor != null && p.ceiling != null ? `Typical range ${FMT.int(p.floor)}–${FMT.int(p.ceiling)} (10th to 90th percentile)${p.p_play != null ? `; ${Math.round(p.p_play * 100)}% chance to play` : ""}` : "";
   const range = p.floor != null && p.ceiling != null ? `<small class="proj-range" title="${esc(rangeTxt)}">${FMT.int(p.floor)}–${FMT.int(p.ceiling)}${p.p_play != null ? ` · ${Math.round(p.p_play * 100)}% to play` : ""}</small>` : "";
-  // Starters: one big green number (his projection) until his game starts; then big white real points with his live
-  // projection small and green under it. No words. The range lives in the tooltip. The bench stays a plain projection.
-  const v = isBench ? null : liveRowView(p, null);
-  const num = isBench
-    ? `<span class="proj-num tabular">${FMT.d1(p.PROJ)}${range}</span>`
-    : `<span class="proj-num tabular lv" data-state="${v.state}" title="${esc(rangeTxt)}"><i class="lv-dot" aria-hidden="true"></i><b class="lv-main" data-val="${v.main == null ? "" : v.main}">${FMT.d1(v.main)}</b><small class="lv-sub${v.sub == null ? " is-empty" : ""}" data-val="${v.sub == null ? "" : v.sub}">${v.sub == null ? "" : FMT.d1(v.sub)}</small></span>`;
-  return `<div class="myteam-roster-row${isBench ? " bench" : ""}${unscored ? " unscored" : " kbd-click"}" style="--i:${idx || 0}" data-pid="${esc(p.player_id)}" ${unscored ? 'data-unscored="1"' : 'role="button" tabindex="0"'}>
+  // the bench keeps its projected range under the number until his game starts
+  const num = liveNumHtml(liveRowView(p, null), rangeTxt, isBench && !p.final ? range : "");
+  return `<div class="myteam-roster-row${isBench ? " bench" : ""}${p.final ? " played" : ""}${unscored ? " unscored" : " kbd-click"}" style="--i:${idx || 0}" data-pid="${esc(p.player_id)}" ${unscored ? 'data-unscored="1"' : 'role="button" tabindex="0"'}>
     <img ${headshotAttrs(p)} alt="">
     <span class="pos-badge">${esc(p.slot || p.position)}</span>
     <span class="mt-who"><span>${esc(p.player_display_name)}${p.recent_team ? ` <span class="mt-team" data-team-page="${esc(p.recent_team)}" role="link" tabindex="0" title="Open the ${esc(p.recent_team)} team page">${esc(p.recent_team)}</span>` : ""}${statusFlagsHtml(p)}</span><span class="mt-game"></span></span>
@@ -4189,19 +4201,32 @@ function rosterRowHtml(p, isBench, idx) {
 }
 
 // ---- live scoring on My Team ----------------------------------------------------------------------------------------
-// Green (--live-proj = the app's --pos) is always a projection, white (--live-pts = --text) is always real points. Before
-// his game: one big green number. From kickoff on (and after the final whistle): big white points, small green live
-// projection under it. `lv` is that player's record from GET /api/myteam/live (null before it answers). No words anywhere.
+// Before a game starts the number is neutral (nothing to judge yet) and alone: one big projection. From
+// kickoff on: his real points, colored red to green against what we projected before kickoff, with a small second
+// number under them: the live projected finish while he plays, the original pre-game projection ("Proj") once it is
+// over. `original` is frozen server-side at kickoff (engine/pregame.py); unknown means no color and no "Proj".
+// `lv` is that player's record from GET /api/myteam/live (null before it answers).
 function liveRowView(p, lv) {
   const settled = !!p.final;
   const st = lv && (lv.game_state === "in" || lv.game_state === "post") && lv.points != null ? lv.game_state : (settled ? "post" : "pre");
-  if (st === "pre") return { state: "pre", main: p.PROJ, sub: null, title: "" };
+  if (st === "pre") return { state: "pre", main: p.PROJ, sub: null, hue: null, title: "" };
   const pts = lv && lv.points != null ? lv.points : p.PROJ;
-  const sub = lv && lv.live_proj != null ? lv.live_proj : pts;
-  // Game over: the projection would just repeat his real score, so only the white number shows.
-  if (st === "post") return { state: "post", main: pts, sub: null, title: lv && lv.pregame_proj != null ? `Projected ${FMT.d1(lv.pregame_proj)} before the game` : "" };
+  const original = lv && lv.original_proj != null ? lv.original_proj : p.pregame_proj != null ? p.pregame_proj : null;
+  const before = original != null ? `Projected ${FMT.d1(original)} before the game` : "";
+  if (st === "post") {
+    return { state: "post", main: pts, sub: original, hue: perfHue(pts, original),
+             title: before && `${FMT.d1(pts)} scored. ${before}` };
+  }
+  const sub = lv.live_proj != null ? lv.live_proj : null;
   const clk = lv.quarter ? `${lv.quarter > 4 ? "OT" : "Q" + lv.quarter}${lv.clock ? " " + lv.clock : ""}` : "";
-  return { state: "in", main: pts, sub, title: clk };
+  // mid-game, points so far are not comparable with a full-game number: the color follows the projected finish
+  return { state: "in", main: pts, sub, hue: perfHue(sub, original), title: [clk, before].filter(Boolean).join(" · ") };
+}
+
+// The starter and bench number cell once it has a game state (the live poll repaints it in place).
+function liveNumHtml(v, rangeTxt, range = "") {
+  const perf = v.hue == null ? "" : ` data-perf="1" style="--perf-h:${v.hue}"`;
+  return `<span class="proj-num tabular lv" data-state="${v.state}"${perf} title="${esc(v.title || rangeTxt)}"><i class="lv-dot" aria-hidden="true"></i><b class="lv-main" data-val="${v.main == null ? "" : v.main}">${FMT.d1(v.main)}</b><small class="lv-sub${v.sub == null ? " is-empty" : ""}" data-val="${v.sub == null ? "" : v.sub}">${v.sub == null ? "" : FMT.d1(v.sub)}</small>${range}</span>`;
 }
 
 // A team's big number (+ the smaller green projected final under it once real points exist).
@@ -4302,7 +4327,11 @@ function paintLiveNum(box, view, mainEl, subEl) {
     if (view.sub == null) { subEl.textContent = ""; subEl.dataset.val = ""; }
     else if (subEl.dataset.val !== String(view.sub)) animateNumber(subEl, view.sub, subFrom);
   }
-  if (mainEl !== box) box.title = view.title || "";
+  if (mainEl !== box) {
+    box.title = view.title || "";
+    if (view.hue == null) delete box.dataset.perf;
+    else { box.dataset.perf = "1"; box.style.setProperty("--perf-h", view.hue); }
+  }
 }
 
 // A starter who can't play (bye, OUT, IR, PUP) holds a slot for nothing: name who on your bench can take it. The app
@@ -4377,10 +4406,16 @@ function matchupMargin(mine, opp, live) {
 // Win probability (server-computed: engine/win_prob.py) as a ring in the center column: my chance big inside it, theirs
 // small under it, my projected margin last. Painted in place by paintWinProb so the arc and numbers glide to new values.
 const WP_C = 2 * Math.PI * 34;
+// One red-to-green scale (hue 0 = red, 130 = green) for the win chance and for how a player did; CSS turns the hue into
+// a color. The number or label beside it always carries the meaning, so the color is never the only cue.
+const scaleHue = (t) => Math.round(Math.max(0, Math.min(1, t)) * 130);
+// Half his pre-game projection or less is full red, right on it is the middle, 1.5 times it or more is full green.
+const perfHue = (points, projected) => (points == null || !(projected > 0) ? null : scaleHue(points / projected - 0.5));
 function wpShown(p) { return p >= 1 ? 100 : p <= 0 ? 0 : Math.min(99, Math.max(1, Math.round(p * 100))); }
 function matchupCenterHtml(mine, opp, wp, margin) {
   if (!opp || wp == null) return `<div class="matchup-vs-center"><div class="matchup-vs-badge">VS</div></div>`;
-  return `<div class="matchup-vs-center">
+  return `<div class="matchup-vs-center" style="--wp-h:${scaleHue(wpShown(wp) / 100)}">
+    <div class="wp-label" aria-hidden="true">Win probability</div>
     <div class="wp" data-p="${wp}" data-full="${wpShown(wp) >= 100 ? 1 : 0}" role="img" aria-label="Win probability: you ${wpShown(wp)} percent, opponent ${100 - wpShown(wp)} percent">
       <svg class="wp-ring" viewBox="0 0 80 80" aria-hidden="true"><circle class="wp-track" cx="40" cy="40" r="34"/><circle class="wp-arc" cx="40" cy="40" r="34" stroke-dasharray="${WP_C.toFixed(2)}" stroke-dashoffset="${(WP_C * (1 - wp)).toFixed(2)}"/></svg>
       <div class="wp-mid"><b class="wp-me tabular" data-val="${wpShown(wp)}">${wpShown(wp)}</b><i>%</i></div>
@@ -4395,6 +4430,7 @@ function paintWinProb(content, wp, margin) {
   if (!c || wp == null) return;
   const me = c.querySelector(".wp-me"), op = c.parentElement.querySelector(".wp-opp-n"), arc = c.querySelector(".wp-arc");
   const shown = wpShown(wp);
+  c.parentElement.style.setProperty("--wp-h", scaleHue(shown / 100));
   c.dataset.p = String(wp);
   c.dataset.full = shown >= 100 ? "1" : "0";
   c.setAttribute("aria-label", `Win probability: you ${shown} percent, opponent ${100 - shown} percent`);
@@ -4591,9 +4627,9 @@ function applyMyTeamLive(live) {
   [["mine", data.my_team, live.my_team], ["opp", data.opponent, live.opponent]].forEach(([kind, team, lt]) => {
     const card = content.querySelector(kind === "mine" ? ".myteam-card:not(.opponent)" : ".myteam-card.opponent");
     if (!team || !lt || !card) return;
-    const byPid = new Map((lt.players || []).map((x) => [String(x.player_id), x]));
-    (team.players || []).filter((p) => p.is_starter).forEach((p) => {
-      const row = card.querySelector(`.myteam-roster-row:not(.bench)[data-pid="${CSS.escape(String(p.player_id))}"] .lv`);
+    const byPid = new Map((lt.players || []).concat(lt.bench || []).map((x) => [String(x.player_id), x]));
+    (team.players || []).forEach((p) => {
+      const row = card.querySelector(`.myteam-roster-row[data-pid="${CSS.escape(String(p.player_id))}"] .lv`);
       if (!row) return;
       paintLiveNum(row, liveRowView(p, byPid.get(String(p.player_id))), row.querySelector(".lv-main"), row.querySelector(".lv-sub"));
     });

@@ -131,7 +131,8 @@ def game_lines(base, idx, stats):
 
 
 def make_base(result, crosswalk, platform):
-    """Slim, long-lived copy of a my_team()/my_team_espn() result: only what the live view needs for each STARTER.
+    """Slim, long-lived copy of a my_team()/my_team_espn() result: only what the live view needs for each player
+    (bench players are shown live too, but never count toward a total).
     `raw_id` is the id the league site's own points use (Sleeper / ESPN id), recovered from the gsis player_id through the
     inverse crosswalk. DEF rows already carry the league site's id (the team code)."""
     inv = {}
@@ -141,19 +142,18 @@ def make_base(result, crosswalk, platform):
     def card(team):
         if not team:
             return None
-        starters = []
+        starters, bench = [], []
         for p in team.get("players") or []:
-            if not p.get("is_starter"):
-                continue
             pid = p.get("player_id")
             pos = p.get("position")
             raw = pid if (pos == "DEF" or p.get("unresolved") or pid not in inv) else inv[pid]
-            starters.append({"player_id": pid, "raw_id": str(raw), "position": pos,
+            (starters if p.get("is_starter") else bench).append({"player_id": pid, "raw_id": str(raw), "position": pos,
                              "team": norm_team(p.get("recent_team")), "proj": p.get("PROJ"),
+                             "original": p.get("pregame_proj"),
                              "settled": bool(p.get("final")), "on_bye": bool(p.get("on_bye"))})
         roster = [{"player_id": p.get("player_id"), "name": p.get("player_display_name"), "position": p.get("position"),
                    "team": norm_team(p.get("recent_team")), "on_bye": bool(p.get("on_bye"))} for p in team.get("players") or []]
-        return {"roster_id": team.get("roster_id"), "starters": starters, "roster": roster}
+        return {"roster_id": team.get("roster_id"), "starters": starters, "bench": bench, "roster": roster}
 
     return {"week": result.get("nfl_week"), "live_week": result.get("live_week"), "platform": platform,
             "my_team": card(result.get("my_team")), "opponent": card(result.get("opponent"))}
@@ -194,7 +194,7 @@ def _player(s, idx, pts):
     else:
         rog = pregame or 0.0                                       # before kickoff, or a live clock we cannot read
     return {"player_id": s["player_id"], "position": s["position"], "game_state": state, "points": points,
-            "pregame_proj": pregame, "live_proj": live, "rog": rog, "quarter": g["period"] if (g and state == "in") else None,
+            "pregame_proj": pregame, "original_proj": _num(s.get("original")), "live_proj": live, "rog": rog, "quarter": g["period"] if (g and state == "in") else None,
             "clock": g["clock"] if (g and state == "in") else None,
             "detail": g["detail"] if g else None, "kickoff": g["kickoff"] if g else None}
 
@@ -217,7 +217,8 @@ def _team(card, idx, by_roster):
             v = p["pregame_proj"]
         total += v or 0.0
     var = sum(win_prob.rog_sd(p["position"], p["rog"]) ** 2 for p in players)
-    return {"roster_id": card["roster_id"], "points_total": points_total, "live_proj_total": round(total, 1),
+    bench = [_player(s, idx, pts.get(s["raw_id"])) for s in card.get("bench") or []]
+    return {"bench": bench, "roster_id": card["roster_id"], "points_total": points_total, "live_proj_total": round(total, 1),
             "mu": total, "rog_var": var,
             "final": bool(players) and all(p["game_state"] == "post" for p in players), "players": players}
 
@@ -234,7 +235,7 @@ def compose(base, games, points, now=None, stats=None):
     idx = game_index(games, week)
     by_roster = (points or {}).get("by_roster") or {}
     mine, opp = _team(base["my_team"], idx, by_roster), _team(base["opponent"], idx, by_roster)
-    players = [p for t in (mine, opp) if t for p in t["players"]]
+    players = [p for t in (mine, opp) if t for p in t["players"] + t["bench"]]
     active, soonest = False, None
     for p in players:
         if p["game_state"] == "in":

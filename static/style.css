@@ -5578,9 +5578,9 @@ body.tp-open .th-title::after { content: ""; position: absolute; left: 0; right:
    --accent / --info but never --text or --pos, so these two stay put. All motion is off under prefers-reduced-motion. */
 .myteam-roster-row .proj-num.lv { position: relative; display: flex; flex-direction: column; align-items: flex-end; line-height: 1.1; min-width: 56px; }
 .lv-main { font-weight: 800; font-size: 20px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; transition: color .4s; }
-.lv-sub { font-family: var(--sans); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 3px; color: var(--live-proj); }
+.lv-sub { font-family: var(--sans); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 3px; color: var(--muted); }
 .lv-sub.is-empty, .mt-total-sub.is-empty { display: none; }
-.lv[data-state="pre"] .lv-main { color: var(--live-proj); }
+.lv[data-state="pre"] .lv-main { color: var(--live-pts); }   /* nothing to judge yet */
 .lv[data-state="in"] .lv-main, .lv[data-state="post"] .lv-main { color: var(--live-pts); }
 .lv-dot { display: none; position: absolute; left: -2px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--live-proj); box-shadow: 0 0 0 0 rgba(47, 217, 160, .6); }
 .lv[data-state="in"] .lv-dot { display: block; animation: lvPulse 1.6s ease-out infinite; }
@@ -5673,8 +5673,7 @@ html.in-app #app { margin-left: auto !important; }
   .mt-duel .mt-total-sub::before { content: "Proj. "; }
   .mt-duel .myteam-card .mt-total-sub { font-size: 14px; }
   .mt-duel .matchup-vs-center { grid-area: 1 / 2; flex-direction: column; gap: 2px; padding: 0; }
-  .mt-duel .wp-opp, .mt-duel .wp-edge { display: none; }
-  .mt-duel .matchup-vs-center:has(.wp)::after { content: "Your odds"; font-size: 11px; color: var(--muted); }
+  .mt-duel .wp-edge { display: none; }
   .mt-duel .mt-roster-picker { grid-area: 2 / 1 / 3 / -1; display: flex; background: var(--panel-2); border-radius: 12px; padding: 3px; }
   .mt-roster-picker button { flex: 1; min-height: 44px; background: transparent; color: var(--muted); font: 600 14px system-ui; border: 0; border-radius: 9px; }
   .mt-roster-picker button[aria-pressed="true"] { color: var(--text); background: var(--accent-glow); box-shadow: inset 0 -2px var(--accent); }
@@ -5789,3 +5788,24 @@ html.in-app #app { margin-left: auto !important; }
   .wv-table:not(.wv-adv) th:nth-child(4), .wv-table:not(.wv-adv) td:nth-child(4),
   .wv-table:not(.wv-adv) th:nth-child(5), .wv-table:not(.wv-adv) td:nth-child(5) { display: none; }
 }
+
+/* Start/Sit: the stated reason when the pick is not the higher number on screen */
+.ssd-why { color: var(--text); margin-top: 6px; font-weight: 600; }
+.ss-expected, .ss-suggest-why { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.45; text-align: left; }
+.pc-badge.pc-even { color: var(--muted); }
+
+/* ---- My Team: win probability and player scores on a red-to-green scale -----------------------------------------
+   --wp-h / --perf-h are hues set by app.js (scaleHue: 0 red to 130 green). Lightness is high enough to read on every
+   dark surface; there is no light theme. */
+.wp-label { font-size: 10px; font-weight: 800; letter-spacing: .08em; line-height: 1.3; text-transform: uppercase; text-align: center; color: var(--text); max-width: 92px; }
+.matchup-vs-center .wp-arc { stroke: hsl(var(--wp-h) 80% 58%); filter: drop-shadow(0 0 6px hsl(var(--wp-h) 80% 58% / .4)); }
+.matchup-vs-center .wp-me, .matchup-vs-center .wp-mid i { color: hsl(var(--wp-h) 85% 66%); }
+.myteam-roster-row .lv[data-perf] .lv-main { color: hsl(var(--perf-h) 85% 66%); }
+.lv[data-state="post"] .lv-sub { color: var(--muted); font-weight: 600; }
+.lv-sub { white-space: nowrap; }
+.lv[data-state="post"] .lv-sub::before { content: "Proj "; }
+.lv[data-state="in"] .lv-sub::before { content: "Live proj "; }
+.myteam-roster-row.bench.played { opacity: .85; }
+.myteam-roster-row.bench .proj-num.lv:not([data-state="pre"]) .lv-main { font-size: 17px; }
+.myteam-roster-row.bench .proj-num.lv[data-state="pre"] .lv-main { color: var(--muted); font-weight: 500; }
+.myteam-roster-row.bench .proj-num.lv:not([data-state="pre"]) .proj-range { display: none; }

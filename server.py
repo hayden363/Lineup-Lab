@@ -968,6 +968,8 @@ def api_player_projection_compare(player_id: str, opp: Optional[str] = Query(Non
         raise HTTPException(404, "player not found or not enough data")
 
     bundle = load_bundle()
+    if opp and opp.upper() == data_layer.next_opponent(bundle["schedule"], detail.get("recent_team"))[0]:
+        opp = None      # his real game: use the same number as everywhere else (injury, game environment, history)
     if opp:
         # A specific requested opponent (e.g. viewing this player's card
         # from a Start/Sit matchup) — same math as the no-opp case below,

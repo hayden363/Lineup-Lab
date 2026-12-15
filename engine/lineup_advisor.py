@@ -24,8 +24,8 @@ from .lineup import eligible
 def player_value(p, mode, week_has_game=True):
     """What one player is worth in `mode`. `p` may carry `outcomes` (from
     Start/Sit); DEF/K and anyone without them fall back to PROJ."""
-    if not week_has_game:
-        return 0.0
+    if not week_has_game or p.get("injury_status") in decision.WONT_PLAY:
+        return 0.0      # also covers anyone priced without Start/Sit outcomes, who would otherwise keep a number
     o = p.get("outcomes")
     if o:
         if o.get("out"):
@@ -35,7 +35,7 @@ def player_value(p, mode, week_has_game=True):
 
 
 def _mean(p, week_has_game=True):
-    if not week_has_game:
+    if not week_has_game or p.get("injury_status") in decision.WONT_PLAY:
         return 0.0
     o = p.get("outcomes")
     if o:
@@ -80,8 +80,9 @@ def advise(slots, starter_ids, players, schedule, week, mode="balanced", now=Non
     adds = [pid for pid in new_ids if pid not in cur_ids]
     drops = [pid for pid in cur_ids if pid not in new_ids]
     slot_of = {pid: slots[i] for i, pid in enumerate(chosen) if pid}
-    changes, left = [], list(drops)
-    for new in adds:
+    changes, left = [], sorted(drops, key=lambda pid: -val(players[pid], has_game(pid)))
+    # best arrival against best leaver: pairing in slot order could show "start A over B" with A the weaker of the two
+    for new in sorted(adds, key=lambda pid: -val(players[pid], has_game(pid))):
         # pair each arrival with the leaver at the same position, else the next one
         old = next((d for d in left if players[d].get("position") == players[new].get("position")), None)
         if old is None and left:

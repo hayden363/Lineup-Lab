@@ -311,6 +311,37 @@ def player_flags(r, ctx, split, xfp, td_share, snap_trend):
 
 
 # --------------------------------------------------------------- verdict ----
+def why_not_obvious(best, others, mode, p_win=None, runner=None):
+    """The stated reason whenever the pick looks wrong next to the numbers on screen: someone else has the higher
+    projection, or (p_win under 50) the runner-up outscores him in more simulated weeks. None when the pick is also
+    the obvious one."""
+    name = lambda p: p["player_display_name"]
+    proj = lambda p: round(float(p.get("PROJ") or 0.0), 1)
+    o = best["outcomes"]
+    higher = [p for p in others if not p["outcomes"].get("out") and proj(p) > proj(best)]
+    if higher:
+        h = max(higher, key=proj)
+        ho = h["outcomes"]
+        lead = f"{name(h)} projects more ({proj(h):.1f} to {proj(best):.1f})"
+        if ho.get("p_play", 1.0) < 1 and o["mean"] >= ho["mean"]:
+            status = f"listed {h['injury_status']}" if h.get("injury_status") else "not certain to play"
+            return (f"{lead}, but he is {status} with a {round(ho['p_play'] * 100)}% chance to play, so he averages "
+                    f"{ho['mean']:.1f} points against {o['mean']:.1f} for {name(best)}.")
+        if mode == "safe" and o["p10"] > ho["p10"]:
+            return f"{lead}, but {name(best)} has the safer floor ({o['p10']:.1f} to {ho['p10']:.1f} in a bad week)."
+        if mode == "upside" and o["p90"] > ho["p90"]:
+            return f"{lead}, but {name(best)} has the higher ceiling ({o['p90']:.1f} to {ho['p90']:.1f} in a big week)."
+        if mode in ("safe", "upside"):
+            return f"{lead}, but {name(best)} has the higher middle week ({o['p50']:.1f} to {ho['p50']:.1f})."
+        return f"{lead}, but {name(best)} averages more once playing chances are counted ({o['mean']:.1f} to {ho['mean']:.1f})."
+    if runner is not None and p_win is not None and p_win < 50 and mode != "upside":
+        ro = runner["outcomes"]
+        key, what = ("p10", "safer floor") if mode == "safe" else ("mean", "higher average")
+        return (f"{name(runner)} finishes ahead in slightly more simulated weeks, but {name(best)} has the {what} "
+                f"({o[key]:.1f} to {ro[key]:.1f}).")
+    return None
+
+
 def mode_value(o, mode):
     """What each win condition ranks by. Protecting a lead leans on the 10th
     percentile (fewest duds), chasing leans on the 90th (biggest weeks); a
@@ -348,21 +379,34 @@ def verdict(players, mode):
         a, b = best["outcomes"]["p_20plus"], runner["outcomes"]["p_20plus"]
         ratio = a / b if b else (2.0 if a else 1.0)
         conf = "Slam dunk" if ratio >= 2 else "High" if ratio >= 1.5 else "Moderate" if ratio >= 1.2 else "Low"
-        edge = f"{a}% chance of 20+ vs {b}%"
+        edge = f"{a}% chance of 20+ vs {b}%" if a >= b else \
+            f"Ceiling {best['outcomes']['p90']:.1f} vs {runner['outcomes']['p90']:.1f}"
     else:
         conf = confidence(p_win)
         edge = f"{p_win}% to outscore {name(runner).split(' ')[-1]}"
-    if pick["safe"] is pick["upside"]:
-        line = f"Start {name(pick['safe'])} whether you're protecting a lead or chasing points."
-    else:
-        f, c = pick["safe"], pick["upside"]
-        line = (f"Start {name(f)} for the safer floor ({f['outcomes']['p10']:g}+ in 9 of 10 games); "
-                f"start {name(c)} if you need a ceiling ({c['outcomes']['p_20plus']}% chance of 20+ vs "
-                f"{f['outcomes']['p_20plus']}%).")
-    if pick["safe"] is pick["upside"]:
+    f, c = pick["safe"], pick["upside"]
+    if f is c and f is best:
+        line = f"Start {name(f)} whether you're protecting a lead or chasing points."
         archetype = "Best in every scenario"
+    elif f is c:
+        # one player wins both the floor and the ceiling lens but another has the higher average: never name him
+        # while the headline says to start the other one
+        line = (f"Start {name(best)} for the higher average ({best['outcomes']['mean']:.1f} to "
+                f"{f['outcomes']['mean']:.1f} expected points); {name(f)} grades better on floor and ceiling.")
+        archetype = "Higher average"
     else:
-        archetype = "Floor / safe play" if best is pick["safe"] else "Ceiling / boom-bust play" if best is pick["upside"] else "Best median"
+        a, b = c["outcomes"], f["outcomes"]
+        big = (f"{a['p_20plus']}% chance of 20+ vs {b['p_20plus']}%" if a["p_20plus"] > b["p_20plus"]
+               else f"ceiling {a['p90']:.1f} vs {b['p90']:.1f}")
+        line = (f"Start {name(f)} for the safer floor ({b['p10']:g}+ in 9 of 10 games); "
+                f"start {name(c)} if you need a ceiling ({big}).")
+        if best is c:       # the sentence opens with the same man as the headline
+            line = (f"Start {name(c)} for the bigger ceiling ({big}); "
+                    f"start {name(f)} if you need the safer floor ({b['p10']:g}+ in 9 of 10 games).")
+        elif best is not f:
+            line = f"Start {name(best)} for the best average. In other spots: " + line[0].lower() + line[1:]
+        archetype = "Floor / safe play" if best is f else "Ceiling / boom-bust play" if best is c else "Best median"
+    why = why_not_obvious(best, rest, mode, p_win, runner)
     return {"pick": best["player_id"], "pick_name": name(best), "over": runner["player_id"], "over_name": name(runner),
             "mode": MODES[mode], "win_pct": p_win, "confidence": conf, "edge": edge, "archetype": archetype,
-            "line": line, "by_mode": {MODES[m]: p["player_id"] for m, p in pick.items()}}
+            "line": line, "why": why, "by_mode": {MODES[m]: p["player_id"] for m, p in pick.items()}}

@@ -291,6 +291,7 @@ def player_ros(player_id, scoring=None, season=None, max_games=None):
         total += out["mean"]
         games.append({
             "week": w, "opponent": opp, "home": ctx["home"] if ctx else None,
+            "out": row.get("injury_status") if i == 0 and row.get("injury_status") in decision.WONT_PLAY else None,
             "proj": round(out["mean"], 1), "floor": out["p10"], "median": out["p50"], "ceiling": out["p90"],
             "m_vegas": m_v, "m_defense": round(m_d, 3), "m_h2h": m_h, "vs_opponent": meet,
             "grade": grade_for(rank, n), "defense_rank": rank,
