@@ -1344,7 +1344,7 @@ def api_waiver_engine(scoring: Optional[dict] = Depends(scoring_from_query), use
     try:
         result = waivers_layer.build(league_id, roster_id, scoring=scoring, espn=espn_ctx)
     except Exception as e:
-        raise HTTPException(500, f"waiver engine failed: {e}")
+        raise _league_http_error(e, "build your waiver list")
     result["note"] = note
     return _clean(result)
 
@@ -1355,7 +1355,7 @@ def api_sleeper_league(league_id: str, refresh: bool = False):
     try:
         snap = sleeper_layer.league_snapshot(league_id, force=refresh)
     except Exception as e:
-        raise HTTPException(400, f"couldn't load Sleeper league {league_id}: {e}")
+        raise _league_http_error(e, "load that Sleeper league")
     return _clean(snap)
 
 
@@ -1374,7 +1374,7 @@ def api_espn_league(league_id: str, year: Optional[int] = None, user=Depends(cur
     try:
         snap = espn_layer.league_snapshot(league_id, year, espn_s2=espn_s2, swid=swid)
     except Exception as e:
-        raise HTTPException(400, f"couldn't load ESPN league {league_id} for {year}: {e}")
+        raise _league_http_error(e, "load that ESPN league")
     return _clean(snap)
 
 
@@ -1402,6 +1402,41 @@ def _espn_teams_for_lookup(league_id, user):
     }
 
 
+def _plain_error(e, what="load that"):
+    """Words a user can act on for a failed league/Sleeper/ESPN call. Never the
+    raw exception (library names, URLs, ids). ValueErrors from engine/tools.py
+    are written for the user and pass through, except the id-lookup ones."""
+    if isinstance(e, HTTPException):
+        return str(e.detail)
+    print(f"[plain-error] {what}: {type(e).__name__}: {e}")
+    if type(e).__name__.startswith("ESPN"):
+        return _espn_error_message(e)
+    if isinstance(e, ValueError):
+        msg = str(e)
+        if "not found" in msg and ("roster_id" in msg or "team_id" in msg):
+            return ("Your team wasn't found in that league any more. Open Settings and "
+                    "reconnect your league, then try again.")
+        return msg
+    return (f"Couldn't {what} right now. Sleeper or ESPN may be slow or down. "
+            "Try again in a minute.")
+
+
+def _league_http_error(e, what="load that"):
+    """HTTPException for a failed league call. Our own ValueErrors (bad input,
+    team not in league) stay a 400; anything else is a Sleeper/ESPN/network
+    failure, a 502, so the page offers Try again instead of 'go to Settings'."""
+    if isinstance(e, HTTPException):
+        return e
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    if status in (400, 404):
+        # Sleeper/ESPN answered, and said there is nothing at that id: the person typed something wrong
+        print(f"[plain-error] {what}: not found ({status})")
+        return HTTPException(400, "Couldn't find that league. Check the ID or URL and try again.")
+    msg = _plain_error(e, what)
+    user_fixable = isinstance(e, ValueError) or type(e).__name__ in ("ESPNAccessDenied", "ESPNInvalidLeague")
+    return HTTPException(400 if user_fixable else 502, msg)
+
+
 def _espn_error_message(e):
     """Plain-English reason an ESPN league couldn't be loaded. ESPN gives
     the same refusal for a private league as for bad cookies, and the
@@ -1414,7 +1449,7 @@ def _espn_error_message(e):
     if name == "ESPNInvalidLeague":
         return ("ESPN says that league doesn't exist for this season. Check the league ID "
                 "(the number after leagueId= in the ESPN URL).")
-    return f"Couldn't load that ESPN league right now ({e}). If it keeps happening, check the league is public."
+    return "Couldn't load that ESPN league right now. Try again in a minute; if it keeps happening, check the league is public."
 
 
 lookup_rate_limit = rate_limit("lookup", limit=30, window_seconds=60)
@@ -1425,7 +1460,7 @@ def _sleeper_leagues_for_username(username):
         found = sleeper_layer.user_leagues(username)
     except Exception as e:
         print(f"[sleeper] username lookup failed: {type(e).__name__}")
-        raise HTTPException(400, "Couldn't reach Sleeper just now. Try again in a minute, or paste your league's URL.")
+        raise HTTPException(502, "Couldn't reach Sleeper just now. Try again in a minute, or paste your league's URL.")
     if found is None:
         raise HTTPException(400, f'Sleeper has no user called "{username}". Check the spelling, or paste your '
                                  "league's URL instead.")
@@ -1460,8 +1495,11 @@ def api_teams_lookup(req: ConnectTeamRequest, user=Depends(current_user)):
                                  "URL or its numeric ID.")
     try:
         snap = sleeper_layer.league_snapshot(league_id)
+    except (TypeError, AttributeError, KeyError):
+        # Sleeper answers an unknown league id with an empty body, which the snapshot can't unpack
+        raise HTTPException(400, "Couldn't find that league. Check the ID or URL and try again.")
     except Exception as e:
-        raise HTTPException(400, f"Couldn't load that Sleeper league: {e}")
+        raise _league_http_error(e, "load that Sleeper league")
     return _clean(snap)
 
 
@@ -1637,7 +1675,7 @@ def _compute_my_team(user, active, week, scoring):
                                        espn_s2=espn_s2, swid=swid)
         return tools.my_team(active["league_id"], int(active["roster_id"]), scoring=scoring, week=week)
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise _league_http_error(e, "load your team")
 
 
 def _load_my_team(user, week, scoring, refresh=False):
@@ -1801,7 +1839,7 @@ def api_league_trades(seen: str = Query("", description="comma-separated trade i
                 activity = []  # the completed-trade feed needs a login; pending trades are public
             trades = league_trades_layer.espn_trade_log(league, activity)
         except Exception as e:
-            raise HTTPException(400, str(e))
+            raise _league_http_error(e, "load the league's trades")
         new_ids = {t["id"] for t in league_trades_layer.new_trades(trades, [x for x in seen.split(",") if x])}
         for t in trades:
             t["is_new"] = t["id"] in new_ids
@@ -1810,7 +1848,7 @@ def api_league_trades(seen: str = Query("", description="comma-separated trade i
         live = sleeper_layer.get_nfl_state().get("week") or 1
         trades = league_trades_layer.league_trades(active["league_id"], range(1, max(1, int(live)) + 1))
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise _league_http_error(e, "load the league's trades")
     new_ids = {t["id"] for t in league_trades_layer.new_trades(trades, [x for x in seen.split(",") if x])}
     for t in trades:
         t["is_new"] = t["id"] in new_ids
@@ -1835,7 +1873,7 @@ def api_my_drafts(user=Depends(require_user)):
     try:
         drafts = sleeper_layer.get_league_drafts(active["league_id"])
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise _league_http_error(e, "load drafts")
     return {"roster_id": active["roster_id"], "drafts": _clean(drafts)}
 
 
@@ -1854,7 +1892,7 @@ def api_draft_board(draft_id: str, roster_id: Optional[int] = Query(None),
     try:
         result = tools.draft_board(draft_id, my_roster_id=roster_id, scoring=scoring)
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise _league_http_error(e, "load the draft board")
     return _clean(result)
 
 
@@ -1879,7 +1917,7 @@ def api_trade_finder(target_roster_id: Optional[int] = Query(None),
                                          target_roster_id=target_roster_id, give_player_ids=give, scoring=scoring,
                                          want_player_ids=want, cursor=cursor)
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise _league_http_error(e, "find trades")
     if not cursor and result.get("suggestions"):
         # Activation: this user just got a real, non-empty result for their own
         # league. Best-effort only — analytics must never break the feature, and
@@ -1905,7 +1943,7 @@ def api_trade_teams(user=Depends(require_user)):
         else:
             teams = tools.league_team_list(active["league_id"])
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise _league_http_error(e, "load the league's teams")
     return _clean({"my_roster_id": int(active["roster_id"]), "teams": teams})
 
 
@@ -1926,7 +1964,7 @@ def api_trade_roster(roster_id: int = Query(...), scoring: Optional[dict] = Depe
         else:
             result = tools.roster_player_list(active["league_id"], roster_id, scoring=scoring)
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise _league_http_error(e, "load that roster")
     return _clean(result)
 
 
@@ -1991,7 +2029,7 @@ def api_news(scope: str = Query("team", pattern="^(team|opponent|league|favorite
             # names and teams only; my_team() would project every player just to get these
             team = tools.news_rosters(active["league_id"], int(active["roster_id"]))
     except Exception as e:
-        raise HTTPException(400, str(e))
+        raise _league_http_error(e, "load league news")
 
     if scope == "opponent":
         if not team["opponent"]:

@@ -295,7 +295,7 @@
     } catch (e) {
       if (request !== version) return;
       renderLineupAdvisor(null, "failed");
-      host.innerHTML = '<div class="empty">Couldn\'t load your team. ' + esc(e.message || "") + "</div>";
+      host.innerHTML = '<div class="empty">' + esc(e.message || "Couldn\'t load your team.") + "</div>";
     }
   }
 

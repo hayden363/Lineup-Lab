@@ -5770,3 +5770,22 @@ html.in-app #app { margin-left: auto !important; }
   #tab-startsit .ssd-top .ssd-conf { width:100%; margin:0; }
   #tab-startsit .sst-row[data-cols="2"] { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Round 2: Try again button inside failure cards; hidden link buttons stay hidden. */
+.link-btn[hidden] { display: none; }
+.err-retry-btn { margin-top: 12px; min-height: 40px; padding: 0 20px; border: 1px solid rgba(255,255,255,.28); border-radius: 20px; background: rgba(255,255,255,.06); color: inherit; font-weight: 700; cursor: pointer; }
+.err-retry-btn:disabled { opacity: .5; cursor: default; }
+
+/* Waivers on a phone: the player column was taking every spare pixel, pushing PVS (the number the list is
+   ranked by) off-screen. Let names wrap and tighten the cells so PVS is visible without sideways scrolling. */
+@media (max-width: 640px) {
+  .wv-table th, .wv-table td { padding-left: 6px; padding-right: 6px; }
+  .wv-table td:nth-child(2) { white-space: normal; min-width: 0; }
+  .wv-table .player-cell { gap: 8px; }
+  .wv-table .score-bar { width: 32px; margin-right: 6px; }
+  .wv-table .wv-pcell .player-name { flex-wrap: wrap; white-space: normal; line-height: 1.2; }
+  .wv-table th:first-child, .wv-table td:first-child { padding-left: 8px; padding-right: 2px; }
+  /* simple view: keep # / Player / PVS / ROS pts/wk; FORM and FPTS/G are hidden on phones (still shown at tablet width and up) */
+  .wv-table:not(.wv-adv) th:nth-child(4), .wv-table:not(.wv-adv) td:nth-child(4),
+  .wv-table:not(.wv-adv) th:nth-child(5), .wv-table:not(.wv-adv) td:nth-child(5) { display: none; }
+}

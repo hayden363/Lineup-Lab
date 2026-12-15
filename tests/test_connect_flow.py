@@ -84,13 +84,14 @@ class LookupRoute(unittest.TestCase):
         user_leagues.assert_not_called()
 
     def test_each_dead_end_says_what_to_do_next(self):
-        cases = [(None, "no user called"), ({"user_id": "7", "leagues": []}, "no Sleeper NFL leagues"),
-                 (RuntimeError("boom: internal detail"), "Couldn't reach Sleeper")]
-        for result, said in cases:
+        cases = [(None, "no user called", 400), ({"user_id": "7", "leagues": []}, "no Sleeper NFL leagues", 400),
+                 # a Sleeper outage is a 502 so the page can offer Try again
+                 (RuntimeError("boom: internal detail"), "Couldn't reach Sleeper", 502)]
+        for result, said, code in cases:
             kw = {"side_effect": result} if isinstance(result, Exception) else {"return_value": result}
             with mock.patch.object(server.sleeper_layer, "user_leagues", **kw), mock.patch("builtins.print"):
                 r = self.lookup("guru")
-            self.assertEqual(r.status_code, 400)
+            self.assertEqual(r.status_code, code)
             self.assertIn(said, r.json()["detail"])
             self.assertNotIn("boom", r.json()["detail"])
 

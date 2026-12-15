@@ -362,6 +362,22 @@ function stillWorking(node) {
   setTimeout(() => { if (node.isConnected) node.append(" Still working — big leagues can take a bit."); }, 10000);
 }
 
+// A failure card with a Try again button. `message` already comes from api()
+// in plain language, never a raw exception.
+function retryBox(message, retry, cls = "empty") {
+  const box = el("div", cls);
+  box.setAttribute("role", "alert");
+  const text = el("div"); text.textContent = message;
+  box.append(text);
+  if (retry) {
+    const b = el("button", "pill err-retry-btn");
+    b.type = "button"; b.textContent = "Try again";
+    b.addEventListener("click", () => { b.disabled = true; retry(); });
+    box.append(b);
+  }
+  return box;
+}
+
 async function api(path, opts) {
   let res;
   try {
@@ -418,9 +434,17 @@ const TAB_IDS = ["board", "myteam", "live", "draft", "startsit", "trade", "waive
 // The home/landing tab once the gate clears — My Team, not Big Board.
 const DEFAULT_TAB = "myteam";
 // The iOS app opens each native tab at /?tab=<name>; anything else (or no ?tab) lands on DEFAULT_TAB.
+// A bare visit reopens the last tool the person used (Settings and Chat don't count as a home).
+const LAST_TAB_KEY = "ll_last_tab";
+const RESUMABLE_TABS = ["board", "myteam", "live", "draft", "startsit", "trade", "waivers", "news"];
 function requestedTab() {
   const t = new URLSearchParams(window.location.search).get("tab");
-  return t && document.getElementById(`tab-${t}`) ? t : DEFAULT_TAB;
+  if (t && document.getElementById(`tab-${t}`)) return t;
+  try {
+    const last = localStorage.getItem(LAST_TAB_KEY);
+    if (last && RESUMABLE_TABS.includes(last) && document.getElementById(`tab-${last}`)) return last;
+  } catch (e) { /* storage off */ }
+  return DEFAULT_TAB;
 }
 
 // One shared indicator bar that slides to whichever sidebar tab is
@@ -445,6 +469,7 @@ function switchTab(tab) {
   document.querySelectorAll(".nav-item[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   positionNavIndicator(tab);
   state.tab = tab;
+  try { if (RESUMABLE_TABS.includes(tab)) localStorage.setItem(LAST_TAB_KEY, tab); } catch (e) { /* storage off */ }
   renderCompareTray();
   TAB_IDS.forEach((t) => { $(`#tab-${t}`).style.display = t === tab ? "" : "none"; });
   const activeSection = $(`#tab-${tab}`);
@@ -628,7 +653,9 @@ async function lookupLeague({ raw, platform, results, onConnected, sleeperUserId
       body: JSON.stringify({ league_id_or_url: raw, platform }),
     });
   } catch (e) {
-    results.innerHTML = `<div class="form-msg error" role="alert">${esc(e.message)}</div>`;
+    // a Sleeper/network failure can be retried as is; a wrong id needs editing, so no button there
+    const again = isServerFailure(e) ? () => lookupLeague({ raw, platform, results, onConnected, sleeperUserId }) : null;
+    results.replaceChildren(retryBox(e.message, again, "form-msg error"));
     return;
   }
   if (snap.leagues) {
@@ -3098,7 +3125,7 @@ async function runStartSit() {
     loadTrackRecord();
   } catch (e) {
     if (request !== compareVersion) return;
-    results.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    results.replaceChildren(retryBox(e.message, runStartSit));
   }
 }
 
@@ -3296,7 +3323,10 @@ async function loadStartSitSuggestions(rosterRequest) {
   state.comparisonSlots = data.comparison_slots || [];
   renderStartSitPicker(state.requestedPosition);
   state.requestedPosition = null;
-  if (!roster.value) $("#startsit-roster-picker").textContent = "Couldn’t load your players. Reopen Start/Sit to retry.";
+  if (!roster.value) {
+    const why = roster.reason && roster.reason.message ? roster.reason.message : "Couldn’t load your players.";
+    $("#startsit-roster-picker").replaceChildren(retryBox(why, loadStartSitTab));
+  }
   list.innerHTML = (data.suggestions || []).map(ssSuggestCardHtml).join("");
   if (list.children.length) wrap.style.display = "";
   list.querySelectorAll(".ss-suggest-card").forEach((card) => card.addEventListener("click", () =>
@@ -3613,7 +3643,7 @@ async function runTrade() {
     results.scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
   } catch (e) {
     if (version !== tradeAnalysisVersion) return;
-    results.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    results.replaceChildren(retryBox(e.message, runTrade));
   }
 }
 
@@ -3922,6 +3952,7 @@ function wvDeepRender() {
   const pos = document.querySelector("#waivers-pos-pills .pill.active")?.textContent || "All";
   const adv = $("#wv-advanced")?.checked;
   const cols = adv ? WV_ADV : WV_SIMPLE;
+  $("#waivers-table").classList.toggle("wv-adv", !!adv);
   const sort = state.wvSort || { key: "SCORE", dir: -1 };
   let rows = d.deep_dive.filter((p) => pos === "All" || p.position === pos)
     .slice().sort((a, b) => (b.SCORE ?? -1) - (a.SCORE ?? -1))
@@ -4077,8 +4108,8 @@ async function loadWaivers(pos) {
     ["#wv-movers", "#wv-cuffs"].forEach((sel) => wvWireRows($(sel)));
   } catch (e) {
     if (version !== waiverVersion) return;
-    $("#wv-smart").innerHTML = "";
-    body.innerHTML = `<tr><td colspan="6" class="empty">${esc(e.message)}</td></tr>`;
+    body.innerHTML = "";
+    $("#wv-smart").replaceChildren(retryBox(e.message, () => loadWaivers()));
   }
 }
 
@@ -4392,10 +4423,13 @@ function leagueMatchupsHtml(matchups, myRosterId) {
 }
 
 function renderMyTeamWeekSelector(data) {
-  const total = data.regular_season_weeks || 14;
+  const regular = data.regular_season_weeks || 14;
+  // playoff weeks (15+ in most leagues) are real weeks too: without them the picker showed "Week 1" and
+  // locked the next-week button while the page itself said "Week 15"
+  const total = Math.min(18, Math.max(regular, data.nfl_week || 0, data.live_week || 0));
   const select = $("#myteam-week-select");
   select.innerHTML = Array.from({ length: total }, (_, i) => i + 1)
-    .map((w) => `<option value="${w}" ${w === data.nfl_week ? "selected" : ""}>Week ${w}</option>`).join("");
+    .map((w) => `<option value="${w}" ${w === data.nfl_week ? "selected" : ""}>Week ${w}${w > regular ? " (playoffs)" : ""}</option>`).join("");
   select.onchange = () => loadMyTeam(parseInt(select.value, 10));
 
   const prev = $("#myteam-week-prev"), next = $("#myteam-week-next");
@@ -4844,7 +4878,7 @@ async function runAcquire(results, version) {
     renderTradeFinderResults($("#tf-acquire-results"), data, url, version);
   } catch (e) {
     if (version !== finderVersion) return;
-    results.querySelector(".trade-analyzing").outerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    results.querySelector(".trade-analyzing").replaceWith(retryBox(e.message, () => runAcquire(results, version)));
   }
 }
 
@@ -4892,7 +4926,7 @@ async function loadTradeFinder(giveIds) {
     renderTradeFinderResults(results, data, url, version);
   } catch (e) {
     if (version !== finderVersion) return;
-    results.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    results.replaceChildren(retryBox(e.message, () => loadTradeFinder(giveIds)));
   }
 }
 
@@ -5026,7 +5060,10 @@ async function renderShopPicker() {
   const picker = $("#shop-roster-picker");
   try {
     await ensureMyRoster();
-  } catch (e) { picker.innerHTML = ""; return; }
+  } catch (e) {
+    picker.replaceChildren(retryBox(e.message, () => loadTradeFinder()));
+    return;
+  }
   // Trade Finder's backend (engine/tools.py trade_finder) can only value
   // a QB/RB/WR/TE that's actually in the scored board — DEF/K (which
   // never get a personal SCORE, see _defense_row/_kicker_row) and any
@@ -5699,6 +5736,7 @@ function openResetPasswordModal(token) {
       ${passwordFieldHtml("reset-new-password", "New password", "New password (8+ characters)", "new-password")}
       <button type="submit" class="primary-btn" id="reset-submit">Set New Password</button>
       <div class="form-msg" id="reset-msg" role="alert"></div>
+      <button type="button" class="link-btn" id="reset-new-link" hidden>Send me a new link</button>
     </form>
   </div></div>`;
   syncModalScrollLock();
@@ -5712,7 +5750,17 @@ function openResetPasswordModal(token) {
       });
       await onAuthSuccess(user);
       showToast("Password updated — you're signed in.", "success");
-    } catch (e) { msg.className = "form-msg error"; msg.textContent = e.message; }
+    } catch (e) {
+      msg.className = "form-msg error"; msg.textContent = e.message;
+      // an old or used link can't be fixed by retyping: offer the way forward
+      if (/invalid or has expired/i.test(e.message || "")) $("#reset-new-link").hidden = false;
+    }
+  });
+  $("#reset-new-link").addEventListener("click", () => {
+    closeAuthModal();
+    openAuthModal("login");
+    const f = $("#auth-forgot");
+    if (f) f.click();
   });
   root.querySelector(".modal-close").addEventListener("click", closeAuthModal);
   root.querySelector(".modal-backdrop").addEventListener("click", (e) => {
@@ -5874,7 +5922,25 @@ function renderSettingsTab() {
   $("#del-submit").onclick = async () => {
     const msg = $("#del-msg");
     msg.className = "form-msg"; msg.textContent = "";
-    if (!confirm("Permanently delete your Lineup Lab account? This can't be undone.")) return;
+    // two taps, in the page (no confirm(): the iOS web view can't be relied on to show it)
+    const btn = $("#del-submit");
+    if (!btn.classList.contains("armed")) {
+      if ($("#del-confirm").value.trim() !== "DELETE") {
+        msg.className = "form-msg error"; msg.textContent = "Type DELETE (all capitals) in the box above first.";
+        return;
+      }
+      btn.classList.add("armed");
+      btn.textContent = "Tap again to permanently delete";
+      msg.className = "form-msg error";
+      msg.textContent = "This deletes your account and everything saved to it. It can't be undone.";
+      clearTimeout(btn._armTimer);
+      btn._armTimer = setTimeout(() => {
+        btn.classList.remove("armed"); btn.textContent = "Delete My Account"; msg.textContent = "";
+      }, 8000);
+      return;
+    }
+    clearTimeout(btn._armTimer);
+    btn.classList.remove("armed"); btn.textContent = "Delete My Account";
     try {
       await api("/api/auth/delete-account", {
         method: "POST", headers: { "Content-Type": "application/json" },

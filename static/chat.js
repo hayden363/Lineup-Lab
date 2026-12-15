@@ -248,8 +248,14 @@ function chatMessageNode(m) {
     try { await chatSend("/api/chat/report", "POST", { message_id: m.id }); showToast("Reported. Thanks.", "success"); }
     catch (e) { showToast(e.message, "error"); }
   });
-  if (mine || chatState.role === "moderator") act("Delete", async () => {
-    if (!confirm("Delete this message?")) return;
+  if (mine || chatState.role === "moderator") act("Delete", async (ev) => {
+    // two taps, in the page: the iOS web view can't be relied on to show confirm()
+    const b = ev.currentTarget;
+    if (b.dataset.armed !== "1") {
+      b.dataset.armed = "1"; b.textContent = "Tap again to delete";
+      setTimeout(() => { b.dataset.armed = ""; b.textContent = "Delete"; }, 4000);
+      return;
+    }
     try { await chatSend(`/api/chat/messages/${m.id}`, "DELETE"); row.remove(); }
     catch (e) { showToast(e.message, "error"); }
   });

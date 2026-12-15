@@ -65,6 +65,8 @@ class TradeFinderActivation(unittest.TestCase):
     def test_espn_league_is_rejected_before_anything_is_recorded(self):
         with mock.patch.object(server.db, "get_active_team",
                                return_value={"platform": "espn", "league_id": "9", "roster_id": 1}), \
+             mock.patch.object(server.db, "get_espn_secrets", return_value=(None, None)), \
+             mock.patch.object(server.tools, "trade_finder_espn", side_effect=ValueError("not available for ESPN yet")), \
              mock.patch.object(server.db, "record_activation_event") as record:
             r = self.client.get("/api/trade-finder")
         self.assertEqual(r.status_code, 400)
