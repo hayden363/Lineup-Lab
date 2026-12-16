@@ -89,7 +89,7 @@ function stRender() {
   if (!root) return;
   root.innerHTML = `<div class="st-view" data-view="${ST.view}"></div>`;
   const host = root.firstElementChild;
-  ({ hub: stHub, teams: stTeams, players: stPlayers, awards: stAwards }[ST.view] || stHub)(host);
+  ({ hub: stHub, teams: stTeams, players: stPlayers, awards: ST_AWARDS_ON ? stAwards : stHub }[ST.view] || stHub)(host);
 }
 
 function stBack(title, sub) {
@@ -102,9 +102,12 @@ function stWireBack(host) {
 }
 
 // ---------------------------------------------------------------- hub ----
+// Award races stay hidden until the model is better: in the 2022-2025 backtest it picked the real winner first only 11% of the time.
+const ST_AWARDS_ON = false;
+
 function stHub(host) {
   host.innerHTML = `
-    <div class="page-header"><h1>Stats</h1><p id="st-hub-meta">Team, player and award-race analytics built from public NFL data.</p></div>
+    <div class="page-header"><h1>Stats</h1><p id="st-hub-meta">Team and player analytics built from public NFL data.</p></div>
     <div class="st-bento">
       <article class="st-card st-card-teams" data-go="teams">
         <header><span class="st-eyebrow st-cyan">Team Stats</span><h2 id="st-h-teams">Teams by net EPA per play</h2></header>
@@ -119,11 +122,11 @@ function stHub(host) {
         <div class="st-body" id="st-b-players">${stSpin()}</div>
         <button type="button" class="st-cta" data-go="players">View Full Player Matrix <span class="st-arrow">→</span></button>
       </article>
-      <article class="st-card st-card-awards" data-go="awards">
+      ${ST_AWARDS_ON ? `<article class="st-card st-card-awards" data-go="awards">
         <header><span class="st-eyebrow st-emerald">Award Races</span><h2>Lineup Lab model ranking</h2></header>
         <div class="st-body" id="st-b-awards">${stSpin()}</div>
         <button type="button" class="st-cta" data-go="awards">Explore All 7 Award Races <span class="st-arrow">→</span></button>
-      </article>
+      </article>` : ""}
     </div>
     <p class="st-foot">Everything here is computed from free public nflverse data. Metrics marked * are stand-ins where the real measure is not published for free; the deep dives explain each one.</p>`;
   host.querySelectorAll(".st-card[data-go]").forEach((card) => {
@@ -143,7 +146,7 @@ function stHub(host) {
   }));
   stHubTeams(host);
   stHubPlayers(host);
-  stHubAwards(host);
+  if (ST_AWARDS_ON) stHubAwards(host);
 }
 
 async function stHubTeams(host) {
