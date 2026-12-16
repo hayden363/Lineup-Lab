@@ -2,7 +2,8 @@ import AuthenticationServices
 import SwiftUI
 
 /// The signed-out front door: the web game's title screen (static/play-title.js), with PLAY on top and sign-in one
-/// tap away. The art is that canvas itself, rendered to TitleArt / TitleArtShort, so the two screens match.
+/// tap away. The art is that canvas itself, rendered to TitleArt / TitleArtShort with one change: the ball on the tee
+/// is smaller (half-length 50, the web's is 66), so the slogan and subtitle sit above it instead of across it.
 struct WelcomeView: View {
     var onPlayAsGuest: () -> Void
     @Binding var signingIn: Bool
@@ -40,7 +41,7 @@ struct WelcomeView: View {
                     Text("Set the lineup that wins.")
                         .font(.system(size: 26, weight: .black).width(.condensed).italic())
                         .foregroundStyle(.white)
-                    Text("Daily NFL trivia. The rarer your answer, the bigger the play.")
+                    Text("Daily NFL trivia.\nThe rarer your answer, the bigger the play.")
                         .font(.system(size: 16, weight: .bold).width(.condensed))
                         .foregroundStyle(Self.mint)
                 }
