@@ -72,6 +72,24 @@ def team_mu_var(rows):
     return mu, var
 
 
+def _pregame_row(p):
+    """(expected final, position, expected rest of game) for a player before the live view has him: a settled player's
+    PROJ is his real score and carries no variance."""
+    proj = _num(p.get("PROJ")) or 0.0
+    return proj, p.get("position"), 0.0 if p.get("final") else proj
+
+
+def pregame_inputs(mine, opp):
+    """{player_id: {"mean", "var"}} for everyone on both rosters, bench included: exactly what pregame_win_prob adds up
+    for the starters, so a screen that previews a different lineup (Start/Sit) stays on this same calculation."""
+    out = {}
+    for team in (mine, opp):
+        for p in (team or {}).get("players") or []:
+            mu, var = team_mu_var([_pregame_row(p)])
+            out[str(p.get("player_id"))] = {"mean": mu, "var": var}
+    return out
+
+
 def pregame_win_prob(mine, opp):
     """From /api/myteam teams (players with is_starter, PROJ, position, final): starters only; a settled starter's PROJ is
     his real score and carries no variance. None without an opponent."""
@@ -79,11 +97,7 @@ def pregame_win_prob(mine, opp):
         return None
 
     def rows(team):
-        for p in team.get("players") or []:
-            if not p.get("is_starter"):
-                continue
-            proj = _num(p.get("PROJ")) or 0.0
-            yield proj, p.get("position"), 0.0 if p.get("final") else proj
+        return [_pregame_row(p) for p in team.get("players") or [] if p.get("is_starter")]
 
     m1, v1 = team_mu_var(rows(mine))
     m2, v2 = team_mu_var(rows(opp))

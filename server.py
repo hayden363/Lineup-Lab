@@ -1716,6 +1716,7 @@ def api_my_team(week: Optional[int] = Query(None, ge=1, le=25), refresh: bool = 
     _, result = _load_my_team(user, week, scoring, refresh=refresh)
     # matchup win probability from pregame projections (engine/win_prob.py); the live endpoint refreshes it during games
     result["win_prob"] = win_prob_layer.pregame_win_prob(result.get("my_team"), result.get("opponent"))
+    result["win_prob_inputs"] = win_prob_layer.pregame_inputs(result.get("my_team"), result.get("opponent"))
     return _clean(result)
 
 

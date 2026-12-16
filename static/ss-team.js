@@ -20,13 +20,28 @@
   function starters(players) { return players.filter(function (p) { return p.is_starter; }); }
   function total(players) { return starters(players).reduce(function (a, p) { return a + (+p.PROJ || 0); }, 0); }
 
-  // A team's total is treated as a normal: the starters' spreads (10th to 90th percentile is 2.56 sd wide) add as
-  // independent variances. A starter with no range gets a spread of 35% of his projection.
-  function variance(players) {
+  // Win probability is My Team's calculation (engine/win_prob.py). The server sends each player's expected final and
+  // rest-of-game variance (`win_prob_inputs`, replaced by /api/myteam/live's once games are on); a lineup is the sum of
+  // its starters, so a previewed swap is priced exactly as My Team would price it.
+  function expected(players, inputs) {
     return starters(players).reduce(function (a, p) {
-      var sd = p.floor != null && p.ceiling != null ? (p.ceiling - p.floor) / 2.56 : 0.35 * (+p.PROJ || 0);
-      return a + sd * sd;
+      var x = inputs && inputs[p.player_id];
+      return a + (x ? +x.mean || 0 : +p.PROJ || 0);
     }, 0);
+  }
+
+  function variance(players, inputs) {
+    return starters(players).reduce(function (a, p) { return a + (+((inputs[p.player_id] || {}).var) || 0); }, 0);
+  }
+
+  // The same inputs with the live numbers laid over them: {player_id: {mean, var}} from GET /api/myteam/live.
+  function liveInputs(inputs, live) {
+    if (!live || !live.live || !live.scoreboard_ok) return inputs;
+    var out = Object.assign({}, inputs);
+    [live.my_team, live.opponent].forEach(function (t) {
+      if (t) (t.players || []).concat(t.bench || []).forEach(function (p) { out[p.player_id] = { mean: p.mean, var: p.var }; });
+    });
+    return out;
   }
 
   function erf(x) {      // Abramowitz and Stegun 7.1.26
@@ -36,13 +51,16 @@
     return s * y;
   }
 
-  // Chance `mine` outscores `opp`, 0 to 100. No opponent means no number.
-  function winProb(mine, opp) {
-    if (!opp || !opp.length) return null;
-    var sd = Math.sqrt(variance(mine) + variance(opp));
-    if (!sd) return total(mine) === total(opp) ? 50 : total(mine) > total(opp) ? 100 : 0;
-    return Math.round(50 * (1 + erf((total(mine) - total(opp)) / (sd * Math.SQRT2))));
+  // Chance `mine` outscores `opp`, 0 to 1. No opponent or no server numbers means no number.
+  function winProb(mine, opp, inputs) {
+    if (!opp || !opp.length || !inputs) return null;
+    var d = expected(mine, inputs) - expected(opp, inputs), v = variance(mine, inputs) + variance(opp, inputs);
+    if (v <= 1e-12) return d > 1e-9 ? 1 : d < -1e-9 ? 0 : 0.5;
+    return 0.5 * (1 + erf(d / Math.sqrt(2 * v)));
   }
+
+  // Percent for the bar, rounded as My Team rounds it: 0 and 100 only when nothing is left to play.
+  function wpShown(p) { return p == null ? null : p >= 1 ? 100 : p <= 0 ? 0 : Math.min(99, Math.max(1, Math.round(p * 100))); }
 
   function status(players) {
     var st = starters(players);
@@ -111,7 +129,7 @@
     });
   }
 
-  var SSTeam = { eligible: eligible, total: total, variance: variance, winProb: winProb, status: status,
+  var SSTeam = { eligible: eligible, total: total, expected: expected, liveInputs: liveInputs, winProb: winProb, wpShown: wpShown, status: status,
     candidates: candidates, replacements: replacements, layout: layout, swap: swap, applyLineup: applyLineup, unavailable: unavailable };
   if (typeof window !== "undefined") window.SSTeam = SSTeam;
   if (typeof module !== "undefined") module.exports = SSTeam;
@@ -180,17 +198,17 @@
     var host = $("#ss-hero");
     if (!host) return;
     if (!model) { host.innerHTML = '<div class="sst-load">' + (window.skeletonRows ? window.skeletonRows(3, 2) : "Loading your team…") + "</div>"; return; }
-    var mine = model.mine, opp = model.opp, me = total(mine), them = opp ? total(opp) : null;
-    var wp = winProb(mine, opp), st = status(mine);
+    var mine = model.mine, opp = model.opp, me = expected(mine, model.inputs), them = opp ? expected(opp, model.inputs) : null;
+    var wp = wpShown(winProb(mine, opp, model.inputs)), st = status(mine), label = model.started ? "live projection" : "projected";
     var bench = mine.filter(function (p) { return !p.is_starter; }).sort(function (a, b) { return (+b.PROJ || 0) - (+a.PROJ || 0); });
     host.innerHTML =
       '<div class="sst-top">' +
-        '<div class="sst-side"><div class="sst-label">' + esc(model.myName || "Your team") + '</div><div class="sst-score" id="sst-me">' + d1(first ? 0 : me) + '</div><div class="sst-sub">projected</div></div>' +
+        '<div class="sst-side"><div class="sst-label">' + esc(model.myName || "Your team") + '</div><div class="sst-score" id="sst-me">' + d1(first ? 0 : me) + '</div><div class="sst-sub">' + label + '</div></div>' +
         '<div class="sst-mid"><div class="sst-vs">Week ' + esc(model.week) + "</div>" +
           (wp == null ? '<div class="sst-sub">No head-to-head matchup set yet</div>' :
             '<div class="sst-bar" role="img" aria-label="Win probability ' + wp + '%"><i style="width:' + (first ? 50 : wp) + '%" id="sst-bar-fill"></i><span class="sst-bar-me">' + wp + '%</span><span class="sst-bar-opp">' + (100 - wp) + '%</span></div><div class="sst-sub">win probability</div>') +
         "</div>" +
-        '<div class="sst-side opp"><div class="sst-label">' + esc(model.oppName || "Opponent") + '</div><div class="sst-score" id="sst-opp">' + (them == null ? "—" : d1(first ? 0 : them)) + '</div><div class="sst-sub">projected</div></div>' +
+        '<div class="sst-side opp"><div class="sst-label">' + esc(model.oppName || "Opponent") + '</div><div class="sst-score" id="sst-opp">' + (them == null ? "—" : d1(first ? 0 : them)) + '</div><div class="sst-sub">' + label + '</div></div>' +
       "</div>" +
       '<div class="sst-status"><span><b>' + st.active + "</b> active starters</span><span class=\"" + (st.open ? "warn" : "") + '"><b>' + st.open + "</b> open slot" + (st.open === 1 ? "" : "s") + "</span><span class=\"" + (st.offline ? "warn" : "") + '"><b>' + st.offline + "</b> on bye / out</span></div>" +
       '<div class="sst-actions"><strong>' + (mine === model.synced ? "Synced lineup" : "Preview only") + '</strong>' +
@@ -245,17 +263,43 @@
   }
 
   function doSwap(benchId) {
-    var s = drawerFor, before = total(model.mine);
+    var s = drawerFor, before = expected(model.mine, model.inputs);
     model.mine = swap(model.mine, s, benchId);
     renderLineupAdvisor(null, "manual");
     closeDrawer();
     render(false);
     var me = $("#sst-me");
-    if (me) { me.textContent = d1(before); tween(me, total(model.mine), 450); }
+    if (me) { me.textContent = d1(before); tween(me, expected(model.mine, model.inputs), 450); }
     var card = document.querySelector('.sst-slot[data-pid="' + benchId + '"]');
     if (card) card.classList.add("swapped");
-    var wp = winProb(model.mine, model.opp), fill = $("#sst-bar-fill");
+    var wp = wpShown(winProb(model.mine, model.opp, model.inputs)), fill = $("#sst-bar-fill");
     if (fill && wp != null) fill.style.width = wp + "%";
+  }
+
+  // While the live week's games are on, the head-to-head follows /api/myteam/live, the same feed My Team polls.
+  var liveTimer = null;
+  async function followLive(request, qs) {
+    if (liveTimer) clearTimeout(liveTimer);
+    if (request !== version || !model) return;
+    var again = null;
+    if (document.hidden || !$("#ss-hero").offsetParent) again = 30000;          // no requests while nobody can see it
+    else {
+      try {
+        var live = await api("/api/myteam/live" + qs);
+        if (request !== version || !model) return;
+        if (live.live && live.scoreboard_ok) {
+          var inputs = liveInputs(model.pregame, live), started = [live.my_team, live.opponent].some(function (t) {
+            return t && t.players.some(function (p) { return p.game_state === "in" || p.game_state === "post"; });
+          });
+          var changed = started !== model.started || JSON.stringify(inputs) !== JSON.stringify(model.inputs);
+          model.inputs = inputs;
+          model.started = started;
+          if (changed && !drawerFor) render(false);                     // redraw only when a number moved
+          again = live.active ? 30000 : live.wake_in_seconds != null ? live.wake_in_seconds * 1000 : null;
+        }
+      } catch (e) { again = 60000; }
+    }
+    if (again != null) liveTimer = setTimeout(function () { followLive(request, qs); }, Math.min(again, 2147000000));
   }
 
   // Only preview a solution for the roster that requested it.
@@ -287,10 +331,12 @@
       var d = await api("/api/myteam" + (qs ? "?" + qs : ""));
       if (request !== version) return;
       model = { week: d.nfl_week, myName: d.my_team.team_name, mine: d.my_team.players || [],
-        opp: d.opponent ? d.opponent.players || [] : null, oppName: d.opponent ? d.opponent.team_name : null, weekParam: null };
+        opp: d.opponent ? d.opponent.players || [] : null, oppName: d.opponent ? d.opponent.team_name : null, weekParam: null,
+        pregame: d.win_prob_inputs || null, inputs: d.win_prob_inputs || null, started: false };
       model.synced = model.mine;
       render(true);
       renderLineupAdvisor();
+      if (d.live_week && d.live_week === d.nfl_week) followLive(request, qs ? "?" + qs : "");
       return d;
     } catch (e) {
       if (request !== version) return;
@@ -323,5 +369,5 @@
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && drawerFor) closeDrawer(); });
 
   SSTeam.load = load;
-  SSTeam.reset = function () { version++; model = null; closeDrawer(); };
+  SSTeam.reset = function () { version++; model = null; if (liveTimer) clearTimeout(liveTimer); closeDrawer(); };
 })();

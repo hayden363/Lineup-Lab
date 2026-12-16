@@ -46,11 +46,15 @@ class HelperTests(unittest.TestCase):
         out = run('const me = [P("a","QB","QB",20,true), P("b","WR","WR",0,true,{on_bye:true}), P("c","RB","RB",8,true,{injury_status:"Out"}), P("d",null,"WR",9,false,{on_bye:true})]; return S.status(me);')
         self.assertEqual(out, {"active": 1, "open": 2, "offline": 3})
 
-    def test_win_probability_rises_with_the_projected_margin_and_is_even_when_level(self):
-        out = run('const mk = (n) => [P("a","QB","QB",n,true)]; return [S.winProb(mk(100), mk(100)), S.winProb(mk(120), mk(100)) > 55, S.winProb(mk(80), mk(100)) < 45, S.winProb(mk(100), null)];')
-        self.assertEqual(out[0], 50)
-        self.assertEqual(out[1:3], [True, True])
-        self.assertIsNone(out[3])
+    def test_win_probability_is_built_from_the_servers_per_player_numbers(self):
+        out = run('const mk = (id) => [P(id,"QB","QB",99,true)]; const x = (m, v) => ({mean: m, var: v});'
+                  'const wp = (a, b) => S.winProb(mk("me"), mk("op"), {me: a, op: b});'
+                  'return [wp(x(100,50), x(100,50)), wp(x(120,50), x(100,50)), wp(x(80,50), x(100,50)), wp(x(10,0), x(9,0)),'
+                  ' S.winProb(mk("me"), null, {}), S.winProb(mk("me"), mk("op"), null), S.wpShown(0.999), S.wpShown(0.001)];')
+        self.assertAlmostEqual(out[0], 0.5, places=6)
+        self.assertAlmostEqual(out[1], 0.97725, places=4)          # margin 20 over sd 10: two standard deviations
+        self.assertAlmostEqual(out[2], 0.02275, places=4)
+        self.assertEqual(out[3:], [1, None, None, 99, 1])
 
     def test_apply_lineup_reseats_everyone(self):
         out = run(self.ROSTER + 'const n = S.applyLineup(me, [{slot:"QB", player_id:"d"}, {slot:"FLEX", player_id:"c"}]); return n.filter(p => p.is_starter).map(p => p.player_id + ":" + p.slot);')

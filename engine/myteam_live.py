@@ -206,8 +206,8 @@ def _team(card, idx, by_roster):
     players = [_player(s, idx, pts.get(s["raw_id"])) for s in card["starters"]]
     unknown = any(p["game_state"] in ("in", "post") and p["points"] is None for p in players)
     points_total = None if unknown else round(sum(p["points"] or 0.0 for p in players), 1)
-    total = 0.0
-    for p, s in zip(players, card["starters"]):
+    bench = [_player(s, idx, pts.get(s["raw_id"])) for s in card.get("bench") or []]
+    for p, s in zip(players + bench, card["starters"] + (card.get("bench") or [])):
         st = p["game_state"]
         if st == "post":
             v = p["points"] if p["points"] is not None else _num(s["proj"])      # unreadable score: his projection stands
@@ -215,9 +215,10 @@ def _team(card, idx, by_roster):
             v = p["live_proj"] if p["live_proj"] is not None else p["pregame_proj"]
         else:
             v = p["pregame_proj"]
-        total += v or 0.0
-    var = sum(win_prob.rog_sd(p["position"], p["rog"]) ** 2 for p in players)
-    bench = [_player(s, idx, pts.get(s["raw_id"])) for s in card.get("bench") or []]
+        # his share of the win probability (engine/win_prob.py); Start/Sit adds these up for a previewed lineup
+        p["mean"], p["var"] = v or 0.0, win_prob.rog_sd(p["position"], p["rog"]) ** 2
+    total = sum(p["mean"] for p in players)
+    var = sum(p["var"] for p in players)
     return {"bench": bench, "roster_id": card["roster_id"], "points_total": points_total, "live_proj_total": round(total, 1),
             "mu": total, "rog_var": var,
             "final": bool(players) and all(p["game_state"] == "post" for p in players), "players": players}
