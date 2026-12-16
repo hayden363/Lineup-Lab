@@ -961,7 +961,7 @@ class PlayVisualTest(unittest.TestCase):
         for name in ("Checkdown", "Quick Slant", "Chain Mover", "Chunk Play", "Bomb", "Highlight Reel TD"):
             self.assertIn(name, js)                               # the six plays
         self.assertIn("DDField.create", js)                       # the field scene lives in play-field.js
-        self.assertLess(len(js) + len(css) + len(self._r("static/play-field.js")), 220_000)              # stays light (190k -> 200k for the NFL field + pixel players Nov 16; 215k for the desktop columns, podium leaderboard and tabbed end screen Nov 17; 220k for the richer share + connect-your-league card Dec 9)
+        self.assertLess(len(js) + len(css) + len(self._r("static/play-field.js")), 225_000)              # stays light (190k -> 200k for the NFL field + pixel players Nov 16; 215k for the desktop columns, podium leaderboard and tabbed end screen Nov 17; 220k for the richer share + connect-your-league card Dec 9; 225k for the safe fetch, per-day saved drive and midnight notice Dec 15)
 
 
 if __name__ == "__main__":
