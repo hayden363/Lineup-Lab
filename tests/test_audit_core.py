@@ -40,3 +40,58 @@ class AvailabilityRankingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TradeFinderTests(unittest.TestCase):
+    def helping_league(self):
+        from tests.test_trade_finder_fair import P, SLOTS
+        from engine import trade_engine as T
+        mine = [P("mq", "QB", 20, 70), P("mrb", "RB", 9, 35), P("mw", "WR", 17, 62), P("mw2", "WR", 15, 55)]
+        theirs = [P("tq", "QB", 19, 66), P("trb", "RB", 16, 60), P("trb2", "RB", 14, 50), P("tw", "WR", 9, 33)]
+        rosters = {1: {"name": "Me", "players": mine, "record": {"text": "3-3", "pct": 0.5}},
+                   2: {"name": "Them", "players": theirs, "record": {"text": "3-3", "pct": 0.5}}}
+        T.annotate(rosters, SLOTS)
+        return rosters, {"slots": SLOTS, "profile": "balanced", "teams": 12, "starters": 3, "week": None}
+
+    def test_the_first_result_helps_both_sides_even_when_dead_even_swaps_exist(self):
+        from engine import trade_engine as T
+        rosters, ctx = self.helping_league()
+        found = T.find_trades(rosters, 1, ctx, max_suggestions=10)
+        self.assertTrue(any(f["kind"] == "fair" for f in found))          # the dead-even swaps are still offered
+        top = found[0]
+        self.assertEqual(top["kind"], "approved")
+        b = top["analysis"]["quantitative_breakdown"]
+        self.assertGreater(float(b["user_starting_delta_ppg"]), 0)
+        self.assertGreater(float(b["opponent_starting_delta_ppg"]), 0)
+
+    def test_an_approved_trade_that_hurts_a_lineup_keeps_its_failing_grade(self):
+        from engine import trade_engine as T
+        from tests.test_trade_finder_fair import league
+        rosters, ctx = league()
+        me, opp = rosters[1], rosters[2]
+        a = T.assess([me["players"][1]], [opp["players"][2]], me, opp, ctx, full=True, fair=True)
+        self.assertEqual(a["verdict"]["status"], "APPROVED")
+        self.assertLess(float(a["quantitative_breakdown"]["opponent_starting_delta_ppg"]), 0)
+        self.assertIn(a["verdict"]["fairness_grade"], ("D", "F"))
+
+    def test_messages_never_claim_negative_starting_points(self):
+        from engine import trade_engine as T
+        from tests.test_trade_finder_fair import league
+        rosters, ctx = league()
+        me, opp = rosters[1], rosters[2]
+        a = T.assess([me["players"][1]], [opp["players"][2]], me, opp, ctx, full=True, fair=True)
+        for text in a["negotiation_scripts"].values():
+            self.assertNotRegex(text, r"-\d+\.\d")
+            self.assertNotIn("starting points for you", text)
+        self.assertNotIn("They gain -", a["verdict"]["summary_reason"])
+
+    def test_a_bye_that_has_already_passed_is_not_listed_as_a_risk(self):
+        from engine import trade_engine as T
+        from tests.test_trade_finder_fair import P, SLOTS
+        mine = [dict(P(f"m{i}", "WR", 10, 40), bye=11) for i in range(5)]
+        opp = {"name": "Them", "players": [P("t", "WR", 9, 38)], "record": {"text": "3-3", "pct": 0.5}}
+        get = [P("g", "WR", 9, 38)]
+        later = T._diagnostics({"players": mine}, opp, [mine[0]], get, [], [], [], [], 0.0, 0.0, [], [], "Unknown", 15)["user_roster_cons"]
+        earlier = T._diagnostics({"players": mine}, opp, [mine[0]], get, [], [], [], [], 0.0, 0.0, [], [], "Unknown", 9)["user_roster_cons"]
+        self.assertNotIn("bye", later)
+        self.assertIn("week 11 bye", earlier)

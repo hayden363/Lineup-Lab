@@ -5000,7 +5000,7 @@ function renderTradeFinderResults(results, data, url, version, previous = 0) {
   let html = !previous && !approved
     ? `<div class="tf-summary">These offers need adjustments. Check the suggested changes below.</div>` : "";
   html += shown.map((s, i) => `
-      <div class="trade-suggestion tf-clickable${!previous && i === 0 && s.analysis?.verdict?.status === "APPROVED" ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
+      <div class="trade-suggestion tf-clickable${!previous && i === 0 && s.kind !== "fair" && s.analysis?.verdict?.status === "APPROVED" ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
         <div class="ts-opp"><span>vs ${esc(s.opponent_team_name)}</span>${s.kind === "fair" ? `<span class="badge-fair">DEAD EVEN</span>` : ""}${!previous && i === 0 && s.analysis?.verdict?.status === "APPROVED" ? `<span class="badge-recommended">TOP PICK</span>` : ""}</div>
         <div class="ts-swap">
           <div class="ts-side"><b class="ll-kicker">You send</b>${playerChipsHtml(s.you_give)}</div>
