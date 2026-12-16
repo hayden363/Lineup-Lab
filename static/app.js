@@ -6227,6 +6227,8 @@ function hideGate() {
 
 function renderGateAuth(mode) {
   showGate();
+  $("#gate-root").classList.remove("connect-mode");
+  if (gateAuthPoints != null) $("#gate-points").innerHTML = gateAuthPoints;
   $("#gate-headline").textContent = "Real data. Real edge.";
   $("#gate-subcopy").textContent = "No mock projections, no paid grading service — every number here comes from real NFL stats, real Next Gen Stats, and your real Sleeper league.";
   const panel = $("#gate-panel");
@@ -6281,39 +6283,75 @@ function showNextStepCard() {
   $("#next-step-x").addEventListener("click", () => card.remove());
 }
 
+// The connect step's selling side. Every line has to be something the app really does.
+const GATE_FEATURES = [
+  ["Start/Sit for your roster", "Who to play, with the matchup and weather behind the call."],
+  ["Waivers against your bench", "Pickups weighed against the players you already have, and who to drop."],
+  ["Trade check", "See how an offer changes both starting lineups before you send it."],
+  ["Live on game day", "Your players' points while the games are on."],
+];
+let gateAuthPoints = null;        // index.html's own list, kept so the sign-in step can have it back
+
+const gateFeaturesHtml = () => GATE_FEATURES.map(([title, line]) => `<li><b>${title}</b><span>${line}</span></li>`).join("");
+const gateDriveHtml = () => `<div class="cc-drive">
+    <img src="/img/daily-drive-cover.webp" alt="" width="627" height="552">
+    <div><em>Not ready yet?</em><b>Play today's Daily Drive</b><span>7 NFL trivia plays. No league needed.</span></div>
+    <a class="cc-drive-go" href="/play">Play</a>
+  </div>`;
+
 function renderGateConnectLeague() {
   showGate();
-  $("#gate-headline").textContent = "Sync your league";
-  $("#gate-subcopy").textContent = "Type your Sleeper username or paste your league's URL, then pick which team is yours — My Team, Waivers, Trade, and News all follow it from here.";
+  $("#gate-root").classList.add("connect-mode");
+  $("#gate-headline").innerHTML = `Connect your league. <span>Get this week's answers.</span>`;
+  $("#gate-subcopy").textContent = "We only read your league. Nothing in Sleeper or ESPN gets posted or changed.";
+  const points = $("#gate-points");
+  if (gateAuthPoints == null) gateAuthPoints = points.innerHTML;
+  points.innerHTML = gateFeaturesHtml() + `<li class="cc-drive-item">${gateDriveHtml()}</li>`;
   const panel = $("#gate-panel");
   panel.innerHTML = `<div class="gate-form-wrap">
     <div class="gate-mobile-brand"><img src="/icons/icon-192.png" alt=""><span>Lineup Lab</span></div>
-    <div class="modal-header"><h2>Connect Your League</h2></div>
-    <div class="pill-group" id="gate-connect-platform" role="group" aria-label="League platform">
-      <button type="button" class="pill active" data-platform="sleeper">Sleeper</button>
-      <button type="button" class="pill" data-platform="espn">ESPN <span class="soon-badge" style="margin-left:4px">beta</span></button>
+    <div class="modal-header"><h2>Where's your league?</h2></div>
+    <p class="cc-sub">Pick your app and we'll find it.<span class="cc-phone-only"> We only read your league.</span></p>
+    <div class="pill-group cc-tabs" id="gate-connect-platform" role="group" aria-label="League platform">
+      <button type="button" class="pill active" data-platform="sleeper" aria-pressed="true">Sleeper</button>
+      <button type="button" class="pill" data-platform="espn" aria-pressed="false">ESPN <span class="soon-badge">beta</span></button>
+      <button type="button" class="pill" disabled>Yahoo <span class="soon-badge">soon</span></button>
     </div>
-    <div class="espn-public-note" id="gate-espn-public-note" role="note" style="display:none">
-      <strong>Your ESPN league must be set to public.</strong>
-      <span>On ESPN go to <em>League → Settings → Basic Settings</em> (commissioner only) and tick <em>“Make League Viewable to Public”</em>. Private league? <button type="button" class="link-btn" id="gate-espn-private">Set it up in Settings</button></span>
-    </div>
-    <form class="form-grid" id="gate-connect-form" novalidate>
+    <label class="cc-label" id="cc-sleeper-label" for="gate-connect-input">Your Sleeper username</label>
+    <ol class="cc-steps" id="cc-espn-steps" hidden>
+      <li><b>Open your league</b><a class="cc-open" href="https://fantasy.espn.com/football/" target="_blank" rel="noopener">Open ESPN Fantasy &#8599;</a></li>
+      <li><b>Make sure it's public</b><span>Commissioner only: <em>League → Settings → Basic Settings</em>, tick <em>“Make League Viewable to Public”</em>. Not the commissioner? Send them this step.</span></li>
+      <li><b>Copy your league's link and paste it here</b><span>It looks like <code>fantasy.espn.com/football/league?leagueId=1234567</code>. The number alone works too.</span></li>
+    </ol>
+    <form class="form-grid cc-form" id="gate-connect-form" novalidate>
       <input type="text" id="gate-connect-input" aria-label="Sleeper username, or Sleeper or ESPN league URL or ID" placeholder="Sleeper username or league URL" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go">
-      <button type="submit" class="primary-btn" id="gate-connect-btn">Connect</button>
+      <button type="submit" class="primary-btn" id="gate-connect-btn">Find my leagues</button>
     </form>
+    <p class="cc-hint" id="cc-sleeper-hint">It's the username on your Sleeper profile. A league link works too. <a class="cc-open" href="https://sleeper.com/" target="_blank" rel="noopener">Open Sleeper &#8599;</a></p>
+    <div id="cc-espn-extra" hidden>
+      <p class="cc-hint">Private league? <button type="button" class="link-btn" id="gate-espn-private">Set it up in Settings</button></p>
+      <p class="cc-hint">This isn't an official ESPN integration, and it may stop working if ESPN changes something on their end.</p>
+    </div>
     <div id="gate-connect-results"></div>
+    <div class="cc-phone-only">${gateDriveHtml()}<ul class="cc-features">${gateFeaturesHtml()}</ul></div>
     <button class="link-btn" id="gate-skip-league" type="button">Skip for now</button>
   </div>`;
 
   const resultsArea = $("#gate-connect-results");
   // Same Sleeper/ESPN choice as Settings; the lookup and the add both carry it.
   let connectPlatform = "sleeper";
-  $("#gate-connect-platform").querySelectorAll(".pill").forEach((p) => {
+  const submitLabel = () => (connectPlatform === "espn" ? "Connect" : "Find my leagues");
+  const tabs = $("#gate-connect-platform").querySelectorAll(".pill[data-platform]");
+  tabs.forEach((p) => {
     p.addEventListener("click", () => {
       connectPlatform = p.dataset.platform;
-      $("#gate-connect-platform").querySelectorAll(".pill").forEach((x) => x.classList.toggle("active", x === p));
+      tabs.forEach((x) => { x.classList.toggle("active", x === p); x.setAttribute("aria-pressed", String(x === p)); });
+      const espn = connectPlatform === "espn";
+      $("#gate-connect-input").value = "";               // a Sleeper username means nothing in ESPN's box, and back
       $("#gate-connect-input").placeholder = connectPlaceholder(connectPlatform);
-      $("#gate-espn-public-note").style.display = connectPlatform === "espn" ? "" : "none";
+      $("#gate-connect-btn").textContent = submitLabel();
+      $("#cc-espn-steps").hidden = $("#cc-espn-extra").hidden = !espn;
+      $("#cc-sleeper-label").hidden = $("#cc-sleeper-hint").hidden = espn;
       resultsArea.innerHTML = "";
     });
   });
@@ -6333,7 +6371,7 @@ function renderGateConnectLeague() {
         await proceedPastGate(true);
       },
     });
-    btn.disabled = false; btn.textContent = "Connect";
+    btn.disabled = false; btn.textContent = submitLabel();
   });
   $("#gate-skip-league").addEventListener("click", () => leaveGateFor(() => switchTab(DEFAULT_TAB)));
 }

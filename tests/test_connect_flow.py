@@ -135,6 +135,23 @@ class FrontEnd(unittest.TestCase):
         self.assertNotIn("align-items: center", panel)
         self.assertIn("margin: auto", panel)
 
+    def test_the_connect_step_guides_espn_and_links_out_to_both_apps(self):
+        gate = block(self.js, "function renderGateConnectLeague()", "\nasync function main()")
+        for part in ("Where's your league?", "Get this week's answers.", "League → Settings → Basic Settings",
+                     "Make League Viewable to Public", 'href="https://sleeper.com/"',
+                     'href="https://fantasy.espn.com/football/"', "Find my leagues", "Set it up in Settings"):
+            self.assertIn(part, gate)
+        self.assertIn("<button type=\"button\" class=\"pill\" disabled>Yahoo", gate)      # listed, not selectable
+        self.assertNotIn('data-platform="yahoo"', gate)
+
+    def test_the_selling_side_claims_only_what_the_app_does(self):
+        selling = block(self.js, "const GATE_FEATURES = [", "function renderGateConnectLeague()")
+        self.assertIn('href="/play"', selling)
+        self.assertNotIn("playoff", selling.lower())
+        self.assertNotIn("odds", selling.lower())
+        auth = block(self.js, "function renderGateAuth(mode)", "async function onGateAuthSuccess(")
+        self.assertIn('classList.remove("connect-mode")', auth)
+
     def test_messages_show_above_the_sign_in_screen(self):
         toast = block(self.css, "#toast-root { position: fixed", "}")
         self.assertIn("z-index: 250", toast)

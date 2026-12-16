@@ -5552,8 +5552,50 @@ body.tp-open .th-title::after { content: ""; position: absolute; left: 0; right:
 .th-info { cursor: help; }
 .tip-pop { position: fixed; z-index: 260; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--border-bright); border-radius: 8px; color: var(--text); font-size: 13px; font-weight: 500; line-height: 1.4; text-transform: none; letter-spacing: 0; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); pointer-events: none; }
 
-/* gate: Sleeper/ESPN choice above the league input */
-#gate-connect-platform { margin-bottom: 10px; }
+/* gate: the connect-your-league step. .connect-mode is set by renderGateConnectLeague and removed by the sign-in step. */
+#gate-connect-platform { margin-bottom: 14px; }
+.cc-sub { margin: -6px 0 14px; font-size: 14px; color: var(--muted); }
+.cc-tabs { flex-wrap: nowrap; }
+.cc-tabs .pill { flex: 1 1 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--border-bright); white-space: nowrap; }
+.cc-tabs .pill.active { border-color: var(--accent); }
+.cc-tabs .soon-badge { margin: 0; }
+.cc-label { display: block; margin-bottom: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.cc-label[hidden], .cc-steps[hidden], .cc-hint[hidden] { display: none; }
+.cc-hint { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+.cc-hint .link-btn { font-size: inherit; }
+.cc-hint .cc-open { display: block; width: fit-content; }
+.cc-open { display: inline-block; padding: 8px 0; font-weight: 700; color: var(--accent); text-decoration: none; }
+.cc-steps { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 12px; counter-reset: cc; }
+.cc-steps li { counter-increment: cc; position: relative; padding-left: 38px; min-width: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.cc-steps li::before { content: counter(cc); position: absolute; left: 0; top: 0; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.cc-steps b { display: block; color: var(--text); font-size: 14px; }
+.cc-steps em { font-style: normal; font-weight: 700; color: var(--text); }
+.cc-steps code { font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+#gate-connect-results { margin-top: 10px; }
+.cc-drive { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 14px; background: var(--panel); text-align: left; }
+.cc-drive img { flex: none; width: 76px; height: 62px; object-fit: cover; border-radius: 8px; }
+.cc-drive > div { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
+.cc-drive em { font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.cc-drive b { font-size: 14px; color: var(--text); }
+.cc-drive span { font-size: 12px; color: var(--muted); }
+.cc-drive-go { flex: none; min-height: 44px; display: grid; place-items: center; padding: 0 16px; border-radius: 10px; border: 1px solid var(--accent-dim); color: var(--accent); font-weight: 800; text-decoration: none; }
+.cc-features { list-style: none; margin: 16px 0 6px; padding: 0; display: grid; gap: 10px; }
+.cc-features li { display: grid; gap: 2px; }
+.cc-features b { font-size: 13.5px; }
+.cc-features span { font-size: 12.5px; color: var(--muted); }
+@media (min-width: 820px) {
+  .cc-phone-only { display: none; }
+  .gate-fullscreen.connect-mode .gate-fullscreen-visual { flex-basis: 55%; justify-content: flex-start; gap: 28px; overflow-y: auto; color: var(--text); background: radial-gradient(760px 420px at 0% 0%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%), var(--bg); border-right: 1px solid var(--border); }
+  .connect-mode .auth-visual-copy h3 { font-size: clamp(30px, 3.2vw, 44px); line-height: 1.1; max-width: 640px; color: var(--text); text-shadow: none; }
+  .connect-mode .auth-visual-copy h3 span { display: block; color: var(--accent); }
+  .connect-mode .auth-visual-copy p { font-size: 15px; max-width: 560px; color: var(--muted); }
+  .connect-mode .auth-visual-points { margin: 0; max-width: 720px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .connect-mode .auth-visual-points li { display: block; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); color: var(--muted); font-size: 13px; line-height: 1.5; }
+  .connect-mode .auth-visual-points li b { display: block; margin-bottom: 4px; font-size: 14px; color: var(--text); }
+  .connect-mode .auth-visual-points li.cc-drive-item { grid-column: 1 / -1; padding: 0; border: 0; background: none; }
+  .connect-mode .cc-drive-item .cc-drive { margin: 0; }
+  .connect-mode .cc-drive-item .cc-drive b { margin: 0; }
+}
 
 /* phones: the Trade opponent picker has an id-level 12px rule, so it needs its own 16px (iOS focus zoom) */
 @media (max-width: 900px) {
