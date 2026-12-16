@@ -8,6 +8,7 @@ and the schedule frames are built by hand.
 import os
 import tempfile
 import unittest
+import urllib.error
 from unittest import mock
 
 import pandas as pd
@@ -87,6 +88,9 @@ class DiskCache(unittest.TestCase):
 
 class ResolveSeason(unittest.TestCase):
     def setUp(self):
+        d = mock.patch.object(data, "CACHE_DIR", tempfile.mkdtemp())   # no saved copy from a real run
+        d.start()
+        self.addCleanup(d.stop)
         p = mock.patch.object(data, "_resolved_season", None)
         p.start()
         self.addCleanup(p.stop)
@@ -109,10 +113,10 @@ class ResolveSeason(unittest.TestCase):
         with mock.patch.object(data, "_fetch_stats_player_week", side_effect=self.probe({2025})):
             self.assertEqual(data.resolve_season(), 2025)
 
-    def test_an_exception_for_a_year_moves_on_to_the_previous_year(self):
+    def test_a_missing_year_moves_on_to_the_previous_year(self):
         def f(year):
             if year == 2026:
-                raise OSError("404")
+                raise urllib.error.HTTPError("u", 404, "Not Found", None, None)
             return pd.DataFrame({"x": [1]})
         with mock.patch.object(data, "_fetch_stats_player_week", side_effect=f):
             self.assertEqual(data.resolve_season(), 2025)

@@ -26,6 +26,8 @@ import time
 
 import pandas as pd
 
+from .flight import FLIGHT
+
 CACHE_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data_cache")
 os.makedirs(CACHE_DIR, exist_ok=True)
 
@@ -55,12 +57,33 @@ def _save_manifest(m):
         json.dump(m, f, indent=2)
 
 
-def _disk_cached(kind, season, fetch_fn, force=False):
-    """Load `kind` for `season` from disk cache if fresh, else fetch + save."""
-    mem_key = (kind, season)
-    if not force and mem_key in _MEM:
-        return _MEM[mem_key]
+RETRY_AFTER = 5 * 60     # after a source fails, the saved copy stands in this long before it is asked again
+_STALE = {}              # (kind, season) -> (failed_at, the saved copy that is standing in)
 
+
+def _disk_cached(kind, season, fetch_fn, force=False):
+    """Load `kind` for `season` from disk cache if fresh, else fetch + save. When the source fails, the last good
+    copy (memory or disk, however old) is served instead; with no copy at all the failure is raised."""
+    mem_key = (kind, season)
+    if not force:
+        if mem_key in _MEM:
+            return _MEM[mem_key]
+        waiting = _STALE.get(mem_key)
+        # While one caller asks a failing source again, the rest take the saved copy instead of queueing.
+        if waiting and (time.time() - waiting[0] < RETRY_AFTER or FLIGHT.busy(("data",) + mem_key)):
+            return waiting[1]
+    with FLIGHT.hold(("data",) + mem_key):
+        if not force:
+            if mem_key in _MEM:                      # someone else loaded it while we waited
+                return _MEM[mem_key]
+            waiting = _STALE.get(mem_key)
+            if waiting and time.time() - waiting[0] < RETRY_AFTER:
+                return waiting[1]
+        return _load_or_fetch(kind, season, fetch_fn, force)
+
+
+def _load_or_fetch(kind, season, fetch_fn, force):
+    mem_key = (kind, season)
     path = _cache_path(kind, season)
     manifest = _load_manifest()
     entry = manifest.get(f"{kind}_{season}")
@@ -71,9 +94,30 @@ def _disk_cached(kind, season, fetch_fn, force=False):
         _MEM[mem_key] = df
         return df
 
-    df = fetch_fn()
     try:
-        df.to_parquet(path)
+        df = fetch_fn()
+    except Exception as e:
+        # A dead or moved source must not take the app down while an older good copy is
+        # still here. Not stored in _MEM, so a later load tries the source again.
+        stale = _MEM.get(mem_key)
+        if stale is None and mem_key in _STALE:
+            stale = _STALE[mem_key][1]
+        if stale is None and os.path.exists(path):
+            try:
+                stale = pd.read_parquet(path)
+            except Exception as read_err:
+                print(f"[cache] could not read {path}: {read_err}")
+        if stale is None:
+            raise
+        _STALE[mem_key] = (time.time(), stale)
+        age = f"{(time.time() - entry['fetched_at']) / 3600:.1f}h old" if entry and entry.get("fetched_at") else "age unknown"
+        print(f"[cache] {kind}_{season} source failed ({type(e).__name__}: {e}); serving the last good copy ({age})")
+        return stale
+    _STALE.pop(mem_key, None)
+    try:
+        tmp = f"{path}.tmp"
+        df.to_parquet(tmp)
+        os.replace(tmp, path)          # a write that dies halfway must not destroy the last good copy
         manifest[f"{kind}_{season}"] = {"fetched_at": time.time(), "rows": len(df)}
         _save_manifest(manifest)
     except Exception as e:
@@ -146,25 +190,57 @@ def resolve_season(preferred=None, lookback=4, force=False):
     this (it re-fetches the already-resolved season's data), which is
     exactly the trap this app already fell into once — see README."""
     global _resolved_season
-    if force:
-        _resolved_season = None
-    if _resolved_season is not None and preferred is None:
+    if not force and _resolved_season is not None and preferred is None:
         return _resolved_season
 
+    # The season this process already trusts. A refresh may move forward from it, never back:
+    # nflverse replaces its files in place, so a published season can be missing for a moment.
+    known = _resolved_season if preferred is None else None
     start = preferred or (pd.Timestamp.now().year)
     last_err = None
     for year in range(start, start - lookback - 1, -1):
+        if known is not None and year <= known:
+            return known
         try:
-            probe = _fetch_stats_player_week(year)
-            if len(probe):
-                if preferred is None:
-                    _resolved_season = year
-                print(f"[data] using season {year} ({len(probe)} weekly rows available)")
-                return year
+            probe = _probe_season(year)
         except Exception as e:
             last_err = e
-            continue
+            if os.path.exists(_cache_path("weekly", year)):
+                # We have loaded this season before (a restart with the source down): it is published.
+                print(f"[data] couldn't check season {year} ({type(e).__name__}); using the saved copy")
+                if preferred is None:
+                    _resolved_season = year
+                return year
+            if _not_published(e):
+                continue
+            # A timeout says nothing about whether the season exists. Guessing an earlier year here
+            # would put last season's numbers on every screen until the next refresh.
+            if known is not None:
+                print(f"[data] couldn't check season {year} ({type(e).__name__}); staying on {known}")
+                return known
+            raise RuntimeError(f"Couldn't check whether season {year} is published: {e}") from e
+        if len(probe):
+            if preferred is None:
+                _resolved_season = year
+            print(f"[data] using season {year} ({len(probe)} weekly rows available)")
+            return year
     raise RuntimeError(f"No NFL season data found going back {lookback} years from {start}: {last_err}")
+
+
+def _not_published(err):
+    """True only when the host answered that the season's file isn't there."""
+    return getattr(err, "code", None) == 404 or isinstance(err, FileNotFoundError)
+
+
+def _probe_season(year):
+    """The season's weekly table, with one quick retry for anything but a plain 'not there'."""
+    try:
+        return _fetch_stats_player_week(year)
+    except Exception as e:
+        if _not_published(e):
+            raise
+        time.sleep(1)
+        return _fetch_stats_player_week(year)
 
 
 # ----------------------------------------------------------------------
