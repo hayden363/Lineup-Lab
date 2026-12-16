@@ -1023,6 +1023,15 @@ def _row_range(row, proj, pos, status, report, pid, pos_cv=0.55):
     return {"floor": o["p10"], "ceiling": o["p90"], "p_play": round(p_play, 2) if pp else None}
 
 
+def _empty_slot_row(slot, n):
+    """A starting slot with nobody in it, kept in its real place so the slots after it keep their right labels. It
+    scores 0, and the screens warn about it (an empty FLEX is the costliest lineup mistake there is)."""
+    return {"player_id": f"empty:{n}", "position": None, "player_display_name": f"Empty {slot or ''} slot".replace("  ", " "),
+            "recent_team": None, "headshot_url": None, "SCORE": None, "FORM": None, "fpts_per_game": None,
+            "PROJ": 0.0, "injury_status": None, "injury_body_part": None, "injury_factor": None,
+            "injury_sample_n": None, "is_starter": True, "slot": slot, "empty": True}
+
+
 def _roster_players(raw_ids, bundle, get_board, scoring, crosswalk=None, starters=None,
                      slot_labels=None, def_board=None, k_board=None, k_team_baseline=None,
                      rank_baselines=None, resolve_unscored=None, week=None, fragility=None, actuals=None):
@@ -1060,6 +1069,7 @@ def _roster_players(raw_ids, bundle, get_board, scoring, crosswalk=None, starter
     starters = starters or []
     slot_labels = slot_labels or []
     resolve_unscored = resolve_unscored or sleeper.resolve_unscored_player
+    empty_n = [0]
 
     def build_row(raw_id, is_starter, slot):
         gsis_id = crosswalk.get(raw_id)
@@ -1147,6 +1157,10 @@ def _roster_players(raw_ids, bundle, get_board, scoring, crosswalk=None, starter
     starter_set = set(starters)
     rows, total = [], 0.0
     for raw_id, slot in zip(starters, slot_labels):
+        if raw_id == sleeper.EMPTY_SLOT:
+            empty_n[0] += 1
+            rows.append(_empty_slot_row(slot, empty_n[0]))      # shown, scores 0: nobody is starting there
+            continue
         row = settle(build_row(raw_id, True, slot))
         if row:
             rows.append(row)
@@ -1167,6 +1181,8 @@ def _team_total(raw_ids, bundle, get_board, scoring, crosswalk=None, starters=No
     crosswalk = crosswalk or {}
     total = 0.0
     for raw_id in (starters or []):
+        if raw_id == sleeper.EMPTY_SLOT:
+            continue        # an empty starting slot scores nothing
         gsis_id = crosswalk.get(raw_id)
         pos = _position_of(gsis_id, bundle) if gsis_id else None
         if pos is None:
@@ -1564,7 +1580,7 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_ro
         starters_by_roster = sleeper.starters_for_week(league_id, week)
     except Exception:
         starters_by_roster = {}
-    if not any(starters_by_roster.values()):
+    if not any(pid != sleeper.EMPTY_SLOT for ids in starters_by_roster.values() for pid in ids):
         try:
             starters_by_roster = sleeper.roster_level_starters(league_id)
         except Exception:

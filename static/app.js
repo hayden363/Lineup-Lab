@@ -4254,7 +4254,7 @@ function liveNumHtml(v, rangeTxt, range = "") {
 function liveTeamView(team, lt) {
   const starters = (team.players || []).filter((p) => p.is_starter);
   if (!lt || lt.points_total == null) {
-    if (starters.length && starters.every((p) => p.final)) return { state: "post", main: team.total_proj, sub: null };
+    if (starters.length && starters.filter((p) => !p.empty).every((p) => p.final)) return { state: "post", main: team.total_proj, sub: null };
     return { state: "pre", main: lt && lt.live_proj_total != null ? lt.live_proj_total : team.total_proj, sub: null };
   }
   const started = (lt.players || []).some((x) => x.game_state === "in" || x.game_state === "post");
@@ -4362,6 +4362,10 @@ function replacementBannerHtml(team) {
   const gaps = SSTeam.replacements(team.players || [], 2);
   if (!gaps.length) return "";
   const rows = gaps.map(({ starter, options }) => {
+    if (starter.empty) {
+      const fill = options.length ? ` Start ${options.map((o) => `<b>${esc(o.player.player_display_name)}</b>${statusFlagsHtml(o.player)} (${FMT.d1(o.player.PROJ)} proj)`).join(" or ")}.` : " Nobody on your bench can fill that slot.";
+      return `<div class="rb-row"><b>Your ${esc(starter.slot)} slot is empty</b> and scores 0 points this week.${fill}</div>`;
+    }
     const head = `<b>${esc(starter.player_display_name)}</b>${statusFlagsHtml(starter)} is starting at ${esc(starter.slot || starter.position)}`;
     if (!options.length) return `<div class="rb-row">${head} and can't play this week. Nobody on your bench can fill that slot.</div>`;
     const best = options.map((o) => `<b>${esc(o.player.player_display_name)}</b>${statusFlagsHtml(o.player)} (${FMT.d1(o.player.PROJ)} proj, +${FMT.d1(o.delta)})`).join(" or ");
@@ -4556,7 +4560,7 @@ async function loadMyTeam(week, refresh) {
     renderNotifBell();
     const onLiveWeek = data.live_week && data.live_week === data.nfl_week;
     const unknown = [...data.my_team.players].filter((p) => p.unresolved).length;
-    const allFinal = data.my_team.players.filter((p) => p.is_starter).every((p) => p.final);
+    const allFinal = data.my_team.players.filter((p) => p.is_starter && !p.empty).every((p) => p.final);
     let html = `<div class="hint mt-hint">Week ${esc(data.nfl_week)}${onLiveWeek ? (allFinal ? " · final, next week opens Wednesday" : " · in progress") : ""} · ${esc(data.league_name)}
       <button type="button" class="mt-refresh" id="mt-refresh" title="Fetch your roster from ${esc(activeTeam() && activeTeam().platform === "espn" ? "ESPN" : "Sleeper")} again">↻ Refresh roster</button></div>
       ${unknown ? `<div class="form-msg error">${unknown} player${unknown === 1 ? "" : "s"} on your roster couldn't be identified yet. Tap Refresh roster; if it stays, the league site hasn't published them.</div>` : ""}`;
