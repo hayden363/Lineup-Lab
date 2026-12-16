@@ -98,6 +98,7 @@ def league_status(league, rosters, my_roster_id, now=None):
     run = next_waiver_run(s, now)
     if run:
         out["next_run"] = run.isoformat()
+        out["next_run_every_days"] = 1 if s.get("daily_waivers") else 7
         out["next_run_label"] = run.strftime("%a %b %-d, %-I %p ET")
     return out
 
@@ -406,7 +407,20 @@ def bid_tiers(wps, need_mult, status):
             tier["rivals_can_cover"] = sum(1 for r in rivals if r >= top)
             tier["rivals"] = len(rivals)
         tiers.append(tier)
-    return tiers
+    # With little budget left, several tiers cap at the same dollar amount ("$3 / $3 / $3"). Say it once instead: the
+    # strongest tier of each identical group, marked as the whole remaining budget.
+    merged = []
+    for t in tiers:
+        if merged and merged[-1]["dollars"] == t["dollars"]:
+            t = {**t, "recommended": t["recommended"] or merged[-1]["recommended"]}
+            merged[-1] = t
+        else:
+            merged.append(t)
+    for t in merged:
+        if t["dollars"][1] >= left and left < round(budget * t["pct"][1] / 100):
+            t["capped"] = True
+            t["why"] = f"{t['why']} Capped at your remaining ${round(left)}."
+    return merged
 
 
 # ---------------------------------------------------------------- the pool ----

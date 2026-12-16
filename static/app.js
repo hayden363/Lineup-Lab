@@ -3034,6 +3034,8 @@ function ssHeadToHeadHtml(players, color) {
         if (nums.indexOf(target) === nums.lastIndexOf(target)) best = nums.indexOf(target);
       }
     }
+    // two numbers that print the same (88% and 88%) are a tie, however far apart the decimals behind them are
+    if (best >= 0 && vals.some((v, i) => i !== best && typeof v === "number" && fmt(v) === fmt(vals[best]))) best = -1;
     const tag = sub ? ` <small class="ssh-tag">last 4</small>` : "";
     return `<tr><td>${label}${tag}</td>${vals.map((v, i) => {
       const s2 = sub ? sub(players[i]) : "";
@@ -3847,7 +3849,9 @@ function wvSigned(v, dec = 1) {
 }
 
 function wvCount(n) {
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
+  const short = (v) => { const r = Math.round(v * 10) / 10; return String(r >= 10 ? Math.round(v) : r); };
+  if (n >= 1e6) return `${short(n / 1e6)}M`;
+  return n >= 1000 ? `${short(n / 1e3)}k` : String(n);
 }
 
 function wvStatusHtml(st, week) {
@@ -3861,15 +3865,25 @@ function wvStatusHtml(st, week) {
   const prio = st.priority != null
     ? `<div class="wv-stat"><span class="wv-k">Waiver priority</span><span class="wv-v">#${esc(st.priority)}<span class="wv-sub">of ${esc(st.teams)} teams</span></span></div>` : "";
   const run = st.next_run
-    ? `<div class="wv-stat"><span class="wv-k">Next run</span><span class="wv-v"><span class="wv-live" id="wv-countdown" data-at="${esc(st.next_run)}"></span><span class="wv-sub">${esc(st.next_run_label)}</span></span></div>` : "";
+    ? `<div class="wv-stat"><span class="wv-k">Next run</span><span class="wv-v"><span class="wv-live" id="wv-countdown" data-at="${esc(st.next_run)}" data-every="${esc(st.next_run_every_days || 7)}"></span><span class="wv-sub">${esc(st.next_run_label)}</span></span></div>` : "";
   return `${faab}${prio}${run}<div class="wv-stat"><span class="wv-k">Waivers for</span><span class="wv-v">Week ${esc(week)}<span class="wv-sub">Byes and injuries checked 3 weeks out</span></span></div>`;
 }
 
 function wvTick() {
   const elc = document.getElementById("wv-countdown");
   if (!elc) { clearInterval(wvTimer); wvTimer = null; return; }
-  const ms = new Date(elc.dataset.at) - new Date();
-  if (ms <= 0) { elc.textContent = "Processing"; return; }
+  let at = new Date(elc.dataset.at);
+  let ms = at - new Date();
+  if (ms <= 0 && ms > -30 * 6e4) { elc.textContent = "Processing"; return; }
+  if (ms <= 0) {
+    // the run has come and gone: roll to the next one (daily leagues every day, weekly leagues every 7 days)
+    const step = Number(elc.dataset.every || 7) * 864e5;
+    while (at - new Date() <= 0) at = new Date(at.getTime() + step);
+    elc.dataset.at = at.toISOString();
+    const lbl = elc.parentElement.querySelector(".wv-sub");
+    if (lbl) lbl.textContent = at.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric" }).replace(",", "").replace(/ (\d+ ?[AP]M)$/, ", $1") + " ET";
+    ms = at - new Date();
+  }
   const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60;
   elc.textContent = d ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
 }
@@ -4694,13 +4708,19 @@ function countUpTotals(root, key) {
 
 // ------------------------------------------------------------ league trades ----
 const TRADES_TIMEOUT_MS = 30000;
+// Which trades you have already seen is remembered per league, so switching leagues does not mark everything NEW again.
+function seenTradesKey() {
+  const t = activeTeam();
+  return t ? `seenTrades:${t.platform || "sleeper"}:${t.league_id}` : "seenTrades";
+}
 async function loadTradesPanel(attempt) {
   const host = $("#trades-panel");
   if (!host) return;
   const head = secHeadHtml("trades", "League trades", "Every completed trade in your league, newest first.");
   host.innerHTML = `${head}<div class="hint tr-loading">Loading trades…</div>`;     // the section is on screen from the first paint
   let seen = [];
-  try { seen = JSON.parse(localStorage.getItem("seenTrades") || "[]"); } catch (e) { /* storage unavailable */ }
+  const seenKey = seenTradesKey();
+  try { seen = JSON.parse(localStorage.getItem(seenKey) || "[]"); } catch (e) { /* storage unavailable */ }
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
   let timedOut = false;
   const timer = ctl ? setTimeout(() => { timedOut = true; ctl.abort(); }, TRADES_TIMEOUT_MS) : null;     // api() has no timeout of its own
@@ -4711,7 +4731,7 @@ async function loadTradesPanel(attempt) {
     const side = (s) => `<div class="tr-side"><div class="tr-team">${esc(s.team)} <span class="muted small">gets</span></div>${s.receives.map((x) => `<div class="tr-item ${x.kind}">${esc(x.name)}</div>`).join("") || `<div class="muted small">nothing</div>`}</div>`;
     host.innerHTML = head +
       trades.slice(0, 10).map((t) => `<div class="tr-card${t.is_new ? " is-new" : ""}"><div class="tr-head">${t.week != null ? `Week ${esc(t.week)}` : esc(t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—")}${t.is_new ? ` <span class="lk lk-open">NEW</span>` : ""}${t.status ? ` <span class="lk">${esc(t.status)}</span>` : ""}${t.votes ? ` <span class="muted small">${esc(t.votes.approved)} approve · ${esc(t.votes.vetoed)} veto</span>` : ""}</div><div class="tr-sides">${t.sides.map(side).join("")}</div></div>`).join("");
-    try { localStorage.setItem("seenTrades", JSON.stringify(trades.map((t) => t.id))); } catch (e) { /* storage unavailable */ }
+    try { localStorage.setItem(seenKey, JSON.stringify(trades.map((t) => t.id))); } catch (e) { /* storage unavailable */ }
   } catch (e) {
     if (!host.isConnected) return;
     if (!attempt) { setTimeout(() => { if (host.isConnected) loadTradesPanel(1); }, 3000); return; }   // one quiet retry

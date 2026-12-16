@@ -56,6 +56,7 @@ class Bundle(TypedDict):
     injury_body_part: dict
     snap_pct: dict
     redzone_touches: dict
+    live_team: dict
 
 ADVANCED_FNS = {"QB": qb_advanced, "RB": rb_advanced, "WR": wr_advanced, "TE": te_advanced}
 NGS_KIND = {"QB": "passing", "RB": "rushing", "WR": "receiving", "TE": "receiving"}
@@ -264,6 +265,12 @@ def _load_bundle_locked(season, key, force) -> Bundle:
         injury_body_part = {}
 
     try:
+        live_team = sleeper_layer.live_teams(force=force)
+    except Exception as e:
+        print(f"[data] couldn't load current NFL teams (skipped): {e}")
+        live_team = {}
+
+    try:
         snap_pct = _snap_pct_from(data.load_snap_counts(season, force=force), data.load_pfr_crosswalk(force=force))
     except Exception as e:
         print(f"[data] couldn't load snap counts (skipped): {e}")
@@ -298,7 +305,7 @@ def _load_bundle_locked(season, key, force) -> Bundle:
                   ngs_rec=ngs_rec, schedule=schedule, defense_factors=defense_factors,
                   defense_league_avg=defense_league_avg, retired_ids=retired_ids,
                   injury_status=injury_status, injury_body_part=injury_body_part,
-                  snap_pct=snap_pct, redzone_touches=redzone_touches)
+                  snap_pct=snap_pct, redzone_touches=redzone_touches, live_team=live_team)
     t_end = time.perf_counter()
     # Everything after the core tables (retired/injury/snap enrichments, defense
     # factors) as one span, so the per-table lines above plus these two add up.
@@ -321,6 +328,17 @@ def _ngs_for(position, bundle):
     kind = NGS_KIND[position]
     return {"passing": bundle["ngs_pass"], "rushing": bundle["ngs_rush"],
             "receiving": bundle["ngs_rec"]}[kind]
+
+
+def _current_team(board, bundle):
+    """board["recent_team"] with each player's CURRENT team where Sleeper names a real NFL team on the schedule."""
+    live = bundle.get("live_team") or {}
+    if not live or "recent_team" not in board.columns:
+        return board["recent_team"] if "recent_team" in board.columns else None
+    sched = bundle["schedule"]
+    teams = set(sched["home_team"]) | set(sched["away_team"])
+    now = board.index.to_series().map(live)
+    return now.where(now.isin(teams), board["recent_team"])
 
 
 def _build_board_uncached(position, season, min_volume, scoring):
@@ -378,6 +396,9 @@ def _build_board_uncached(position, season, min_volume, scoring):
         profile.consistency(wk, position)[["std", "cv", "boom_rate", "bust_rate", "top_finishes"]],
         rsuffix="_wk")
     board["stat_line"] = [profile.stat_line(r, position) for r in board.to_dict(orient="records")]
+    # A player who has signed with a new team since his last game plays for that team now: his opponent, bye week and
+    # game all follow the team Sleeper lists, not the team on his last stat line.
+    board["recent_team"] = _current_team(board, bundle)
     board["bye_week"] = board["recent_team"].map(profile.bye_weeks(bundle["schedule"]))
 
     # Real availability/opportunity signals (see _availability_signals) —

@@ -192,3 +192,46 @@ class RefreshClearsLiveCacheTests(unittest.TestCase):
                 mock.patch.object(server.sleeper_layer, "clear_league_caches"):
             self.assertEqual(TestClient(server.app).get("/api/myteam?refresh=1").status_code, 200)
         self.assertEqual([k[0] for k in server._LIVE_BASE_CACHE], [8])        # his is gone, someone else's is untouched
+
+
+class SmallDataFixTests(unittest.TestCase):
+    def test_low_budget_bid_tiers_are_not_three_copies_of_the_same_amount(self):
+        st = {"is_faab": True, "faab_budget": 100, "faab_remaining": 3}
+        tiers = waivers.bid_tiers(90, 1.0, st)
+        amounts = [tuple(t["dollars"]) for t in tiers]
+        self.assertEqual(len(amounts), len(set(amounts)))
+        self.assertEqual(sum(t["recommended"] for t in tiers), 1)
+        self.assertTrue(all(t["dollars"][1] <= 3 for t in tiers))
+        full = waivers.bid_tiers(90, 1.0, {**st, "faab_remaining": 100})
+        self.assertEqual([t["key"] for t in full], ["floor", "market", "aggressive"])
+        self.assertFalse(any(t.get("capped") for t in full))
+
+    def test_a_player_who_moved_teams_shows_his_current_team(self):
+        from engine import board
+        idx = pd.Index(["jones", "stay", "retired"], name="player_id")
+        b = pd.DataFrame({"recent_team": ["ATL", "KC", "DAL"]}, index=idx)
+        sched = pd.DataFrame({"home_team": ["IND", "KC"], "away_team": ["ATL", "DAL"]})
+        bundle = {"schedule": sched, "live_team": {"jones": "IND", "stay": "KC", "retired": "XXX"}}
+        self.assertEqual(list(board._current_team(b, bundle)), ["IND", "KC", "DAL"])      # an unknown team code never wins
+        self.assertEqual(list(board._current_team(b, {"schedule": sched})), ["ATL", "KC", "DAL"])
+
+    def test_the_waiver_run_says_how_often_it_repeats(self):
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+        now = dt.datetime(2026, 12, 14, 12, tzinfo=ZoneInfo("America/New_York"))
+        league = {"settings": {"waiver_type": 2, "waiver_budget": 100, "waiver_day_of_week": 2}}
+        self.assertEqual(waivers.league_status(league, [{"roster_id": 1, "settings": {}}], 1, now)["next_run_every_days"], 7)
+        league["settings"] = {"waiver_type": 2, "daily_waivers": True}
+        self.assertEqual(waivers.league_status(league, [{"roster_id": 1, "settings": {}}], 1, now)["next_run_every_days"], 1)
+
+    def test_counts_read_k_and_m(self):
+        import json
+        import os
+        import re
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        src = open(os.path.join(root, "static/app.js")).read()
+        fn = re.search(r"function wvCount\(n\) \{.*?\n\}\n", src, re.S).group(0)
+        code = fn + "console.log(JSON.stringify([950, 1500, 4027, 9990, 15000, 4027000, 12400000].map(wvCount)));"
+        out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(out, ["950", "1.5k", "4k", "10k", "15k", "4M", "12M"])

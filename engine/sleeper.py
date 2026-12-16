@@ -386,6 +386,20 @@ def live_injury_statuses(force=False):
     return out
 
 
+def live_teams(force=False):
+    """gsis_id -> the NFL team Sleeper lists him on right now (nflverse spelling, LAR -> LA). The stats table only knows
+    the team he last played a game for, so a player who has since signed elsewhere needs this."""
+    players = all_players(force=force)
+    crosswalk = id_crosswalk(force=force)
+    out = {}
+    for sleeper_id, p in players.items():
+        team = p.get("team")
+        gsis_id = crosswalk.get(sleeper_id) if team else None
+        if gsis_id:
+            out[gsis_id] = {"LAR": "LA", "WSH": "WAS"}.get(team, team)
+    return out
+
+
 def live_injury_body_parts(force=False):
     """gsis_id -> current real injury body part (e.g. "Hamstring",
     "Ankle"), from Sleeper's own `injury_body_part` field — already
