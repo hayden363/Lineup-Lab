@@ -44,6 +44,7 @@ ESPN_SITE = "https://site.api.espn.com/apis"
 STANDINGS_URL = ESPN_SITE + "/v2/sports/football/nfl/standings?season=2026"
 SCHEDULE_URL = ESPN_SITE + "/site/v2/sports/football/nfl/teams/%s/schedule?season=2026&seasontype=2"
 PHOTO_URL = "https://a.espncdn.com/i/headshots/college-football/players/full/%s.png"
+COLLEGE_TEAMS_URL = ESPN_SITE + "/site/v2/sports/football/college-football/teams?limit=1000"
 STAT_CATEGORIES = {"QB": ("passing", "rushing"), "RB": ("rushing", "receiving"), "WR": ("receiving", "rushing"),
                    "TE": ("receiving", "rushing"), "EDGE": ("defensive",), "DL": ("defensive",), "LB": ("defensive",),
                    "CB": ("defensive",), "S": ("defensive",), "OT": (), "IOL": ()}
@@ -100,8 +101,28 @@ def photo_ok(url, get=fetch):
     return ctype.startswith("image/") and len(body) > 1000
 
 
+_college_teams = {}
+
+
+def find_school_id(school, get=fetch_json):
+    """ESPN college team id (for the school logo) only when the school name matches exactly one team; else None."""
+    if not _college_teams:
+        data = get(COLLEGE_TEAMS_URL)
+        for t in data["sports"][0]["leagues"][0]["teams"]:
+            _college_teams.setdefault(md.school_key(t["team"].get("location")), []).append(str(t["team"]["id"]))
+    hits = _college_teams.get(md.school_key(school)) or []
+    return hits[0] if len(hits) == 1 else None
+
+
 def refresh_player(p, log):
     """Fill in what ESPN has. Each step keeps the old value if it fails."""
+    if not p.get("school_espn_id"):
+        try:
+            p["school_espn_id"] = find_school_id(p["school"])
+        except Exception as e:
+            log.append("  ! %s: school logo lookup failed (%s)" % (p["name"], type(e).__name__))
+        if not p.get("school_espn_id"):
+            log.append("  ? %s: no ESPN team matched school %r (no logo)" % (p["name"], p["school"]))
     if not p.get("espn_id"):
         try:
             found = find_athlete(p)
@@ -185,7 +206,7 @@ def apply_boards(data, boards_file):
         {"id": s["id"], "name": s["name"], "url": s["url"], "published": s.get("published"), "fetched": fetched,
          "listed": sum(1 for r in s["list"] if r)} for s in boards["sources"]]
     old = {p["id"]: p for p in data.get("prospects", [])}
-    keep = ("name", "espn_id", "espn_url", "photo", "stats", "height", "weight")
+    keep = ("name", "espn_id", "espn_url", "photo", "stats", "height", "weight", "school_espn_id")
     for p in fresh:
         prev = old.get(p["id"])
         if prev and md.school_key(prev["school"]) == md.school_key(p["school"]):
@@ -231,7 +252,7 @@ def main():
         apply_boards(data, args.boards)
     for p in data["prospects"]:
         p.setdefault("espn_id", None)
-        for k in ("espn_url", "photo", "stats", "height", "weight"):
+        for k in ("espn_url", "photo", "stats", "height", "weight", "school_espn_id"):
             p.setdefault(k, None)
         refresh_player(p, log)
     try:

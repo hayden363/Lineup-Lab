@@ -4,6 +4,7 @@ matching, and the browser's draft logic (run under node). No network, no databas
     .venv/bin/python -m unittest tests.test_mock_draft -v
 """
 
+import copy
 import json
 import os
 import shutil
@@ -45,6 +46,13 @@ class DataFile(unittest.TestCase):
             match = md.PHOTO_RE.match(p["photo"])
             self.assertTrue(match, p["photo"])
             self.assertEqual(match.group(1), p["espn_id"])
+
+    def test_school_logo_ids_are_set_and_consistent(self):
+        for p in self.data["prospects"]:
+            self.assertRegex(p["school_espn_id"], r"^\d+$", p["school"])
+        bad = copy.deepcopy(self.data)
+        bad["prospects"][0]["school_espn_id"] = "abc"
+        self.assertIn("school_espn_id", " | ".join(md.validate_data(bad)))
 
     def test_every_rank_comes_from_a_listed_source(self):
         sources = self.data["board"]["sources"]
@@ -205,6 +213,16 @@ class Refresh(unittest.TestCase):
         self.assertIsNone(refresh.find_athlete(self.player, self.search(other)))
         self.assertIsNone(refresh.find_athlete(self.player, self.search(("3", "Jeremiah Smithson", "Ohio State"))))
         self.assertIsNone(refresh.find_athlete(self.player, self.search(right, ("4", "Jeremiah Smith", "Ohio State"))))
+
+    def test_school_logo_id_needs_one_exact_team(self):
+        refresh._college_teams.clear()
+        payload = {"sports": [{"leagues": [{"teams": [{"team": {"id": "194", "location": "Ohio State"}},
+                  {"team": {"id": "1", "location": "Miami"}}, {"team": {"id": "2", "location": "Miami"}}]}]}]}
+        get = lambda url: payload
+        self.assertEqual(refresh.find_school_id("Ohio State", get), "194")
+        self.assertIsNone(refresh.find_school_id("Miami", get))
+        self.assertIsNone(refresh.find_school_id("Nowhere", get))
+        refresh._college_teams.clear()
 
     def test_stats_keep_only_what_the_position_needs(self):
         payload = {"teams": {"x": {"id": "194", "location": "Ohio State"}}, "categories": [

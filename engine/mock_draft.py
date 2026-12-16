@@ -184,9 +184,16 @@ def validate_data(data):
             m = PHOTO_RE.match(p["photo"])
             if not m or m.group(1) != p.get("espn_id"):
                 bad.append("%s: photo url" % who)
+        if p.get("school_espn_id") is not None and not re.match(r"^\d{1,6}$", str(p["school_espn_id"])):
+            bad.append("%s: school_espn_id" % who)
         for cat in p.get("stats") or []:
             if any(len(r["values"]) != len(cat["labels"]) for r in cat["rows"]):
                 bad.append("%s: stats %s" % (who, cat.get("name")))
+    by_school = {}
+    for p in prospects:
+        by_school.setdefault(school_key(p.get("school")), set()).add(p.get("school_espn_id"))
+    if any(len(v) > 1 for v in by_school.values()):
+        bad.append("one school has two school_espn_id values")
     picks = data.get("order", {}).get("picks", [])
     if [k.get("pick") for k in picks] != list(range(1, ROUND_PICKS + 1)):
         bad.append("order must have picks 1-32")

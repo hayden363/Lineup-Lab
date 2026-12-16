@@ -495,7 +495,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "222 lbs"
+   "weight": "222 lbs",
+   "school_espn_id": "194"
   },
   {
    "id": "leonard-moore",
@@ -584,7 +585,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "197 lbs"
+   "weight": "197 lbs",
+   "school_espn_id": "87"
   },
   {
    "id": "colin-simmons",
@@ -673,7 +675,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "246 lbs"
+   "weight": "246 lbs",
+   "school_espn_id": "251"
   },
   {
    "id": "drew-mestemaker",
@@ -811,7 +814,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "215 lbs"
+   "weight": "215 lbs",
+   "school_espn_id": "197"
   },
   {
    "id": "dylan-stewart",
@@ -900,7 +904,8 @@
     }
    ],
    "height": "6' 5\"",
-   "weight": "250 lbs"
+   "weight": "250 lbs",
+   "school_espn_id": "2579"
   },
   {
    "id": "charlie-becker",
@@ -996,7 +1001,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "208 lbs"
+   "weight": "208 lbs",
+   "school_espn_id": "84"
   },
   {
    "id": "jordan-seaton",
@@ -1023,7 +1029,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/5079682.png",
    "stats": null,
    "height": "6' 5\"",
-   "weight": "307 lbs"
+   "weight": "307 lbs",
+   "school_espn_id": "99"
   },
   {
    "id": "chris-cole",
@@ -1112,7 +1119,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "235 lbs"
+   "weight": "235 lbs",
+   "school_espn_id": "61"
   },
   {
    "id": "ashton-hampton",
@@ -1201,7 +1209,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "205 lbs"
+   "weight": "205 lbs",
+   "school_espn_id": "228"
   },
   {
    "id": "will-echoles",
@@ -1290,7 +1299,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "315 lbs"
+   "weight": "315 lbs",
+   "school_espn_id": "145"
   },
   {
    "id": "xavier-gilliam",
@@ -1379,7 +1389,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "305 lbs"
+   "weight": "305 lbs",
+   "school_espn_id": "2633"
   },
   {
    "id": "jadan-baugh",
@@ -1496,7 +1507,8 @@
     }
    ],
    "height": "6' 1\"",
-   "weight": "225 lbs"
+   "weight": "225 lbs",
+   "school_espn_id": "57"
   },
   {
    "id": "cj-carr",
@@ -1609,7 +1621,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "215 lbs"
+   "weight": "215 lbs",
+   "school_espn_id": "87"
   },
   {
    "id": "ellis-robinson",
@@ -1698,7 +1711,8 @@
     }
    ],
    "height": "6' 0\"",
-   "weight": "180 lbs"
+   "weight": "180 lbs",
+   "school_espn_id": "61"
   },
   {
    "id": "trevor-lauck",
@@ -1725,7 +1739,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/4920139.png",
    "stats": null,
    "height": "6' 5\"",
-   "weight": "314 lbs"
+   "weight": "314 lbs",
+   "school_espn_id": "2294"
   },
   {
    "id": "kade-pieper",
@@ -1752,7 +1767,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/5112633.png",
    "stats": null,
    "height": "6' 3\"",
-   "weight": "298 lbs"
+   "weight": "298 lbs",
+   "school_espn_id": "2294"
   },
   {
    "id": "darian-mensah",
@@ -1890,7 +1906,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "205 lbs"
+   "weight": "205 lbs",
+   "school_espn_id": "2390"
   },
   {
    "id": "greg-johnson",
@@ -1916,7 +1933,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/5090565.png",
    "stats": null,
    "height": "6' 6\"",
-   "weight": "325 lbs"
+   "weight": "325 lbs",
+   "school_espn_id": "135"
   },
   {
    "id": "nick-marsh",
@@ -2023,7 +2041,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "210 lbs"
+   "weight": "210 lbs",
+   "school_espn_id": "84"
   },
   {
    "id": "treydez-green",
@@ -2120,7 +2139,8 @@
     }
    ],
    "height": "6' 7\"",
-   "weight": "237 lbs"
+   "weight": "237 lbs",
+   "school_espn_id": "99"
   },
   {
    "id": "kelley-jones",
@@ -2210,7 +2230,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "205 lbs"
+   "weight": "205 lbs",
+   "school_espn_id": "344"
   },
   {
    "id": "kj-bolden",
@@ -2300,7 +2321,8 @@
     }
    ],
    "height": "6' 0\"",
-   "weight": "195 lbs"
+   "weight": "195 lbs",
+   "school_espn_id": "61"
   },
   {
    "id": "trinidad-chambliss",
@@ -2426,7 +2448,8 @@
     }
    ],
    "height": "6' 0\"",
-   "weight": "205 lbs"
+   "weight": "205 lbs",
+   "school_espn_id": "145"
   },
   {
    "id": "zereoue-williams",
@@ -2453,7 +2476,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/4701308.png",
    "stats": null,
    "height": "6' 8\"",
-   "weight": "305 lbs"
+   "weight": "305 lbs",
+   "school_espn_id": "254"
   },
   {
    "id": "lance-heard",
@@ -2479,7 +2503,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/5150410.png",
    "stats": null,
    "height": "6' 6\"",
-   "weight": "325 lbs"
+   "weight": "325 lbs",
+   "school_espn_id": "96"
   },
   {
    "id": "jamari-johnson",
@@ -2574,7 +2599,8 @@
     }
    ],
    "height": "6' 5\"",
-   "weight": "255 lbs"
+   "weight": "255 lbs",
+   "school_espn_id": "2483"
   },
   {
    "id": "boubacar-traore",
@@ -2678,7 +2704,8 @@
     }
    ],
    "height": "6' 5\"",
-   "weight": "253 lbs"
+   "weight": "253 lbs",
+   "school_espn_id": "87"
   },
   {
    "id": "austin-simmons",
@@ -2816,7 +2843,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "220 lbs"
+   "weight": "220 lbs",
+   "school_espn_id": "142"
   },
   {
    "id": "trevor-goosby",
@@ -2842,7 +2870,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/4918430.png",
    "stats": null,
    "height": "6' 7\"",
-   "weight": "325 lbs"
+   "weight": "325 lbs",
+   "school_espn_id": "251"
   },
   {
    "id": "yhonzae-pierre",
@@ -2930,7 +2959,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "251 lbs"
+   "weight": "251 lbs",
+   "school_espn_id": "333"
   },
   {
    "id": "reed-harris",
@@ -3059,7 +3089,8 @@
     }
    ],
    "height": "6' 5\"",
-   "weight": "220 lbs"
+   "weight": "220 lbs",
+   "school_espn_id": "9"
   },
   {
    "id": "jackson-harris",
@@ -3141,7 +3172,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "202 lbs"
+   "weight": "202 lbs",
+   "school_espn_id": "99"
   },
   {
    "id": "david-stone",
@@ -3229,7 +3261,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "312 lbs"
+   "weight": "312 lbs",
+   "school_espn_id": "201"
   },
   {
    "id": "amauri-washington",
@@ -3334,7 +3367,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "325 lbs"
+   "weight": "325 lbs",
+   "school_espn_id": "2483"
   },
   {
    "id": "kyngstonn-viliamu-asa",
@@ -3422,7 +3456,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "234 lbs"
+   "weight": "234 lbs",
+   "school_espn_id": "87"
   },
   {
    "id": "devan-thompkins",
@@ -3525,7 +3560,8 @@
     }
    ],
    "height": "6' 5\"",
-   "weight": "300 lbs"
+   "weight": "300 lbs",
+   "school_espn_id": "333"
   },
   {
    "id": "kj-duff",
@@ -3600,7 +3636,8 @@
     }
    ],
    "height": "6' 6\"",
-   "weight": "225 lbs"
+   "weight": "225 lbs",
+   "school_espn_id": "164"
   },
   {
    "id": "cam-coleman",
@@ -3672,7 +3709,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "204 lbs"
+   "weight": "204 lbs",
+   "school_espn_id": "251"
   },
   {
    "id": "ahmad-moten",
@@ -3778,7 +3816,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "300 lbs"
+   "weight": "300 lbs",
+   "school_espn_id": "2390"
   },
   {
    "id": "kewan-lacy",
@@ -3895,7 +3934,8 @@
     }
    ],
    "height": "5' 11\"",
-   "weight": "205 lbs"
+   "weight": "205 lbs",
+   "school_espn_id": "145"
   },
   {
    "id": "aj-holmes",
@@ -4017,7 +4057,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "300 lbs"
+   "weight": "300 lbs",
+   "school_espn_id": "2641"
   },
   {
    "id": "arch-manning",
@@ -4180,7 +4221,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "222 lbs"
+   "weight": "222 lbs",
+   "school_espn_id": "251"
   },
   {
    "id": "ty-benefield",
@@ -4284,7 +4326,8 @@
     }
    ],
    "height": "6' 3\"",
-   "weight": "208 lbs"
+   "weight": "208 lbs",
+   "school_espn_id": "99"
   },
   {
    "id": "brauntae-johnson",
@@ -4374,7 +4417,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "200 lbs"
+   "weight": "200 lbs",
+   "school_espn_id": "87"
   },
   {
    "id": "jelani-mcdonald",
@@ -4477,7 +4521,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "201 lbs"
+   "weight": "201 lbs",
+   "school_espn_id": "251"
   },
   {
    "id": "cayden-green",
@@ -4503,7 +4548,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/4870727.png",
    "stats": null,
    "height": "6' 5\"",
-   "weight": "324 lbs"
+   "weight": "324 lbs",
+   "school_espn_id": "142"
   },
   {
    "id": "deuce-alexander",
@@ -4631,7 +4677,8 @@
     }
    ],
    "height": "6' 0\"",
-   "weight": "180 lbs"
+   "weight": "180 lbs",
+   "school_espn_id": "145"
   },
   {
    "id": "luke-reynolds",
@@ -4748,7 +4795,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "250 lbs"
+   "weight": "250 lbs",
+   "school_espn_id": "259"
   },
   {
    "id": "will-heldt",
@@ -4851,7 +4899,8 @@
     }
    ],
    "height": "6' 6\"",
-   "weight": "260 lbs"
+   "weight": "260 lbs",
+   "school_espn_id": "228"
   },
   {
    "id": "princewill-umanmielen",
@@ -4954,7 +5003,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "244 lbs"
+   "weight": "244 lbs",
+   "school_espn_id": "99"
   },
   {
    "id": "justin-scott",
@@ -5042,7 +5092,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "303 lbs"
+   "weight": "303 lbs",
+   "school_espn_id": "2390"
   },
   {
    "id": "ryan-coleman-williams",
@@ -5159,7 +5210,8 @@
     }
    ],
    "height": "6' 0\"",
-   "weight": "184 lbs"
+   "weight": "184 lbs",
+   "school_espn_id": "333"
   },
   {
    "id": "elijah-paige",
@@ -5184,7 +5236,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/4918438.png",
    "stats": null,
    "height": "6' 7\"",
-   "weight": "315 lbs"
+   "weight": "315 lbs",
+   "school_espn_id": "30"
   },
   {
    "id": "jayden-maiava",
@@ -5347,7 +5400,8 @@
     }
    ],
    "height": "6' 4\"",
-   "weight": "230 lbs"
+   "weight": "230 lbs",
+   "school_espn_id": "30"
   },
   {
    "id": "jordan-ross",
@@ -5435,7 +5489,8 @@
     }
    ],
    "height": "6' 5\"",
-   "weight": "246 lbs"
+   "weight": "246 lbs",
+   "school_espn_id": "99"
   },
   {
    "id": "sammy-omosigho",
@@ -5539,7 +5594,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "239 lbs"
+   "weight": "239 lbs",
+   "school_espn_id": "26"
   },
   {
    "id": "matayo-uiagalelei",
@@ -5642,7 +5698,8 @@
     }
    ],
    "height": "6' 5\"",
-   "weight": "265 lbs"
+   "weight": "265 lbs",
+   "school_espn_id": "2483"
   },
   {
    "id": "austin-siereveld",
@@ -5667,7 +5724,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/4917984.png",
    "stats": null,
    "height": "6' 5\"",
-   "weight": "327 lbs"
+   "weight": "327 lbs",
+   "school_espn_id": "194"
   },
   {
    "id": "kingston-lopa",
@@ -5755,7 +5813,8 @@
     }
    ],
    "height": "6' 5\"",
-   "weight": "210 lbs"
+   "weight": "210 lbs",
+   "school_espn_id": "25"
   },
   {
    "id": "anthonie-knapp",
@@ -5781,7 +5840,8 @@
    "photo": "https://a.espncdn.com/i/headshots/college-football/players/full/5139001.png",
    "stats": null,
    "height": "6' 5\"",
-   "weight": "305 lbs"
+   "weight": "305 lbs",
+   "school_espn_id": "87"
   },
   {
    "id": "audavion-collins",
@@ -5883,7 +5943,8 @@
     }
    ],
    "height": "5' 11\"",
-   "weight": "183 lbs"
+   "weight": "183 lbs",
+   "school_espn_id": "213"
   },
   {
    "id": "vicari-swain",
@@ -5985,7 +6046,8 @@
     }
    ],
    "height": "6' 0\"",
-   "weight": "193 lbs"
+   "weight": "193 lbs",
+   "school_espn_id": "2579"
   },
   {
    "id": "ahmad-hardy",
@@ -6100,7 +6162,8 @@
     }
    ],
    "height": "5' 10\"",
-   "weight": "210 lbs"
+   "weight": "210 lbs",
+   "school_espn_id": "142"
   },
   {
    "id": "ryan-wingo",
@@ -6215,7 +6278,8 @@
     }
    ],
    "height": "6' 2\"",
-   "weight": "214 lbs"
+   "weight": "214 lbs",
+   "school_espn_id": "251"
   }
  ]
 }
