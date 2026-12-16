@@ -18,7 +18,7 @@ JS, CSS = read("static/app.js"), read("static/style.css")
 
 def body_of(sig):
     i = JS.index(sig)
-    return JS[i:i + 3500]
+    return JS[i:i + 4500]
 
 
 def run_js(expr):

@@ -76,6 +76,7 @@ from engine.flight import FLIGHT
 from engine.imgshrink import shrink as shrink_image
 from engine import waivers as waivers_layer
 from engine import lineup_advisor
+from engine import labs_choice
 from engine import game_center as game_center_layer
 from engine import ros_projection
 from engine import startsit_ai
@@ -1211,6 +1212,110 @@ def api_startsit_lineup(week: Optional[int] = Query(None, ge=1, le=25),
     return _clean(out)
 
 
+def _lab_detail(r):
+    """The latest facts behind one player's call, straight from his Start/Sit row (no number made up here)."""
+    env = (r.get("environment") or {}).get("game") or {}
+    wx = env.get("weather") or {}
+    weather = None
+    if env.get("roof") in ("dome", "closed"):
+        weather = {"label": "Indoors"}
+    elif wx and (wx.get("temp") is not None or wx.get("wind") is not None):
+        weather = {"label": wx.get("label"), "temp": wx.get("temp"), "wind": wx.get("wind")}
+    rec = r.get("injury_report") if isinstance(r.get("injury_report"), dict) else {}
+    injury = {"status": r.get("injury_status"), "note": rec.get("note") or rec.get("detail"),
+              "updated": rec.get("updated")} if r.get("injury_status") else None
+    cons = r.get("consensus") or {}
+    return {"opponent": r.get("opponent"), "home": r.get("home"), "matchup_tag": r.get("matchup_tag"),
+            "on_bye": bool(r.get("on_bye")), "weather": weather, "injury": injury,
+            "fpts_per_game": r.get("fpts_per_game"), "expert_rank": cons.get("rank")}
+
+
+@app.get("/api/startsit/labs-choice", dependencies=[Depends(lineupadv_rate_limit)])
+def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
+                             scoring: Optional[dict] = Depends(scoring_from_query), user=Depends(require_user)):
+    """The Lab's Choice (engine/labs_choice.py): the lineup with the best chance of beating this week's opponent, the
+    win probability before and after, and the closest start/sit calls in it with the data behind each."""
+    scoring = _effective_scoring(scoring, user)
+    _, result = _load_my_team(user, week, scoring)
+    slots, starter_ids, players = _lineup_inputs(result)
+    roster = {p["player_id"]: p for p in result["my_team"]["players"]}
+    skill = [pid for pid, p in players.items() if p.get("position") in ("QB", "RB", "WR", "TE")][:ADVISOR_MAX_PLAYERS]
+    samples, details = {}, {}
+    if skill:
+        for r in tools.start_sit(skill, scoring=scoring, keep_samples=True, week=result["nfl_week"])["players"]:
+            if "error" in r or not r.get("outcomes") or r["player_id"] not in players:
+                continue
+            o = r["outcomes"]
+            if o.get("_samples") is not None:
+                samples[r["player_id"]] = o.pop("_samples")
+            players[r["player_id"]]["outcomes"] = o
+            details[r["player_id"]] = _lab_detail(r)
+    wk = result["nfl_week"]
+    schedule = load_bundle()["schedule"]
+    advise = {m: lineup_advisor.advise(slots, starter_ids, players, schedule, wk, m) for m in labs_choice.MODES}
+
+    def plays(pid):
+        p = players[pid]
+        return (lineup_advisor.locks.kickoff(schedule, p.get("team"), wk) is not None
+                and p.get("injury_status") not in lineup_advisor.decision.WONT_PLAY
+                and not (p.get("outcomes") or {}).get("out"))
+
+    def locked(pid):
+        return lineup_advisor.locks.is_locked(schedule, players[pid].get("team"), wk)
+
+    inputs = win_prob_layer.pregame_inputs(result.get("my_team"), result.get("opponent"))
+    opp_team = result.get("opponent")
+    opp = None
+    if opp_team:
+        opp_ids = [str(p.get("player_id")) for p in opp_team.get("players") or [] if p.get("is_starter")]
+        opp = labs_choice.lineup_mu_var(opp_ids, inputs, {})
+    ids = lambda lineup: [pid for pid in lineup if pid]  # noqa: E731
+    cur_ids = ids(starter_ids)
+    cur_wp = labs_choice.shared_win_prob(cur_ids, inputs, players, opp)
+    chances = {m: labs_choice.sample_win_chance(ids(advise[m]["chosen"]), samples, players, plays, opp) for m in advise}
+    shared_of = lambda m: labs_choice.shared_win_prob(ids(advise[m]["chosen"]), inputs, players, opp)  # noqa: E731
+    mode = labs_choice.choose(advise, chances, cur_wp, shared_of)
+    adv = advise[mode]
+    chosen = adv["chosen"]
+    lab_ids = ids(chosen)
+    lab_wp = labs_choice.shared_win_prob(lab_ids, inputs, players, opp)
+    fav = (cur_wp if cur_wp is not None else (lab_wp or 0.5)) >= 0.5
+
+    def row(pid):
+        p, r = players.get(pid), roster.get(pid, {})
+        o = (p or {}).get("outcomes") or {}
+        return {"player_id": pid, "name": p.get("name") if p else None, "position": p.get("position") if p else None,
+                "team": p.get("team") if p else None, "headshot_url": r.get("headshot_url"),
+                "PROJ": p.get("PROJ") if p else None, "p10": o.get("p10"), "p90": o.get("p90"), "out": bool(o.get("out")),
+                **details.get(pid, {})}
+
+    def total_range(seq):
+        seq = [pid for pid in seq if pid in players]
+        const = sum(float(players[pid].get("PROJ") or 0.0) for pid in seq if pid not in samples)
+        return correlation.lineup_range([samples[pid] for pid in seq if pid in samples], const)
+
+    calls = []
+    for c in labs_choice.toughest_calls(slots, chosen, players, samples, plays, locked):
+        calls.append({"slot": c["slot"], "margin": c["margin"], "starter": row(c["starter"]), "alt": row(c["alt"]),
+                      "p_starter": None if c["p_starter"] is None else round(c["p_starter"], 3),
+                      "confidence": labs_choice.confidence_label(c["p_starter"])})
+    changed = sorted(lab_ids) != sorted(cur_ids)
+    inj = [d for c in calls for d in (c["starter"].get("injury"), c["alt"].get("injury")) if d and d.get("updated")]
+    mu = lambda seq: round(labs_choice.lineup_mu_var(seq, inputs, players)[0], 1)  # noqa: E731
+    return _clean({
+        "week": wk, "league_name": result.get("league_name"), "opponent": (opp_team or {}).get("team_name"),
+        "mode_used": mode, "changed": changed,
+        "why": labs_choice.why_line(mode, chances, fav, opp is not None, changed),
+        "lineup": [{"slot": slots[i], **row(pid)} if pid else {"slot": slots[i], "player_id": None}
+                   for i, pid in enumerate(chosen)],
+        "before": {"projected": mu(cur_ids), "win_prob": cur_wp, "range": total_range(cur_ids) if samples else None},
+        "after": {"projected": mu(lab_ids), "win_prob": lab_wp, "range": total_range(lab_ids) if samples else None},
+        "changes": adv["changes"], "locked_slots": adv["locked_slots"],
+        "calls": calls, "generated_at": time.time(),
+        "injury_report_updated": max((d["updated"] for d in inj), default=None),
+    })
+
+
 @app.get("/api/startsit/suggestions")
 def api_startsit_suggestions(week: Optional[int] = Query(None, ge=1, le=25),
                               scoring: Optional[dict] = Depends(scoring_from_query), user=Depends(require_user)):
@@ -1703,6 +1808,8 @@ def _load_my_team(user, week, scoring, refresh=False):
         raise HTTPException(400, "connect a league in Settings first")
     if refresh:
         tools._NEWS_ROSTER_CACHE.clear()
+        for k in [k for k in _LIVE_BASE_CACHE if k[0] == user["id"]]:     # live points must follow the roster just fetched
+            _LIVE_BASE_CACHE.pop(k, None)
         if active.get("platform") == "espn":
             espn_layer.clear_league_cache()
         else:
@@ -1832,8 +1939,9 @@ def _lineup_inputs(result):
     players = {p["player_id"]: {"name": p.get("player_display_name"), "position": p.get("position"),
                                 "team": p.get("recent_team"), "PROJ": p.get("PROJ") or 0.0,
                                 "injury_status": p.get("injury_status")} for p in roster
-               if p.get("is_starter") or not p.get("inactive_roster")}
-    return slots, [p["player_id"] for p in starters], players
+               if not p.get("empty") and (p.get("is_starter") or not p.get("inactive_roster"))}
+    # an empty starting slot keeps its place (None), so every other starter stays paired with his own slot
+    return slots, [None if p.get("empty") else p["player_id"] for p in starters], players
 
 
 @app.get("/api/league/trades")
@@ -2838,15 +2946,22 @@ def _challenge_name(raw: Optional[str]) -> str:
 
 @app.get("/play", include_in_schema=False)
 def _play_page(request: Request, c: Optional[str] = None, n: Optional[str] = None):
-    """A challenge link gets its own preview text, so the message it is sent in says who challenged you."""
+    """The page carries link-preview tags (a headline, a line and an image) so a group chat shows a card, not a bare
+    URL. A challenge link gets its own headline, so the message it is sent in says who challenged you."""
     got = dd_scores.verify_challenge(c) if c else None
-    if not got:
-        return FileResponse("static/play.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
-    title = html.escape(f"The Daily Drive: {_challenge_name(n)} challenged you", quote=True)
-    image = html.escape(security.public_base_url(request.base_url) + "/icons/icon-512.png", quote=True)
-    tags = (f'<meta property="og:title" content="{title}">\n'
-            '<meta property="og:description" content="Same 7 questions. Most yards wins.">\n'
-            f'<meta property="og:image" content="{image}">\n</head>')
+    if got:
+        title = f"The Daily Drive: {_challenge_name(n)} challenged you"
+        desc = "Same 7 questions. Most yards wins."
+    else:
+        title = "The Daily Drive: 7 football questions a day"
+        desc = "Name one player per play. The rarer your answer, the bigger the gain. Free daily football trivia from Lineup Lab."
+    base = security.public_base_url(request.base_url)
+    esc = lambda v: html.escape(v, quote=True)
+    tags = (f'<meta property="og:type" content="website">\n<meta property="og:site_name" content="Lineup Lab">\n'
+            f'<meta property="og:title" content="{esc(title)}">\n<meta property="og:description" content="{esc(desc)}">\n'
+            f'<meta property="og:image" content="{esc(base + "/icons/icon-512.png")}">\n'
+            f'<meta name="twitter:card" content="summary">\n<meta name="twitter:title" content="{esc(title)}">\n'
+            f'<meta name="twitter:description" content="{esc(desc)}">\n</head>')
     with open("static/play.html", encoding="utf-8") as f:
         page = f.read().replace("</head>", tags, 1)
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})

@@ -66,7 +66,7 @@ class LandingTests(unittest.TestCase):
         no Daily Drive section; the rest of the page is Lineup Lab. The Daily Drive is the nav's second tab."""
         js = _r("static/landing.js")
         app = js[js.index("function App()"):]
-        self.assertIn("<${BrandHero}/><${Hero}/>", app)
+        self.assertIn("<${BrandHero} user=${user}/><${Hero}/>", app)
         for gone in ("DriveHero", "HowItPlays", "useDrive", "'/api/play/daily'"):
             self.assertNotIn(gone, js)                                              # no live question on the front door
         self.assertEqual(js.count("<h1 "), 1)

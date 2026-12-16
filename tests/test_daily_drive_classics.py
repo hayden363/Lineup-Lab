@@ -164,7 +164,8 @@ class Aliases(unittest.TestCase):
     def test_ambiguous_word_asks_which_one(self):
         r = dd.check_answer(self.fr, "Maroons")
         self.assertFalse(r["ok"])
-        self.assertGreaterEqual(len(r["suggestions"]), 2)
+        tiers = {a["name"]: a["tier"] for a in self.fr}
+        self.assertTrue(all(tiers[n] <= 4 for n in r["suggestions"]))      # a rare team is never offered as a tap
 
     def test_alias_matches_player_short_names(self):
         a = _ans(_bank("sb-mvp-2000"))

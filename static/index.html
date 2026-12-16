@@ -6,6 +6,18 @@
   <title>Lineup Lab — Fantasy Football</title>
   <meta name="description" content="A from-scratch fantasy football valuation engine built on free, real NFL data and Next Gen Stats.">
   <meta name="theme-color" content="#101520">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Lineup Lab">
+  <meta property="og:title" content="Lineup Lab: Fantasy Football">
+  <meta property="og:description" content="Start/sit calls, waiver pickups and trade checks for your Sleeper or ESPN league, built on real NFL data.">
+  <meta property="og:url" content="https://lineup-lab-awdv.onrender.com/">
+  <meta property="og:image" content="https://lineup-lab-awdv.onrender.com/icons/icon-512.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Lineup Lab: Fantasy Football">
+  <meta name="twitter:description" content="Start/sit calls, waiver pickups and trade checks for your Sleeper or ESPN league, built on real NFL data.">
+  <meta name="twitter:image" content="https://lineup-lab-awdv.onrender.com/icons/icon-512.png">
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/favicon-32.png" sizes="32x32">
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
@@ -102,16 +114,21 @@
         <span class="nav-label">Trade</span>
       </button>
       <button class="nav-item" data-tab="waivers">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l5-5 3 3 6-6M17 5v4h-4"/></svg></span>
+        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14l5-5 3 3 6-6M12 6h5v5"/></svg></span>
         <span class="nav-label">Waivers</span>
       </button>
       <button class="nav-item" data-tab="board">
         <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9M10 16V4M16 16v-6"/></svg></span>
         <span class="nav-label">Big Board</span>
       </button>
+      <!-- Shown by app.js once a league is connected (the live draft board reads that league's draft). -->
+      <button class="nav-item" data-tab="draft" id="nav-draft" style="display:none">
+        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="14" height="13" rx="1.5"/><path d="M3 8h14M8 8v8.5M12.5 8v8.5"/></svg></span>
+        <span class="nav-label">Draft Board</span>
+      </button>
       <button class="nav-item" data-tab="mockdraft">
         <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="12" height="14" rx="1.5"/><path d="M8 2.5h4v2H8zM7 9h6M7 12h6M7 15h3"/></svg></span>
-        <span class="nav-label">Mock Draft</span>
+        <span class="nav-label">NFL Mock Draft</span>
       </button>
       <button class="nav-item" data-tab="news">
         <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M6 7.5h8M6 10.5h8M6 13.5h5"/></svg></span>
@@ -159,7 +176,7 @@
         <p>Every position on one list, ranked by how many points a player gives you over a free replacement.</p>
       </div>
       <div class="controls">
-        <div class="pill-group" id="pos-pills"></div>
+        <div class="pill-group fill" id="pos-pills"></div>
         <select id="opp-select" aria-label="Opponent to project against"><option value="">Pick an opponent</option></select>
         <select id="scoring-select" aria-label="Scoring format">
           <option value="">Scoring: PPR</option>
@@ -269,11 +286,6 @@
             <div id="startsit-roster-picker" class="shop-roster-picker startsit-picker-grid"></div>
             <div class="ss-slot-row" id="startsit-chips"></div>
             <div class="startsit-actions">
-              <div class="ss-mode" id="ss-mode" role="group" aria-label="What to optimize for">
-                <button type="button" class="ss-mode-btn" data-mode="safe" title="You're the favorite this week: minimize the chance of a dud">Safe floor</button>
-                <button type="button" class="ss-mode-btn active" data-mode="balanced" title="Best typical outcome">Balanced</button>
-                <button type="button" class="ss-mode-btn" data-mode="upside" title="You're the underdog: maximize the chance of a big week">High ceiling</button>
-              </div>
               <button class="primary-btn" id="startsit-compare" disabled>Compare</button>
             </div>
           </div>
@@ -340,7 +352,7 @@
       <div id="wv-status" class="wv-status"></div>
       <div id="wv-note" class="hint"></div>
 
-      <div class="wv-head">
+      <div class="wv-head" id="wv-fits">
         <span class="wv-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg></span>
         <div><h2>Best fits for your roster</h2><p>Each move is a separate option based on your current roster.</p></div>
       </div>
@@ -384,7 +396,7 @@
 
     <section id="tab-mockdraft" style="display:none">
       <div class="page-header">
-        <h1>Mock Draft</h1>
+        <h1>NFL Mock Draft</h1>
         <p>2027 NFL Draft, round 1.</p>
       </div>
       <div id="md-root"></div>
@@ -541,7 +553,7 @@
 
   <nav id="bottom-nav" aria-label="Main tabs">
     <button type="button" data-go="myteam"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5l6 2.2v4.6c0 3.6-2.4 6.3-6 8.2-3.6-1.9-6-4.6-6-8.2V4.7z"/></svg><span>My Team</span></button>
-    <button type="button" data-go="waivers"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13l5-5 3 3 6-6M17 5v4h-4"/></svg><span>Waivers</span></button>
+    <button type="button" data-go="waivers"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14l5-5 3 3 6-6M12 6h5v5"/></svg><span>Waivers</span></button>
     <button type="button" data-go="startsit"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5l-3 3 3 3M3 8h9M14 12l3 3-3 3M17 15H8"/></svg><span>Start/Sit</span></button>
     <button type="button" data-go="trade"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4l3 3-3 3M16 7H4M7 16l-3-3 3-3M4 13h12"/></svg><span>Trade</span></button>
     <!-- NFL Games lives in the More drawer (the sidebar); its live dot rides on More. -->
@@ -569,6 +581,7 @@
   <script src="/live.js"></script>
   <script src="/mockdraft.js"></script>
   <script src="/app.js"></script>
+  <script src="/labs-choice.js"></script>
   <script src="/chat.js"></script>
   <script src="/stats.js"></script>
 </body>

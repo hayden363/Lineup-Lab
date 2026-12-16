@@ -386,6 +386,20 @@ def live_injury_statuses(force=False):
     return out
 
 
+def live_teams(force=False):
+    """gsis_id -> the NFL team Sleeper lists him on right now (nflverse spelling, LAR -> LA). The stats table only knows
+    the team he last played a game for, so a player who has since signed elsewhere needs this."""
+    players = all_players(force=force)
+    crosswalk = id_crosswalk(force=force)
+    out = {}
+    for sleeper_id, p in players.items():
+        team = p.get("team")
+        gsis_id = crosswalk.get(sleeper_id) if team else None
+        if gsis_id:
+            out[gsis_id] = {"LAR": "LA", "WSH": "WAS"}.get(team, team)
+    return out
+
+
 def live_injury_body_parts(force=False):
     """gsis_id -> current real injury body part (e.g. "Hamstring",
     "Ankle"), from Sleeper's own `injury_body_part` field — already
@@ -551,20 +565,24 @@ def matchups_for_week(league_id, week):
     return [{"matchup_id": mid, "roster_ids": roster_ids} for mid, roster_ids in by_matchup.items()]
 
 
+EMPTY_SLOT = "0"      # Sleeper's own marker for a starting slot with nobody in it
+
+
 def starters_for_week(league_id, week):
     """roster_id -> ordered list of starting player_ids (Sleeper's own raw
     ids, not yet translated to our gsis player_id) for that specific week —
     straight from Sleeper's matchup data, so it reflects whatever real
     lineup the league is actually configured with (including multi-FLEX),
-    not something we reconstruct ourselves. Empty-slot placeholders ("0")
-    are dropped."""
+    not something we reconstruct ourselves. An empty slot keeps its place as
+    the placeholder "0": dropping it would pair the shorter list with the
+    league's full slot list and shift every later player into the wrong slot."""
     matchups = get_matchups(league_id, week)
     out = {}
     for m in matchups:
         rid = m.get("roster_id")
         if rid is None:
             continue
-        out[rid] = [pid for pid in (m.get("starters") or []) if pid and pid != "0"]
+        out[rid] = [pid if pid else EMPTY_SLOT for pid in (m.get("starters") or [])]
     return out
 
 
@@ -574,7 +592,7 @@ def roster_level_starters(league_id, force=False):
     for weeks Sleeper doesn't have week-specific matchup data for yet (far
     enough into the future that lineups haven't locked)."""
     rosters = get_rosters(league_id, force=force)
-    return {r.get("roster_id"): [pid for pid in (r.get("starters") or []) if pid and pid != "0"] for r in rosters}
+    return {r.get("roster_id"): [pid if pid else EMPTY_SLOT for pid in (r.get("starters") or [])] for r in rosters}
 
 
 def raw_roster_players(league_id, force=False):

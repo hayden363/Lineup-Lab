@@ -188,6 +188,10 @@ def add_pvs(allp, league=None, matchup=None):
     s_match = (m - MATCHUP_RANGE[0]) / (MATCHUP_RANGE[1] - MATCHUP_RANGE[0])
     c = (WEIGHTS["vorp"] * s_vorp + WEIGHTS["vol"] * s_vol + WEIGHTS["ceil"] * s_ceil
          + WEIGHTS["perf"] * s_perf + WEIGHTS["match"] * s_match)
+    # Three of the five pillars (volume, ceiling, performance) read past stats, so a player who is out for the season
+    # would still score well on them. The share of his remaining games he is expected to play scales the whole score.
+    if "availability" in df.columns:
+        c = c * pd.to_numeric(df["availability"], errors="coerce").fillna(1.0).clip(0, 1)
     df["PVS"] = (100.0 * c).clip(0, 100).round(1)
     df["PVS_tier"] = [tier_label(v) for v in df["PVS"]]
     df["pvs_vorp"] = s_vorp.round(3)

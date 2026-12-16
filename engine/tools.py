@@ -190,6 +190,31 @@ def _head_to_head(gsis_id, opp, scoring, bundle, baseline):
     return {"factor": history.h2h_factor(games, opp, baseline, current=season), "meetings": meet["games"], "avg": meet["avg"]}
 
 
+def _kickoff_iso(schedule, team, week):
+    ko = locks.kickoff(schedule, team, week) if (team and week is not None) else None
+    return ko.isoformat() if ko else None
+
+
+def kickoff_passed(row, now=None):
+    """True once the game of this My Team row has kicked off (see "kickoff" in _roster_players rows)."""
+    ko = row.get("kickoff")
+    if not ko:
+        return False
+    try:
+        return (now or datetime.datetime.now(locks.ET)) >= datetime.datetime.fromisoformat(ko)
+    except (TypeError, ValueError):
+        return False
+
+
+def _is_home(schedule, team, week):
+    """True/False for his team's home/away status in `week`, None when there is no such game."""
+    if not team or week is None or schedule is None:
+        return None
+    s = schedule[schedule["game_type"] == "REG"] if "game_type" in schedule.columns else schedule
+    g = s[(s["week"] == week) & ((s["home_team"] == team) | (s["away_team"] == team))]
+    return None if g.empty else bool(g.iloc[0]["home_team"] == team)
+
+
 def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None, info=None):
     """Same real computation as _opponent_adjusted_proj below, also
     returning the real injury-factor disclosure detail behind PROJ (None,
@@ -211,7 +236,7 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
         proj = float(projected["PROJ"].iloc[0])
         h2h = _head_to_head(gsis_id, opp, scoring, bundle, proj)
         if info is not None:       # out-param: the opponent and matchup read, for rows that want to show them
-            info.update({"opponent": opp,
+            info.update({"opponent": opp, "home": _is_home(bundle["schedule"], recent_team, game_week),
                          "matchup_tag": projected["matchup_tag"].iloc[0] if "matchup_tag" in projected.columns else None,
                          "matchup_factor": _clean_num(projected["matchup_factor"].iloc[0]) if "matchup_factor" in projected.columns else None})
         # The market view of his game (implied team total, script, roof), the same factor Start/Sit and the player
@@ -693,6 +718,7 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
             "recent_team": row.get("recent_team"), "headshot_url": row.get("headshot_url"),
             "SCORE": row.get("SCORE"), "PVS": row.get("PVS"), "FORM": row.get("FORM"), "fpts_per_game": row.get("fpts_per_game"),
             "opponent": None if on_bye else opp, "matchup_tag": None if on_bye else matchup_tag,
+            "home": None if (on_bye or hypothetical) else _is_home(bundle["schedule"], team, wk_no),
             "matchup_factor": None if on_bye else matchup_factor, "PROJ": proj,
             "actual_opponent": None if on_bye else next_opp, "hypothetical": hypothetical and not on_bye,
             "next_game_proj": next_proj, "week": bye_week if on_bye else wk_no, "on_bye": on_bye,
@@ -863,6 +889,7 @@ def start_sit_suggestions_from_roster(roster_players, season=None, scoring=None,
         if p.get("position") in POSITIONS and p.get("SCORE", True) is not None
         and p.get("PROJ") is not None and np.isfinite(p["PROJ"])
         and not any(p.get(flag) for flag in ("on_bye", "unresolved", "inactive_roster", "final"))
+        and not kickoff_passed(p)         # his slot is frozen once his game has started: nothing to swap
         and p.get("injury_status") not in decision.WONT_PLAY
         and p.get("slot") not in ("IR", "IL", "TAXI")
     ]
@@ -1023,6 +1050,15 @@ def _row_range(row, proj, pos, status, report, pid, pos_cv=0.55):
     return {"floor": o["p10"], "ceiling": o["p90"], "p_play": round(p_play, 2) if pp else None}
 
 
+def _empty_slot_row(slot, n):
+    """A starting slot with nobody in it, kept in its real place so the slots after it keep their right labels. It
+    scores 0, and the screens warn about it (an empty FLEX is the costliest lineup mistake there is)."""
+    return {"player_id": f"empty:{n}", "position": None, "player_display_name": f"Empty {slot or ''} slot".replace("  ", " "),
+            "recent_team": None, "headshot_url": None, "SCORE": None, "FORM": None, "fpts_per_game": None,
+            "PROJ": 0.0, "injury_status": None, "injury_body_part": None, "injury_factor": None,
+            "injury_sample_n": None, "is_starter": True, "slot": slot, "empty": True}
+
+
 def _roster_players(raw_ids, bundle, get_board, scoring, crosswalk=None, starters=None,
                      slot_labels=None, def_board=None, k_board=None, k_team_baseline=None,
                      rank_baselines=None, resolve_unscored=None, week=None, fragility=None, actuals=None):
@@ -1060,6 +1096,7 @@ def _roster_players(raw_ids, bundle, get_board, scoring, crosswalk=None, starter
     starters = starters or []
     slot_labels = slot_labels or []
     resolve_unscored = resolve_unscored or sleeper.resolve_unscored_player
+    empty_n = [0]
 
     def build_row(raw_id, is_starter, slot):
         gsis_id = crosswalk.get(raw_id)
@@ -1125,6 +1162,9 @@ def _roster_players(raw_ids, bundle, get_board, scoring, crosswalk=None, starter
             "injury_body_part": _clean_num(row.get("injury_body_part")),
             "injury_factor": injury_factor, "injury_sample_n": injury_sample_n,
             "is_starter": is_starter, "slot": slot,
+            # When his game kicks off: from then on his slot is frozen, so he can't be swapped in or out. The screens
+            # compare this with the clock themselves, so a cached My Team result never goes stale.
+            "kickoff": _kickoff_iso(bundle["schedule"], row.get("recent_team"), week),
             # Same "gone dark" signal as start_sit() above — My Team is
             # the surface where this matters most: a started player who
             # hasn't actually played in weeks is exactly the kind of thing
@@ -1147,6 +1187,10 @@ def _roster_players(raw_ids, bundle, get_board, scoring, crosswalk=None, starter
     starter_set = set(starters)
     rows, total = [], 0.0
     for raw_id, slot in zip(starters, slot_labels):
+        if raw_id == sleeper.EMPTY_SLOT:
+            empty_n[0] += 1
+            rows.append(_empty_slot_row(slot, empty_n[0]))      # shown, scores 0: nobody is starting there
+            continue
         row = settle(build_row(raw_id, True, slot))
         if row:
             rows.append(row)
@@ -1167,6 +1211,8 @@ def _team_total(raw_ids, bundle, get_board, scoring, crosswalk=None, starters=No
     crosswalk = crosswalk or {}
     total = 0.0
     for raw_id in (starters or []):
+        if raw_id == sleeper.EMPTY_SLOT:
+            continue        # an empty starting slot scores nothing
         gsis_id = crosswalk.get(raw_id)
         pos = _position_of(gsis_id, bundle) if gsis_id else None
         if pos is None:
@@ -1564,7 +1610,7 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_ro
         starters_by_roster = sleeper.starters_for_week(league_id, week)
     except Exception:
         starters_by_roster = {}
-    if not any(starters_by_roster.values()):
+    if not any(pid != sleeper.EMPTY_SLOT for ids in starters_by_roster.values() for pid in ids):
         try:
             starters_by_roster = sleeper.roster_level_starters(league_id)
         except Exception:

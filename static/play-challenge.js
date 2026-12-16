@@ -38,12 +38,24 @@
     return h;
   }
 
+  // fetch that gives up after 15 s and never shows a developer message: an HTML error page becomes a plain sentence
+  function fetchJson(path, opts) {
+    var ctl = window.AbortController ? new AbortController() : null, timer = null, o = {};
+    for (var k in (opts || {})) o[k] = opts[k];
+    if (ctl) { o.signal = ctl.signal; timer = setTimeout(function () { ctl.abort(); }, 15000); }
+    return fetch(path, o).then(function (r) {
+      return r.text().then(function (txt) { var j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = null; } return { r: r, j: j }; });
+    }).then(function (x) { if (timer) clearTimeout(timer); return x; },
+            function () { if (timer) clearTimeout(timer); throw new Error("Couldn't reach the server. Try again."); });
+  }
+
   function load() {
     var q = new URLSearchParams(window.location.search), code = q.get("c");
     cur = null; notice = "";
     if (!code) return Promise.resolve(null);
-    return fetch("/api/play/challenge?c=" + encodeURIComponent(code)).then(function (r) {
-      return r.json().then(function (j) { if (!r.ok) throw new Error(j.detail || "That challenge link didn't work."); return j; });
+    return fetchJson("/api/play/challenge?c=" + encodeURIComponent(code)).then(function (x) {
+      if (!x.r.ok || !x.j) throw new Error(x.j && typeof x.j.detail === "string" && x.j.detail ? x.j.detail : "That challenge link didn't work.");
+      return x.j;
     }).then(function (j) {
       cur = { code: code, name: clean(q.get("n")) || "Your friend", date: j.date, tiers: j.tiers, yards: j.yards };
       return cur;
@@ -95,11 +107,14 @@
   function results(o) {
     css();
     var date = o.puzzle.date, made = null, input = null, vs = null;
-    function text(line) {
+    function link() {        // this player's challenge link, with the name they typed
       var name = clean(input && input.value) || "";
       if (name) set("dd.name", name);
       var base = o.puzzle.share_url || window.location.origin + "/play?src=dd-share";
-      var url = base + (base.indexOf("?") < 0 ? "?" : "&") + "c=" + encodeURIComponent(made.code) + (name ? "&n=" + encodeURIComponent(name) : "");
+      return base + (base.indexOf("?") < 0 ? "?" : "&") + "c=" + encodeURIComponent(made.code) + (name ? "&n=" + encodeURIComponent(name) : "");
+    }
+    function text(line) {
+      var url = link();
       var when = date === o.puzzle.today ? "today's Daily Drive" : "the " + shortDay(date) + " Daily Drive";
       return (line || "I got " + made.yards + " yards on " + when + ". Beat me.") + "\n" + url;
     }
@@ -109,20 +124,20 @@
       o.top.parentNode.insertBefore(vs.card, o.top);
     }
     return o.saving.catch(function () { return null; }).then(function () {
-      return fetch("/api/play/challenge", { method: "POST", headers: { "Content-Type": "application/json" },
+      return fetchJson("/api/play/challenge", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ date: date, device_id: o.device, tokens: o.rec.tokens || [] }) });
-    }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+    }).then(function (x) { return x.r.ok ? x.j : null; }).then(function (j) {
       if (!j || !j.available) { if (vs) vs.gone(); return; }
       made = j; set("dd.ch.mine", j.code);
       var box = el("div", "ch-send"), label = el("label", "", "Your name, so your friend knows it's you");
       input = el("input"); input.type = "text"; input.maxLength = 20; input.autocomplete = "nickname";
       input.value = get("dd.name") || clean(j.name);
       label.appendChild(input);
-      add(box, label, button("dd-btn", "Challenge a friend", function (btn) { send(btn); }),
-        el("small", "", date === o.puzzle.today ? "The link works until the end of tomorrow (ET)." : "The link works until midnight ET tonight."));
+      // One button: "Share result" now carries the challenge link, so a friend who opens it plays the same 7 questions.
+      add(box, label, el("small", "", date === o.puzzle.today ? "Shared results include a challenge link that works until the end of tomorrow (ET)." : "Shared results include a challenge link that works until midnight ET tonight."));
       o.sum.insertBefore(box, o.share);
-      o.share.classList.add("alt");
-      o.share.style.width = "100%";
+      if (o.useLink) o.useLink(link);
+      o.share.textContent = "Share and challenge a friend";
       if (vs) vs.ready();
     }).catch(function () { if (vs) vs.gone(); });
   }

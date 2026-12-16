@@ -36,6 +36,7 @@ ANTHROPIC_API_KEY in `.env` to turn it on; nothing breaks if you don't.
 """
 
 import calendar
+import html
 import os
 import re
 import threading
@@ -205,6 +206,19 @@ def _published_ts(entry):
         return 0
 
 
+def _clean_text(text, limit=None):
+    """Plain text from a feed field: tags stripped, entities (&#8217; &amp; ...) decoded, spaces
+    folded; if it must be shortened, cut at a word edge and end with an ellipsis, never mid-word."""
+    text = html.unescape(re.sub("<[^<]+?>", "", text or ""))
+    text = re.sub(r"\s+", " ", text).strip()
+    if limit and len(text) > limit:
+        cut = text[:limit]
+        if text[limit] != " ":
+            cut = cut.rsplit(" ", 1)[0] if " " in cut else cut
+        text = cut.rstrip(" ,;:-\u2013\u2014") + "\u2026"
+    return text
+
+
 def _download_feed(name, url):
     resp = requests.get(url, timeout=FEED_TIMEOUT, headers={"User-Agent": USER_AGENT})
     resp.raise_for_status()
@@ -214,9 +228,9 @@ def _download_feed(name, url):
         link = e.get("link", "")
         items.append({
             "source": name,
-            "title": e.get("title", ""),
+            "title": _clean_text(e.get("title", "")),
             "link": link,
-            "summary": re.sub("<[^<]+?>", "", e.get("summary", ""))[:280],
+            "summary": _clean_text(e.get("summary", ""), 280),
             "published": e.get("published", ""),
             "ts": _published_ts(e),
             "image": _enclosure_image(e),

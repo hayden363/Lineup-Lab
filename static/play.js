@@ -47,9 +47,26 @@
     return el;
   }
   function announce(t) { if (live) live.textContent = t || ""; }
+  // One fetch for every call: gives up after FETCH_MS, and never lets a developer message ("Unexpected token '<'",
+  // "[object Object]") reach a player: an HTML error page or a validation list becomes a plain sentence.
+  var FETCH_MS = 15000, FRIENDLY = "The server is busy. Try again in a moment.";
+  function fetchJson(path, opts, ms) {
+    var ctl = window.AbortController ? new AbortController() : null, timer = null;
+    var o = {}; for (var k in (opts || {})) o[k] = opts[k];
+    if (ctl) { o.signal = ctl.signal; timer = setTimeout(function () { ctl.abort(); }, ms || FETCH_MS); }
+    return fetch(path, o).then(function (r) {
+      return r.text().then(function (txt) {
+        var j = null; try { j = txt ? JSON.parse(txt) : null; } catch (e) { j = null; }
+        return { r: r, j: j };
+      });
+    }).then(function (x) { if (timer) clearTimeout(timer); return x; },
+            function (e) { if (timer) clearTimeout(timer); throw new Error(e && e.name === "AbortError" ? "That took too long. Try again." : "Couldn't reach the server. Try again."); });
+  }
   function api(path, opts) {
-    return fetch(path, opts).then(function (r) {
-      return r.json().then(function (j) { if (!r.ok) throw new Error(j.detail || "request failed"); return j; });
+    return fetchJson(path, opts).then(function (x) {
+      if (!x.r.ok) throw new Error(x.j && typeof x.j.detail === "string" && x.j.detail ? x.j.detail : FRIENDLY);
+      if (x.j == null) throw new Error(FRIENDLY);
+      return x.j;
     });
   }
   function isoAdd(iso, days) {
@@ -74,11 +91,11 @@
     if (!r || r.pct == null || !r.players) return "";
     return "Rarest pick: " + (r.players < 10 ? r.n + " of " + r.players + " players" : r.pct + "% of players") + " had it";
   }
-  function shareText(puzzle, tiers, rarest) {
+  function shareText(puzzle, tiers, rarest, link) {
     var n = puzzle.number || (window.DDTitle && window.DDTitle.dayNumber ? window.DDTitle.dayNumber(puzzle.date) : 0);
     var head = n > 0 ? "The Daily Drive #" + n : "The Daily Drive · " + prettyDate(puzzle.date);
     return [head + " · " + yardsOf(tiers) + " yds", tiers.map(function (t) { return t ? TIER[t][2] : SACK; }).join(""),
-      rarestShareLine(rarest), shareUrl(puzzle)].filter(Boolean).join("\n");
+      rarestShareLine(rarest), link || shareUrl(puzzle)].filter(Boolean).join("\n");
   }
   function countUp(el, to, ms, prefix, from, suffix) {
     prefix = prefix || ""; from = from || 0; suffix = suffix || "";
@@ -403,15 +420,15 @@
     return id;
   }
   function postJson(path, body) {
-    return fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
-      .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); });
+    return fetchJson(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (x) { return { status: x.r.status, body: x.j }; });
   }
   // Sends only the signed tokens; the server recomputes the yards. Resolves to the response body or null.
   function submitScore(puzzle, rec) {
-    if (puzzle.today !== puzzle.date || !rec.tokens || rec.synced) return Promise.resolve(null);
+    if (puzzle.today !== puzzle.date || !rec.tokens || rec.synced || rec.late) return Promise.resolve(null);
     return postJson("/api/play/score", { date: puzzle.date, device_id: deviceId(), tokens: rec.tokens }).then(function (r) {
       if (r.body && r.body.available) { rec.synced = true; lsSet("dd.played." + puzzle.date, rec); return r.body; }
-      if (r.status === 400) { rec.synced = true; lsSet("dd.played." + puzzle.date, rec); }   // stale or rejected: stop retrying
+      if (r.status === 400) { rec.synced = true; rec.rejected = true; lsSet("dd.played." + puzzle.date, rec); }   // stale or rejected: stop retrying
       return null;
     }).catch(function () { return null; });
   }
@@ -614,7 +631,7 @@
               team: r.team || "", position: r.position || "", headshot: r.headshot || "", stat: r.stat, stat_label: r.stat_label || "" });
             return;
           }
-          input.value = ""; input.classList.add("bad");
+          input.classList.add("bad");                                   // the box keeps what was typed: a typo is a one-letter fix
           msg.textContent = r.reason.charAt(0).toUpperCase() + r.reason.slice(1);
           announce("Not accepted. " + msg.textContent);
           restart(form, "shake");
@@ -713,11 +730,18 @@
   }
 
   // ---------------------------------------------------------------- daily game
+  // The drive in progress is stored per day: today's under "dd.saved", an older day (a challenge link) under its own
+  // key, so opening a day-old link can never overwrite or delete today's drive.
+  function savedKey(puzzle) { return puzzle.date === puzzle.today ? "dd.saved" : "dd.saved." + puzzle.date; }
+  // The Eastern date right now (the server's clock for "today"): a drive that runs past midnight can't be scored.
+  function etDate() {
+    try { return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" }); } catch (e) { return ""; }
+  }
   function startDaily(puzzle, saved) {
     var date = puzzle.date, prompts = puzzle.prompts, total = prompts.length, sceneSet = false;
     var st = saved || { date: date, startedAt: Date.now(), idx: 0, tiers: [], names: [], ids: [], tokens: [], answerStart: 0 };
     if (!st.tokens) st.tokens = [];
-    function persist() { lsSet("dd.saved", st); }
+    function persist() { lsSet(savedKey(puzzle), st); }
     persist();
 
     function step() {
@@ -744,9 +768,10 @@
     }
 
     function finishGame() {
-      var today = puzzle.today === date;
-      var rec = { tiers: st.tiers, names: st.names, yards: yardsOf(st.tiers), tokens: st.tokens.slice(), synced: false };
-      lsSet("dd.played." + date, rec); lsDel("dd.saved");
+      var nowEt = etDate(), late = puzzle.today === date && !!nowEt && nowEt !== date;   // started before midnight ET, finished after
+      var today = puzzle.today === date && !late;
+      var rec = { tiers: st.tiers, names: st.names, yards: yardsOf(st.tiers), tokens: st.tokens.slice(), synced: late, late: late };
+      lsSet("dd.played." + date, rec); lsDel(savedKey(puzzle));
       if (today) streakBump(date);
       showResults(puzzle, rec);
     }
@@ -886,10 +911,11 @@
   // The end screen (owner 2026-11-17): a Wordle-style top (yards, the 7-play emoji row, Share), then tabs:
   // Leaderboard / Answers / My stats. Two columns on a desktop screen, one on a phone.
   function showResults(puzzle, rec) {
-    var date = puzzle.date, today = puzzle.today === date;
+    var date = puzzle.date, today = puzzle.today === date && !rec.late;
     var streak = today ? streakNow(date) : 0;
     var rarest = null;                     // filled in once the server's rarity for this drive arrives
-    function text() { return shareText(puzzle, rec.tiers, rarest); }
+    var challengeLink = null;              // set by play-challenge.js once this drive has a challenge link: Share carries it
+    function text() { return shareText(puzzle, rec.tiers, rarest, challengeLink ? challengeLink() : ""); }
     function gotRarest(r) { rarest = r; }
     var share = h("button", { "class": "dd-btn", type: "button" }, "Share result");
     share.addEventListener("click", function () { shareResult(text(), share); });
@@ -897,6 +923,9 @@
     boardReq.catch(function () { return null; });
     var num = h("div", { "class": "dd-fin" }, "0");
     var beat = h("p", { "class": "dd-beat" });
+    var lost = h("p", { "class": "dd-small dd-lost", role: "status" },
+      rec.late ? "This drive ran past midnight ET, so it wasn't saved to the leaderboard or your streak. Today's new drive is ready." : "");
+    lost.hidden = !rec.late;
     var emo = h("div", { "class": "dd-emo", role: "img", "aria-label": "Your drive: " + rec.tiers.map(function (t, i) { return "play " + (i + 1) + " " + (t ? TIER[t][0] : "sacked"); }).join(", ") });
     rec.tiers.forEach(function (t, i) {
       var e = h("span", { "class": "e t" + (t || 0), title: (i + 1) + ". " + (t ? TIER[t][0] + " +" + TIER[t][1] : "Sack") }, t ? TIER[t][2] : SACK);
@@ -909,7 +938,7 @@
     var plays = yourPlays(puzzle, rec);
     var sum = h("div", { "class": "dd-card dd-sum" },
       h("div", { "class": "dd-kick" }, "The Daily Drive · " + prettyDate(date) + (streak ? " · streak " + streak : "")),
-      num, h("div", { "class": "dd-small dd-of" }, "yards of " + MAX_YARDS), emo, beat, rareLine, share);
+      num, h("div", { "class": "dd-small dd-of" }, "yards of " + MAX_YARDS), emo, beat, lost, rareLine, share);
     var chart = h("div", { "class": "dd-card dd-total" }, h("h2", null, "Drive chart"), driveChart(rec.tiers), legend());
     var panes = {
       board: h("div", { "class": "dd-pane" }, today ? leagueCard(boardReq, text) : null, lbNew(false)),
@@ -943,8 +972,10 @@
     // Today's answer sheets unlock only after the signed-in player's score is saved, so ask for them after the save.
     var saving = submitScore(puzzle, rec);
     if (window.DDChallenge) window.DDChallenge.results({ puzzle: puzzle, rec: rec, device: deviceId(), saving: saving, sum: sum, share: share,
-      top: sum.parentNode.parentNode, tiers: TIER, sack: SACK, send: shareResult });
+      top: sum.parentNode.parentNode, tiers: TIER, sack: SACK, send: shareResult,
+      useLink: function (fn) { challengeLink = fn; } });
     saving.then(function (saved) {
+      if (rec.rejected && !saved) { lost.textContent = "This drive couldn't be saved to the leaderboard. It may have run past midnight ET."; lost.hidden = false; }
       if (saved && saved.rarity) plays.fill(saved.rarity, rareLine, gotRarest);
       loadBoard(date);
       return (saved && saved.stats ? Promise.resolve(saved.stats) : fetchStats(date));
@@ -1064,9 +1095,11 @@
       var T = window.DDTitle; if (T) T.watch(puzzle.today);
       var played = lsGet("dd.played." + puzzle.date);
       if (played) { showResults(puzzle, played); return; }
-      var saved = lsGet("dd.saved");
+      var key = savedKey(puzzle), saved = lsGet(key);
       if (saved && saved.date === puzzle.date && Date.now() - saved.startedAt < SAVE_TTL_MS) { startDaily(puzzle, saved); return; }
-      if (saved) lsDel("dd.saved");
+      var old = lsGet("dd.saved");                               // a leftover from an earlier day (or an old build)
+      if (old && old.date !== puzzle.today && Date.now() - old.startedAt >= SAVE_TTL_MS) lsDel("dd.saved");
+      if (saved) lsDel(key);                                     // only this day's own slot: another day's drive in progress stays
       intro(puzzle);
       if (C && C.invite(puzzle, root, function () { startDaily(puzzle, null); })) return;
       if (T && puzzle.date === puzzle.today) window.DDT = T.show({ field: field, stage: stage, reduced: REDUCED, date: puzzle.date, onStart: function () { mount(null); root.setAttribute("data-mode", "kick"); }, onPlay: function () { startDaily(puzzle, null); } });
