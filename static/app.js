@@ -10,7 +10,8 @@ const SIGNUP_SOURCE_KEY = "ll_signup_src";
 (function rememberSignupSource() {
   try {
     const q = new URLSearchParams(window.location.search);
-    const v = (q.get("src") || q.get("utm_source") || "").trim().toLowerCase();
+    const v = (q.get("src") || q.get("utm_source") || "").trim().toLowerCase() ||
+      referrerSource(document.referrer, window.location.hostname);
     if (/^[a-z0-9_-]{1,40}$/.test(v) && !localStorage.getItem(SIGNUP_SOURCE_KEY)) localStorage.setItem(SIGNUP_SOURCE_KEY, v);
     const keys = [...q.keys()];
     if (keys.length && keys.every((k) => k === "src" || k.startsWith("utm_"))) {
@@ -18,6 +19,17 @@ const SIGNUP_SOURCE_KEY = "ll_signup_src";
     }
   } catch (e) { /* storage off */ }
 })();
+// No ?src= tag: fall back to the site that linked here, as "ref-<host>" (e.g. ref-youtube-com). Empty for a direct
+// visit, our own pages and the Google sign-in return. landing.js repeats this rule; tests/test_referrer_source.py checks both.
+function referrerSource(ref, ownHost) {
+  try {
+    const bare = (h) => String(h || "").toLowerCase().replace(/^(www|m)\./, "");
+    const host = bare(new URL(ref).hostname);
+    if (!host || host === bare(ownHost) || host === "accounts.google.com") return "";
+    const v = ("ref-" + host.replace(/[^a-z0-9]+/g, "-")).slice(0, 40).replace(/-+$/, "");
+    return /^[a-z0-9_-]{1,40}$/.test(v) ? v : "";
+  } catch (e) { return ""; }
+}
 function signupSource() {
   try { return localStorage.getItem(SIGNUP_SOURCE_KEY) || ""; } catch (e) { return ""; }
 }
