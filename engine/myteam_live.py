@@ -221,7 +221,14 @@ def _team(card, idx, by_roster):
     var = sum(p["var"] for p in players)
     return {"bench": bench, "roster_id": card["roster_id"], "points_total": points_total, "live_proj_total": round(total, 1),
             "mu": total, "rog_var": var,
-            "final": bool(players) and all(p["game_state"] == "post" for p in players), "players": players}
+            "final": _side_final(card["starters"], players), "players": players}
+
+
+def _side_final(starters, players):
+    """Every starter who had a game is done. A bye-week or teamless starter has no game, so he cannot hold it open."""
+    idle = [bool(s.get("on_bye")) or not s["team"] for s in starters]
+    return (any(p["game_state"] == "post" for p in players)
+            and all(p["game_state"] == "post" or no_game for p, no_game in zip(players, idle)))
 
 
 def compose(base, games, points, now=None, stats=None):

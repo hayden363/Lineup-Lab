@@ -157,6 +157,18 @@ class ComposeTests(unittest.TestCase):
         self.assertAlmostEqual(r["my_team"]["players"][0]["live_proj"], 4.0 + 10.0 * 1800 / 3600)
 
 
+    def test_a_bye_or_teamless_starter_does_not_keep_a_finished_side_live(self):
+        done = [game("KC", "BUF", "post", 4, "0:00")]
+        bye = dict(starter("z", "WR", "DAL", 0.0), on_bye=True)
+        unsigned = starter("y", "TE", None, 0.0)
+        side = [starter("b", "RB", "KC", 10.0, raw="s2"), bye, unsigned]
+        r = ml.compose(base(side, [bye]), done, self.pts, now=NOW)
+        self.assertTrue(r["my_team"]["final"])
+        self.assertFalse(r["opponent"]["final"])                    # nobody has played: nothing to call final
+        missing = [starter("b", "RB", "KC", 10.0, raw="s2"), starter("c", "TE", "DAL", 6.0)]
+        self.assertFalse(ml.compose(base(missing, []), done, self.pts, now=NOW)["my_team"]["final"])
+
+
 class MakeBaseTests(unittest.TestCase):
     def test_raw_ids_come_back_through_the_inverse_crosswalk(self):
         res = {"nfl_week": 11, "live_week": 11, "my_team": {"roster_id": 3, "players": [
