@@ -16,18 +16,27 @@ final class ScreenshotTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         // the welcome screen (signed out)
-        XCTAssertTrue(app.staticTexts["The Daily Drive"].waitForExistence(timeout: 30))
+        let play = app.buttons["Play today's drive"]
+        XCTAssertTrue(play.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Set the lineup that wins."].exists)
         sleep(2)
         shot(app, "01-welcome")
-        // the Daily Drive, as a guest
-        app.staticTexts["The Daily Drive"].tap()
-        // the web button is styled uppercase, so its accessibility label is "KICKOFF"
-        let kickoff = app.webViews.buttons.matching(NSPredicate(format: "label ==[c] %@", "kickoff")).firstMatch
-        XCTAssertTrue(kickoff.waitForExistence(timeout: 60))
-        sleep(3)
+        // the sign-in choices are one tap away
+        app.buttons["Sign in or create an account"].tap()
+        XCTAssertTrue(app.buttons["Continue with Google"].waitForExistence(timeout: 10))
+        shot(app, "01b-sign-in")
+        app.buttons["Close"].tap()
+        // the Daily Drive, as a guest: a first-time player gets How to play, then "Kick off"
+        play.tap()
+        let kickoff = app.webViews.buttons.matching(NSPredicate(format: "label ==[c] %@", "kick off")).firstMatch
+        if !kickoff.waitForExistence(timeout: 40) {       // a site that doesn't know ?kick=1 yet still shows its own PLAY
+            app.webViews.buttons["Play today's drive"].tap()
+            XCTAssertTrue(kickoff.waitForExistence(timeout: 30))
+        }
+        sleep(2)
         shot(app, "02-drive-intro")
         kickoff.tap()
-        sleep(7)                                   // 3-second snap count, then the play clock
+        sleep(14)                                  // the kickoff, the return, the snap count, then the play clock
         shot(app, "03-drive-play")
     }
 }

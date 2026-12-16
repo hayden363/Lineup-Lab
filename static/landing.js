@@ -208,9 +208,9 @@ function BrandHero(){
   return html`<section id="top" className="gutter pt-10 sm:pt-16 pb-6">
     <div className="wrap lab-hero">
       <${motion.div} initial=${{opacity:0,y:10}} animate=${{opacity:1,y:0}} className="lab-brand"><${Logo} size=${48}/><b>Lineup Lab</b><//>
-      <h1 className="lab-h1" aria-label="Play football every day. Win your league on Sunday.">
-        <span className="kinetic" aria-hidden="true"><${motion.span} style=${{display:'inline-block'}} initial=${{y:'115%'}} animate=${{y:0}} transition=${{delay:.1,duration:.8,ease:[.16,1,.3,1]}}>Play football every day.<//></span><br/>
-        <span className="kinetic" aria-hidden="true"><${motion.span} className="hl" style=${{display:'inline-block'}} initial=${{y:'115%'}} animate=${{y:0}} transition=${{delay:.25,duration:.8,ease:[.16,1,.3,1]}}>Win your league on Sunday.<//></span>
+      <h1 className="lab-h1" aria-label="Set the lineup that wins.">
+        <span className="kinetic" aria-hidden="true"><${motion.span} style=${{display:'inline-block'}} initial=${{y:'115%'}} animate=${{y:0}} transition=${{delay:.1,duration:.8,ease:[.16,1,.3,1]}}>Set the lineup<//></span><br/>
+        <span className="kinetic" aria-hidden="true"><${motion.span} className="hl" style=${{display:'inline-block'}} initial=${{y:'115%'}} animate=${{y:0}} transition=${{delay:.25,duration:.8,ease:[.16,1,.3,1]}}>that wins.<//></span>
       </h1>
       <${motion.p} initial=${{opacity:0,y:14}} animate=${{opacity:1,y:0}} transition=${{delay:.5}} className="lab-lede">
         A free daily NFL game you'll want to play every morning, and a fantasy football lab that sets your lineup. Both run on the same real NFL data.

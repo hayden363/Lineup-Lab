@@ -50,6 +50,7 @@ struct RootView: View {
     @EnvironmentObject private var push: PushManager
     @State private var tab: AppTab = .drive
     @State private var guest = false
+    @State private var signingIn = false
 
     var body: some View {
         Group {
@@ -57,8 +58,8 @@ struct RootView: View {
             case .unknown:
                 SplashView()
             case .signedOut:
-                if guest { GuestDriveView(onSignIn: { guest = false }) }
-                else { WelcomeView(onPlayAsGuest: { guest = true }) }
+                if guest { GuestDriveView(onSignIn: { signingIn = true; guest = false }) }
+                else { WelcomeView(onPlayAsGuest: { guest = true }, signingIn: $signingIn) }
             case .signedIn:
                 tabs
             }
@@ -69,7 +70,7 @@ struct RootView: View {
             push.openPath = nil
         }
         .onChange(of: auth.status) { _, status in
-            if status == .signedIn { guest = false }
+            if status == .signedIn { guest = false; signingIn = false }
         }
         .alert("Lineup Lab", isPresented: Binding(get: { auth.error != nil }, set: { if !$0 { auth.error = nil } })) {
             Button("OK", role: .cancel) { auth.error = nil }

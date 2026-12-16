@@ -163,6 +163,22 @@ class NewDayTests(unittest.TestCase):
         mode='intro'; fn(); out.push(reloads); console.log(JSON.stringify(out));"""
         self.assertEqual(node(code), [0, 0, 0, 0, 1])
 
+class AppTitleScreenTests(unittest.TestCase):
+    """Owner 2026-12-15: the old slogan is gone, and the iOS welcome screen is this title screen."""
+
+    def test_old_slogan_is_gone_everywhere_it_showed(self):
+        for f in ("static/landing.js", "ios/LineupLab/Auth/WelcomeView.swift"):
+            self.assertNotIn("Play football every day", read(f), f)
+            self.assertNotIn("Win your league on Sunday", read(f), f)
+        self.assertIn("Set the lineup that wins.", read("ios/LineupLab/Auth/WelcomeView.swift"))
+        self.assertIn('aria-label="Set the lineup that wins."', read("static/landing.js"))
+
+    def test_app_play_button_opens_the_drive_at_the_kickoff(self):
+        self.assertIn('"/play?kick=1"', read("ios/LineupLab/Views/GuestDriveView.swift"))
+        self.assertIn("kick=1", read("static/play-title.js"))
+        for name in ("TitleArt", "TitleArtShort"):
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "ios/LineupLab/Assets.xcassets", name + ".imageset", name + ".png")), name)
+
 
 if __name__ == "__main__":
     unittest.main()

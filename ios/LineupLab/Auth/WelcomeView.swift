@@ -1,83 +1,164 @@
 import AuthenticationServices
 import SwiftUI
 
-/// The signed-out front door: Lineup Lab first, the Daily Drive as the way in, then the ways to sign in.
+/// The signed-out front door: the web game's title screen (static/play-title.js), with PLAY on top and sign-in one
+/// tap away. The art is that canvas itself, rendered to TitleArt / TitleArtShort, so the two screens match.
 struct WelcomeView: View {
     var onPlayAsGuest: () -> Void
+    @Binding var signingIn: Bool
     @EnvironmentObject private var auth: AuthManager
     @State private var emailMode: EmailSheet.Mode?
 
+    private static let mint = Color(red: 0.486, green: 0.949, blue: 0.651)        // #7cf2a6
+    private static let ink = Color(red: 0.008, green: 0.024, blue: 0.027)         // #020607
+    private static let turf = Color(red: 0.071, green: 0.259, blue: 0.184)        // #12422f
+
     var body: some View {
-        ZStack {
-            Color("LaunchBackground").ignoresSafeArea()
-            ScrollView {
-                VStack(spacing: 22) {
-                    HStack(spacing: 12) {
-                        Image("LaunchLogo").resizable().scaledToFit().frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                        Text("Lineup Lab").font(.title2.bold())
-                    }
-                    .padding(.top, 24)
+        GeometryReader { safe in
+            let insets = safe.safeAreaInsets
+            let width = safe.size.width + insets.leading + insets.trailing
+            let height = safe.size.height + insets.top + insets.bottom
+            // Positions are in the art's own pixels (196 wide), the same numbers play-title.js lays out with.
+            let tall = height / width >= 1.95
+            let rows: CGFloat = tall ? 425 : 349
+            let scale = max(width / 196, height / rows)
+            ZStack(alignment: .top) {
+                Image(tall ? "TitleArt" : "TitleArtShort")
+                    .resizable().interpolation(.none)
+                    .frame(width: 196 * scale, height: rows * scale)
+                    .frame(width: width, height: height, alignment: .top)
+                    .clipped()
+                    .accessibilityLabel("Lineup Lab")
 
-                    VStack(spacing: 6) {
-                        Text("Play football every day.").font(.system(size: 30, weight: .heavy))
-                        Text("Win your league on Sunday.").font(.system(size: 30, weight: .heavy)).foregroundStyle(Color("AccentColor"))
-                    }
-                    .multilineTextAlignment(.center)
+                Text("The Daily Drive · \(Self.driveLabel(Date()))")
+                    .font(.system(size: 16, weight: .bold).width(.condensed))
+                    .foregroundStyle(Color(red: 0.79, green: 1, blue: 0.87))
+                    .shadow(color: Self.ink, radius: 4)
+                    .padding(.top, insets.top + 6)
 
-                    Button(action: onPlayAsGuest) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Image("DriveCover").resizable().scaledToFill().frame(height: 170).clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            Text("The Daily Drive").font(.title3.bold())
-                            Text("Seven NFL trivia plays a day, free. The rarer your answer, the bigger the play.")
-                                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-                            Label("Play today's drive", systemImage: "play.fill").font(.headline).foregroundStyle(Color("AccentColor"))
-                        }
-                        .padding(14)
-                        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.white.opacity(0.06)))
-                        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color("AccentColor").opacity(0.45)))
-                    }
-                    .buttonStyle(.plain)
-
-                    VStack(spacing: 12) {
-                        Text("Sign in for your fantasy tools: Start/Sit, waivers, trades and live scores for your Sleeper or ESPN league.")
-                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        SignInWithAppleButton(.signIn, onRequest: auth.appleRequest, onCompletion: auth.appleCompletion)
-                            .signInWithAppleButtonStyle(.white)
-                            .frame(height: 50)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        Button {
-                            Task { await auth.signInWithGoogle() }
-                        } label: {
-                            Label("Continue with Google", systemImage: "g.circle.fill")
-                                .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
-                        }
-                        .buttonStyle(.bordered).tint(.white)
-                        HStack {
-                            Button("Sign in with email") { emailMode = .login }
-                            Text("·").foregroundStyle(.secondary)
-                            Button("Create an account") { emailMode = .signup }
-                        }
-                        .font(.subheadline)
-                    }
-                    .disabled(auth.busy)
-
-                    HStack(spacing: 14) {
-                        Link("Privacy", destination: Config.url("/legal/privacy"))
-                        Link("Terms", destination: Config.url("/legal/terms"))
-                        Link("Support", destination: Config.url("/support"))
-                    }
-                    .font(.caption).foregroundStyle(.secondary)
-                    .padding(.bottom, 24)
+                VStack(spacing: 3) {
+                    Text("Set the lineup that wins.")
+                        .font(.system(size: 26, weight: .black).width(.condensed).italic())
+                        .foregroundStyle(.white)
+                    Text("Daily NFL trivia. The rarer your answer, the bigger the play.")
+                        .font(.system(size: 16, weight: .bold).width(.condensed))
+                        .foregroundStyle(Self.mint)
                 }
-                .padding(.horizontal, 22)
-                .frame(maxWidth: 520)
-                .frame(maxWidth: .infinity)
+                .multilineTextAlignment(.center)
+                .shadow(color: Self.ink, radius: 1, y: 2)
+                .shadow(color: Self.ink, radius: 8)
+                .padding(.horizontal, 14)
+                .padding(.top, (tall ? 176 : 80) * scale)
+
+                playButton(width: min(148 * scale, width - 60))
+                    .padding(.top, min((rows - 92) * scale, height - insets.bottom - 150))
+
+                VStack {
+                    Spacer()
+                    pill("Sign in or create an account") { signingIn = true }
+                        .padding(.bottom, insets.bottom + 14)
+                }
+                .frame(height: height)
+
+                if signingIn { signInPanel(bottom: insets.bottom) .frame(width: width, height: height) }
+                if auth.busy { ProgressView().controlSize(.large).tint(.white).frame(width: width, height: height) }
             }
-            if auth.busy { ProgressView().controlSize(.large).tint(.white) }
+            .frame(width: width, height: height, alignment: .top)
+            .offset(x: -insets.leading, y: -insets.top)
         }
+        .background(Color("LaunchBackground").ignoresSafeArea())
         .sheet(item: $emailMode) { mode in EmailSheet(mode: mode) }
+    }
+
+    private func playButton(width: CGFloat) -> some View {
+        Button(action: onPlayAsGuest) {
+            Label("PLAY", systemImage: "play.fill")
+                .font(.system(size: 40, weight: .black).width(.condensed))
+                .foregroundStyle(Self.ink)
+                .frame(width: width, height: 76)
+                .background(RoundedRectangle(cornerRadius: 10).fill(Self.mint))
+                .background(RoundedRectangle(cornerRadius: 10).fill(Self.turf).offset(y: 9))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Self.ink, lineWidth: 4))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Play today's drive")
+    }
+
+    private func pill(_ text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(text)
+                .font(.system(size: 18, weight: .bold).width(.condensed))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
+                .background(Capsule().fill(Self.ink.opacity(0.7)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Sign-in choices over the title screen (an overlay, not a sheet, so the app's error alert can still show).
+    private func signInPanel(bottom: CGFloat) -> some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.6)
+                .contentShape(Rectangle())
+                .onTapGesture { signingIn = false }
+                .accessibilityHidden(true)
+            VStack(spacing: 12) {
+                HStack {
+                    Text("Sign in").font(.title2.bold())
+                    Spacer()
+                    Button("Close") { signingIn = false }.frame(minHeight: 44)
+                }
+                Text("For your fantasy tools: Start/Sit, waivers, trades and live scores for your Sleeper or ESPN league.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                SignInWithAppleButton(.signIn, onRequest: auth.appleRequest, onCompletion: auth.appleCompletion)
+                    .signInWithAppleButtonStyle(.white)
+                    .frame(height: 50)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Button {
+                    Task { await auth.signInWithGoogle() }
+                } label: {
+                    Label("Continue with Google", systemImage: "g.circle.fill")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 50)
+                }
+                .buttonStyle(.bordered).tint(.white)
+                HStack {
+                    Button("Sign in with email") { emailMode = .login }
+                    Text("·").foregroundStyle(.secondary)
+                    Button("Create an account") { emailMode = .signup }
+                }
+                .font(.subheadline)
+                HStack(spacing: 14) {
+                    Link("Privacy", destination: Config.url("/legal/privacy"))
+                    Link("Terms", destination: Config.url("/legal/terms"))
+                    Link("Support", destination: Config.url("/support"))
+                }
+                .font(.caption).foregroundStyle(.secondary)
+            }
+            .disabled(auth.busy)
+            .padding(.horizontal, 20)
+            .padding(.top, 12)
+            .padding(.bottom, bottom + 14)
+            .frame(maxWidth: 520)
+            .background(
+                UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous)
+                    .fill(Color("LaunchBackground"))
+            )
+        }
+    }
+
+    /// "Drive #30 · Dec 15": the same count the web shows (Nov 16, 2026 was drive #1; the day turns over in New York).
+    static func driveLabel(_ now: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        let first = calendar.date(from: DateComponents(year: 2026, month: 11, day: 16)) ?? now
+        let number = (calendar.dateComponents([.day], from: first, to: calendar.startOfDay(for: now)).day ?? 0) + 1
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = calendar.timeZone
+        format.dateFormat = "MMM d"
+        return "Drive #\(number) · \(format.string(from: now))"
     }
 }
 

@@ -6,7 +6,7 @@ struct GuestDriveView: View {
 
     var body: some View {
         NavigationStack {
-            WebTab(path: "/play", title: "The Daily Drive")
+            WebTab(path: "/play?kick=1", title: "The Daily Drive")   // PLAY was already pressed: straight to the kickoff
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Sign in", action: onSignIn)

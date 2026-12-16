@@ -372,7 +372,9 @@
     function haptic(kind) { try { window.webkit.messageHandlers.haptic.postMessage(kind); } catch (e) { /* not in the app */ } }
     btn.addEventListener("pointerdown", function () { down = true; }); window.addEventListener("pointerup", function () { down = false; }); btn.addEventListener("click", tap);
     window.addEventListener("resize", layout);
-    var go = function () { if (done) return; box.classList.remove("wait"); layout(); raf = requestAnimationFrame(frame); try { btn.focus({ preventScroll: true }); } catch (e) { /* ignore */ } };
+    var go = function () { if (done) return; box.classList.remove("wait"); layout(); raf = requestAnimationFrame(frame); try { btn.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
+      // the iOS app's own title screen has PLAY, so it opens /play?kick=1 and this one kicks without a second press
+      if (/[?&]kick=1(&|$)/.test(window.location.search)) { if (kicker.complete) tap(); else kicker.onload = kicker.onerror = tap; } };
     (document.fonts && document.fonts.load ? Promise.race([Promise.all([document.fonts.load("italic 900 60px 'Barlow Condensed'"), document.fonts.load("800 30px 'Barlow Condensed'")]), new Promise(function (r) { setTimeout(r, 1200); })]) : Promise.resolve()).then(go, go);
     // dev only (/play?demo=1): freeze the kickoff at `sec` seconds after PLAY
     function seek(sec) { if (!art) layout(); cancelAnimationFrame(raf); begin(); var b0 = press, k; for (k = 0; k <= sec; k += 1 / 60) { cancelAnimationFrame(raf); frame(b0 + k * 1000); } cancelAnimationFrame(raf); }
