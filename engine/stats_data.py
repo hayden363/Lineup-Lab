@@ -175,8 +175,10 @@ def player_tables(season=None, force=False):
 
 def load_players_master(force=False):
     def fetch():
-        import nfl_data_py as nfl
-        return nfl.import_players()[["gsis_id", "rookie_season"]].dropna(subset=["gsis_id"])
+        # Not nfl_data_py.import_players(): it reads the 140 MB parquet, which peaked about 500 MB above the app's
+        # own use on a 512 MB server. The same release's CSV, two columns only, is under 3 MB to fetch.
+        df = pd.read_csv(f"{_RELEASE}/players/players.csv.gz", usecols=["gsis_id", "rookie_season"])
+        return df.dropna(subset=["gsis_id"])
     return data_layer._disk_cached("players_master", "live", fetch, force=force)
 
 
