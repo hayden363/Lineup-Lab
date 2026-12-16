@@ -164,9 +164,9 @@
     box.className = "dt wait"; cv.setAttribute("aria-hidden", "true"); btn.className = "dt-play"; btn.type = "button"; btn.textContent = "Play"; btn.setAttribute("aria-label", "Play today's drive"); links.className = "dt-links"; tag.className = "dt-day"; tag.textContent = o.date ? dayLabel(o.date) : "";
     function link(text, go) { var b = document.createElement("button"); b.type = "button"; b.textContent = text; b.onclick = go; links.appendChild(b); }
     var login = document.documentElement.classList.contains("in-app") ? null : function () { return document.querySelector('.ll-auth a[href*="login"]'); };
-    if (login) { link("Sign in", function () { var a = login(); location.href = a ? a.href : "/?auth=login"; }); var si = links.firstChild; si.hidden = !login(); var tries = 0, lk = setInterval(function () { si.hidden = !login(); if (++tries > 20 || !si.hidden || done) clearInterval(lk); }, 250); }
+    if (login) { link("Sign in to save your streak", function () { var a = login(); location.href = a ? a.href : "/?auth=login"; }); var si = links.firstChild; si.hidden = !login(); var tries = 0, lk = setInterval(function () { si.hidden = !login(); if (++tries > 20 || !si.hidden || done) clearInterval(lk); }, 250); }
     link("How to play", function () { how(false); });
-    var say = document.createElement("div"); say.className = "dt-tag"; say.innerHTML = "<b>DAILY NFL TRIVIA</b><span>The rarer your answer, the bigger the play.</span>";
+    var say = document.createElement("div"); say.className = "dt-tag"; say.innerHTML = "<b>DAILY NFL TRIVIA</b><span>7 free plays · No account needed</span>";
     box.appendChild(cv); box.appendChild(say); box.appendChild(tag); box.appendChild(btn); box.appendChild(links); document.body.appendChild(box); document.documentElement.classList.add("dt-on"); if (root) root.inert = true;
     var c = cv.getContext("2d"), lw = 196, lh = 426, sc = 2, art = null, raf = 0, t0 = performance.now(), press = null, down = false, done = false, parts = [], caught = false, set = false, shk = 0, last = 0, playW = 148, crowd = [], lastT = 0, K = null, catchPt = null, gy0 = 0, gx0 = 0, gw = 0, gh = 0, mos = null, hitDone = false;
     var kicker = new Image(); kicker.src = o.sprite || "/img/dd-kicker.webp";
