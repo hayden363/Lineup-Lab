@@ -410,6 +410,9 @@ def load_pfr_crosswalk(force=False):
     return _disk_cached("pfr_crosswalk", "live", fetch, force=force)
 
 
+PLAYERS_CSV = "https://github.com/nflverse/nflverse-data/releases/download/players/players.csv.gz"
+
+
 def load_player_status(force=False):
     """Current roster status (Active/Retired/Reserve/Cut/etc.) for every
     player nflverse tracks — nflverse's players master file, refreshed on
@@ -420,8 +423,9 @@ def load_player_status(force=False):
     someone who's actually left the league. Keyed by gsis_id (== our
     player_id everywhere else in this app)."""
     def fetch():
-        import nfl_data_py as nfl
-        df = nfl.import_players()
+        # Not nfl_data_py.import_players(): it reads the 140 MB parquet to give back three columns, which peaked about
+        # 500 MB on a 512 MB server. This is the same release as a CSV under 3 MB, read for those columns only.
+        df = pd.read_csv(PLAYERS_CSV, usecols=["gsis_id", "display_name", "status"])
         print(f"[data] fetched player status: {len(df)} rows")
         return df[["gsis_id", "display_name", "status"]].dropna(subset=["gsis_id"])
 
