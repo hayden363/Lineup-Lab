@@ -42,7 +42,8 @@ class ExplainTests(unittest.TestCase):
             # a stated effect must be the model's own multiplier, never an invented one
             if d["label"] == "Usage vs results":
                 self.assertIsNone(d["effect_pct"])
-        self.assertGreater(out["backtest"]["games"], 10000)
+        # no accuracy figure: nothing in the repo measures the number this card shows (model + consensus + matchup)
+        self.assertNotIn("backtest", out)
 
     def test_bye_week_player_has_no_projection(self):
         pid = self.healthy_wr(True)

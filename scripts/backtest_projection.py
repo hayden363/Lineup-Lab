@@ -10,7 +10,7 @@ times (1 + half the recency-weighted form, capped at +/-40%). The live FORM also
 blends in play-by-play EPA, which is not rebuilt here, so this is a close proxy.
 
 Also prints how a more recency-heavy blend does, on everyone and on players who
-are running hot, which is the check behind engine/tools.BACKTEST.
+are running hot. It measures that older formula, not today's blended projection, so the app does not quote it.
 """
 import sys
 import warnings

@@ -21,6 +21,8 @@ services:
     # nflverse outage would fail our deploy. /healthz is pure liveness.
     healthCheckPath: /healthz
     buildCommand: pip install -r requirements.txt
+    # --forwarded-allow-ips=* is what makes https (and so Secure cookies) visible behind Render's proxy. It also
+    # makes request.client the visitor's own X-Forwarded-For, so limits read engine/security.client_ip instead.
     startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips=*
     envVars:
       - key: PYTHON_VERSION

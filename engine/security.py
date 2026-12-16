@@ -4,6 +4,7 @@ SECURITY HELPERS — the pieces of account and request safety that do not need a
   public_base_url     the origin used in emails and OAuth redirects. Never taken blindly from the Host header: a
                       forged Host on "forgot password" would otherwise mail the victim a reset link to the attacker's site.
   same_origin         the Origin/Referer check for state-changing requests (defence in depth on top of SameSite=Lax).
+  client_ip           the visitor's address, for rate limits and audit lines. Never one the visitor can pick.
   AccountThrottle     failed-login counter per account, so credential stuffing spread over many IPs still stops.
   check_password      length and common-password rules (bcrypt only reads the first 72 bytes).
   hash_token          sessions and one-time links are stored as a SHA-256 of the token, so a database leak is not a
@@ -12,6 +13,7 @@ SECURITY HELPERS — the pieces of account and request safety that do not need a
 """
 
 import hashlib
+import ipaddress
 import os
 import re
 import threading
@@ -44,6 +46,19 @@ def public_base_url(request_base_url):
     if origin and _host_is_ours(urlparse(origin).netloc):
         return origin
     return DEFAULT_BASE_URL
+
+
+def client_ip(request):
+    """Who to count a request against. On Render the start command trusts every forwarding proxy, so uvicorn's
+    request.client is the FIRST X-Forwarded-For entry, which the visitor types himself. Render's edge is Cloudflare,
+    which writes CF-Connecting-IP on every request and refuses one that arrives with it already set, so that is the
+    real address there. Anywhere else the header is the visitor's to choose and the connection's address is used."""
+    if os.environ.get("RENDER"):                                # set by Render on its services
+        try:
+            return str(ipaddress.ip_address(request.headers.get("cf-connecting-ip", "").strip()))
+        except ValueError:
+            pass
+    return request.client.host if request.client else "unknown"
 
 
 def same_origin(headers, host):

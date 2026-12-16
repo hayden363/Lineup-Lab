@@ -2279,11 +2279,6 @@ def waiver_wire(positions=None, rostered_ids=None, season=None, scoring=None, li
     return {"season": bundle["season"], "available": out}
 
 
-# Out-of-sample error of the projection formula, measured by scripts/backtest_projection.py on
-# every QB/RB/WR/TE game from 2016-2024 (each prediction uses only earlier games).
-BACKTEST = {"mae": 5.15, "games": 32004, "seasons": "2016-2024"}
-
-
 RECENT_FORM_GAMES = 4
 
 
@@ -2302,7 +2297,7 @@ def projection_explain(player_id, scoring=None, season=None):
     out = {"player_id": player_id, "name": p.get("player_display_name"), "position": p["position"],
            "team": p.get("recent_team"), "week": p.get("week"), "opponent": p.get("opponent"),
            "on_bye": bool(p.get("on_bye")), "out": bool(o.get("out")), "out_reason": o.get("reason"),
-           "injury_status": p.get("injury_status"), "backtest": BACKTEST, "drivers": []}
+           "injury_status": p.get("injury_status"), "drivers": []}
     if out["out"]:
         return out
     out.update({"expected": o["mean"], "typical": o["p50"], "floor": o["p10"], "ceiling": o["p90"],

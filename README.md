@@ -84,7 +84,7 @@ PPR), or individual point values (`&reception=0.5&pass_td=6&...`).
 - `POST /api/teams/lookup` — paste a Sleeper OR ESPN league URL/ID (`platform: "sleeper" | "espn"`), get back its teams to pick from
 - `GET /api/sleeper/{league_id}` — sync a public Sleeper league's scoring + rosters + avatars
 - `GET /api/espn/{league_id}?year=N` — sync an ESPN league (public works signed out; a private one needs your own `espn_s2`/`SWID` from Settings) — a verification/test endpoint for now, see Roadmap
-- `POST /api/refresh` — force-refetch all data, bypassing the disk cache and re-checking for a newly published season (also runs automatically every `REFRESH_INTERVAL_HOURS`, default 24 — see [engine/refresh_scheduler.py](engine/refresh_scheduler.py))
+- `POST /api/refresh` — signed-in only, once per 10 minutes: force-refetch all data, bypassing the disk cache and re-checking for a newly published season (also runs automatically every `REFRESH_INTERVAL_HOURS`, default 24 — see [engine/refresh_scheduler.py](engine/refresh_scheduler.py))
 
 ## Data freshness — what's actually live vs. a snapshot
 

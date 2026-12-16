@@ -1880,7 +1880,6 @@ function explainHtml(d) {
       <span class="wp-mark" aria-hidden="true">${mark(x.direction)}</span>
       <div><div class="wp-dl"><b>${esc(x.label)}</b>${x.effect_pct != null && Math.abs(x.effect_pct) >= 1 ? `<span class="wp-eff">${x.effect_pct > 0 ? "+" : ""}${esc(x.effect_pct)}%</span>` : ""}</div>
       <div class="wp-dt">${esc(x.text)}</div>${x.detail ? `<div class="wp-dd">${esc(x.detail)}</div>` : ""}</div></li>`).join("");
-  const b = d.backtest;
   return `<div class="wp-card">${head}
     <div class="wp-top">
       <div class="wp-big"><span class="wp-num">${FMT.d1(d.expected)}</span><span class="wp-unit">expected points</span></div>
@@ -1890,7 +1889,7 @@ function explainHtml(d) {
     <div class="wp-legend"><span><i class="k-band"></i>Floor to ceiling (9 in 10 weeks)</span><span><i class="k-typ"></i>Typical</span><span><i class="k-exp"></i>Expected</span></div>
     <div class="wp-why">What moved it</div>
     <ul class="wp-drivers">${drivers}</ul>
-    <div class="wp-trust">Weekly scoring is noisy: across ${b.games.toLocaleString()} real games (${esc(b.seasons)}), this method missed by about ${Math.round(b.mae)} points a week on average. The range above is the honest picture; the big number is its average. Built from real NFL data and your league's scoring, nothing simulated or guessed.</div>
+    <div class="wp-trust">Weekly scoring is noisy. The range above is the honest picture; the big number is its average. Built from real NFL data and your league's scoring, nothing simulated or guessed.</div>
   </div>`;
 }
 

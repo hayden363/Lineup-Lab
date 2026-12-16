@@ -16,8 +16,8 @@ SECURITY POSTURE (see README for the full writeup):
   - httponly + SameSite=Lax session cookies, auto-`Secure` when served over https
   - ESPN cookies encrypted at rest (engine/crypto.py), never echoed back to the client
   - rate limiting on auth endpoints (login/signup/resend/forgot-password/
-    reset-password) and on unauthenticated-but-expensive ones (refresh,
-    per-player news) so a public launch isn't wide open to abuse
+    reset-password) and on expensive ones (refresh, which also needs sign-in,
+    and per-player news) so a public launch isn't wide open to abuse
   - standard hardening response headers (nosniff, frame-deny, referrer policy)
   - no wildcard CORS — this process serves its own frontend, same-origin only
   - parameterized SQL everywhere (see engine/db.py); no string-built queries
@@ -234,7 +234,7 @@ _RATE_BUCKETS: Dict[str, deque] = defaultdict(deque)
 
 def rate_limit(key_prefix: str, limit: int, window_seconds: int):
     def dep(request: Request):
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = security.client_ip(request)
         key = f"{key_prefix}:{client_ip}"
         now = time.time()
         bucket = _RATE_BUCKETS[key]
@@ -261,12 +261,13 @@ oauth_rate_limit = rate_limit("oauth", limit=15, window_seconds=5 * 60)
 reset_rate_limit = rate_limit("reset", limit=10, window_seconds=15 * 60)
 # /api/refresh force-refetches everything (nflverse weekly stats, full
 # play-by-play, NGS, schedule, snap counts — real network I/O, several
-# seconds of work) and had NO auth or limit at all before a public
-# launch made that a real concern: unauthenticated + unlimited meant
-# anyone could hammer it into a self-inflicted DoS / upstream-rate-limit
-# problem. POST /api/refresh still works for anyone within this budget —
-# it was never meant to be a privileged endpoint, just a bounded one.
+# seconds of work). It needs a signed-in account, each address gets a few
+# tries, and api_refresh itself does the work at most once per
+# REFRESH_MIN_GAP however many people ask. The nightly refresh does not come
+# through here (engine/refresh_scheduler.py calls load_bundle directly).
 refresh_rate_limit = rate_limit("refresh", limit=3, window_seconds=10 * 60)
+REFRESH_MIN_GAP = 10 * 60
+_LAST_REFRESH = {"at": 0.0}
 # Player news can trigger a real Anthropic API call per distinct player
 # (see engine/news.py's ai_summary_for_player — cached per player, but
 # the cache doesn't stop someone from cycling through many different
@@ -435,13 +436,13 @@ def resend_verification(request: Request, user=Depends(require_user)):
 def login(req: LoginRequest, request: Request, response: Response):
     key = (req.identifier or "").strip().lower()[:100]
     if _login_throttle.blocked(key):
-        security.audit("login_locked", ip=request.client.host if request.client else None)
+        security.audit("login_locked", ip=security.client_ip(request))
         raise HTTPException(429, "Too many failed attempts for this account. Wait 15 minutes or reset your password.")
     try:
         user = db.authenticate(req.identifier, req.password)
     except db.AuthError as e:
         _login_throttle.fail(key)
-        security.audit("login_failed", ip=request.client.host if request.client else None)
+        security.audit("login_failed", ip=security.client_ip(request))
         raise HTTPException(401, str(e))
     _login_throttle.clear(key)
     security.audit("login_ok", user_id=user["id"])
@@ -1049,9 +1050,14 @@ def api_team_next(team: str):
 
 
 @app.post("/api/refresh", dependencies=[Depends(refresh_rate_limit)])
-def api_refresh():
-    """Force-refetch all data (bypasses the disk cache)."""
-    bundle = load_bundle(force=True)
+def api_refresh(user=Depends(require_user)):
+    """Force-refetch all data (bypasses the disk cache). Signed-in accounts only; a second ask within
+    REFRESH_MIN_GAP gets the data that was just fetched."""
+    with FLIGHT.hold("refresh"):
+        recent = time.time() - _LAST_REFRESH["at"] < REFRESH_MIN_GAP
+        bundle = load_bundle(force=not recent)
+        if not recent:
+            _LAST_REFRESH["at"] = time.time()
     return {"status": "refreshed", "season": bundle["season"]}
 
 
