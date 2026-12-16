@@ -117,6 +117,19 @@ def target_week(schedule, now=None):
     return int(s["week"].max())
 
 
+def claim_week(schedule, now=None):
+    """The week a waiver claim placed now is for. The rest of the app flips to a new "this week" at midnight Wednesday,
+    but claims run Wednesday at 3 AM for the NEXT games, so on Monday and Tuesday waivers already look at the coming
+    week (the week the app will call "this week" on Wednesday) instead of the one that was just played."""
+    now = (now or dt.datetime.now(ET)).astimezone(ET)
+    if now.weekday() < profile.WEEK_FLIP_WEEKDAY:                 # Monday or Tuesday
+        wednesday = (now + dt.timedelta(days=profile.WEEK_FLIP_WEEKDAY - now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        week = target_week(schedule, wednesday)
+        if week is not None:
+            return week
+    return target_week(schedule, now)
+
+
 # ---------------------------------------------------------------- usage ----
 def _points_settings(scoring):
     return scoring if isinstance(scoring, ScoringSettings) else ScoringSettings.from_dict(scoring or {}) \
@@ -571,7 +584,7 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
     settings from ESPN instead of Sleeper."""
     bundle = load_bundle()
     schedule = bundle["schedule"]
-    week = target_week(schedule, now)
+    week = claim_week(schedule, now)
     byes = profile.bye_weeks(schedule)
     pool, logs = cached_pool(scoring, bundle)
     pool = pool.copy()

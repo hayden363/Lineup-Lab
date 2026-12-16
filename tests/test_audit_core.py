@@ -95,3 +95,26 @@ class TradeFinderTests(unittest.TestCase):
         earlier = T._diagnostics({"players": mine}, opp, [mine[0]], get, [], [], [], [], 0.0, 0.0, [], [], "Unknown", 9)["user_roster_cons"]
         self.assertNotIn("bye", later)
         self.assertIn("week 11 bye", earlier)
+
+
+class ClaimWeekTests(unittest.TestCase):
+    SCHED = pd.DataFrame({"game_type": "REG", "week": [14, 14, 15, 15],
+                          "gameday": ["2026-12-10", "2026-12-14", "2026-12-17", "2026-12-20"]})
+
+    def at(self, y, m, d, h=12):
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+        return dt.datetime(y, m, d, h, tzinfo=ZoneInfo("America/New_York"))
+
+    def test_monday_and_tuesday_look_at_the_week_the_next_claims_are_for(self):
+        for day in (14, 15):                          # Mon Dec 14, Tue Dec 15
+            self.assertEqual(waivers.target_week(self.SCHED, self.at(2026, 12, day)), 14)   # the rest of the app: still week 14
+            self.assertEqual(waivers.claim_week(self.SCHED, self.at(2026, 12, day)), 15)
+
+    def test_the_rest_of_the_week_matches_the_apps_wednesday_rule(self):
+        for day, week in ((16, 15), (17, 15), (20, 15), (13, 14), (10, 14)):       # Wed, Thu, Sun, then the week before
+            self.assertEqual(waivers.claim_week(self.SCHED, self.at(2026, 12, day)), week)
+            self.assertEqual(waivers.claim_week(self.SCHED, self.at(2026, 12, day)), waivers.target_week(self.SCHED, self.at(2026, 12, day)))
+
+    def test_monday_of_the_final_week_stays_on_the_last_week(self):
+        self.assertEqual(waivers.claim_week(self.SCHED, self.at(2026, 12, 21)), 15)
