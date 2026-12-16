@@ -119,7 +119,12 @@ class EndpointTests(unittest.TestCase):
         self.assertIn('property="og:title"', page)
         self.assertNotIn("<script>x", page)
         self.assertIn("Alex challenged you", self.c.get("/play", params={"c": code, "n": "Alex"}).text)
-        self.assertNotIn("og:title", self.c.get("/play", params={"c": "junk", "n": "Alex"}).text)
+        junk = self.c.get("/play", params={"c": "junk", "n": "Alex"}).text
+        self.assertNotIn("challenged you", junk)                       # a bad code is the plain page...
+        self.assertEqual(junk.count('property="og:title"'), 1)         # ...which still has one link-preview card (c2)
+        self.assertIn('property="og:image"', junk)
+        self.assertIn('name="twitter:card"', junk)
+        self.assertEqual(self.c.get("/play", params={"c": code, "n": "Alex"}).text.count('property="og:title"'), 1)
 
     def test_page_loads_the_challenge_script_before_the_game(self):
         page = self.c.get("/play").text

@@ -2841,15 +2841,22 @@ def _challenge_name(raw: Optional[str]) -> str:
 
 @app.get("/play", include_in_schema=False)
 def _play_page(request: Request, c: Optional[str] = None, n: Optional[str] = None):
-    """A challenge link gets its own preview text, so the message it is sent in says who challenged you."""
+    """The page carries link-preview tags (a headline, a line and an image) so a group chat shows a card, not a bare
+    URL. A challenge link gets its own headline, so the message it is sent in says who challenged you."""
     got = dd_scores.verify_challenge(c) if c else None
-    if not got:
-        return FileResponse("static/play.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
-    title = html.escape(f"The Daily Drive: {_challenge_name(n)} challenged you", quote=True)
-    image = html.escape(security.public_base_url(request.base_url) + "/icons/icon-512.png", quote=True)
-    tags = (f'<meta property="og:title" content="{title}">\n'
-            '<meta property="og:description" content="Same 7 questions. Most yards wins.">\n'
-            f'<meta property="og:image" content="{image}">\n</head>')
+    if got:
+        title = f"The Daily Drive: {_challenge_name(n)} challenged you"
+        desc = "Same 7 questions. Most yards wins."
+    else:
+        title = "The Daily Drive: 7 football questions a day"
+        desc = "Name one player per play. The rarer your answer, the bigger the gain. Free daily football trivia from Lineup Lab."
+    base = security.public_base_url(request.base_url)
+    esc = lambda v: html.escape(v, quote=True)
+    tags = (f'<meta property="og:type" content="website">\n<meta property="og:site_name" content="Lineup Lab">\n'
+            f'<meta property="og:title" content="{esc(title)}">\n<meta property="og:description" content="{esc(desc)}">\n'
+            f'<meta property="og:image" content="{esc(base + "/icons/icon-512.png")}">\n'
+            f'<meta name="twitter:card" content="summary">\n<meta name="twitter:title" content="{esc(title)}">\n'
+            f'<meta name="twitter:description" content="{esc(desc)}">\n</head>')
     with open("static/play.html", encoding="utf-8") as f:
         page = f.read().replace("</head>", tags, 1)
     return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
