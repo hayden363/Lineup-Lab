@@ -232,6 +232,8 @@
       body = '<div class="lc' + (phase === "manual" ? " custom" : "") + '">' + board(lab.res) + "</div>";
     }
     host.innerHTML = body;
+    var old = document.getElementById("ss-suggestions");      // Toughest calls replaces the older closest-calls list
+    if (old && host.querySelector(".lc-call")) old.style.display = "none";
     if (lab.res && !lab.error && phase !== "roster" && phase !== "failed") animate(host, lab.res.week + "|" + lab.res.lineup.map(function (r) { return r.player_id || ""; }).join(","));
   };
 

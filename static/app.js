@@ -3342,7 +3342,8 @@ async function loadStartSitSuggestions(rosterRequest) {
     $("#startsit-roster-picker").replaceChildren(retryBox(why, loadStartSitTab));
   }
   list.innerHTML = (data.suggestions || []).map(ssSuggestCardHtml).join("");
-  if (list.children.length) wrap.style.display = "";
+  // The Lab's Choice "Toughest calls" now covers these; the old list only shows when that view has no calls to show.
+  if (list.children.length && !document.querySelector("#ss-hero .lc-call")) wrap.style.display = "";
   list.querySelectorAll(".ss-suggest-card").forEach((card) => card.addEventListener("click", () =>
     loadSuggestionIntoCompare(card.dataset.starter, card.dataset.bench)));
 }
