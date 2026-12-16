@@ -2155,6 +2155,20 @@ def _league_pvs(scoring, shape):
         return None
 
 
+def _valued_map(pool, values):
+    """{gsis id: name, position, team, headshot, projected points per game, trade value, tier} for every priced
+    player, so a page that holds only ids (My League's old rosters, trades, adds) can price them too."""
+    out = {}
+    for pid, r in pool.iterrows():
+        if pid in values:
+            st = r.get("injury_status")
+            out[pid] = {"name": r["player_display_name"], "position": r["position"], "team": r["recent_team"],
+                        "headshot_url": r.get("headshot_url"), "value": round(float(r["value"]), 1),
+                        "trade": values[pid]["trade"], "tier": values[pid]["tier"],
+                        "injury_status": st if isinstance(st, str) else None}
+    return out
+
+
 def _trade_setup(league_id, scoring=None, season=None):
     """Everything the trade engine needs for one Sleeper league: valued
     rosters (with records, weaknesses, usage, byes) and the league context."""
@@ -2180,7 +2194,7 @@ def _trade_setup(league_id, scoring=None, season=None):
     slots = [s for s in roster_positions if s in lineup_layer.ELIGIBLE and s not in ("K", "DEF", "D/ST")]
     trade_engine.annotate(rosters, slots)
     ctx = {"slots": slots, "profile": trade_engine.depth_profile(shape), "teams": shape["teams"],
-           "starters": shape["starters"], "week": _next_unplayed_week(bundle["schedule"])}
+           "starters": shape["starters"], "week": _next_unplayed_week(bundle["schedule"]), "valued": _valued_map(pool, values)}
     return bundle, rosters, ctx
 
 
@@ -2218,7 +2232,7 @@ def _trade_setup_espn(league_id, scoring=None, season=None, year=None, espn_s2=N
     slots = [s for s in roster_positions if s in lineup_layer.ELIGIBLE and s not in ("K", "DEF", "D/ST")]
     trade_engine.annotate(rosters, slots)
     ctx = {"slots": slots, "profile": trade_engine.depth_profile(shape), "teams": shape["teams"],
-           "starters": shape["starters"], "week": _next_unplayed_week(bundle["schedule"])}
+           "starters": shape["starters"], "week": _next_unplayed_week(bundle["schedule"]), "valued": _valued_map(pool, values)}
     return bundle, rosters, ctx
 
 

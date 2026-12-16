@@ -63,6 +63,7 @@ from engine import stats_api
 from engine import espn as espn_layer
 from engine import external_projections as external_projections_layer
 from engine import league_trades as league_trades_layer
+from engine import my_league as my_league_layer
 from engine import boxscore as boxscore_layer
 from engine import mock_draft
 from engine import campaigns as campaigns_layer
@@ -1978,6 +1979,26 @@ def api_league_trades(seen: str = Query("", description="comma-separated trade i
     return _clean({"trades": trades})
 
 
+@app.get("/api/league/overview")
+def api_league_overview(refresh: bool = Query(False, description="skip the 5-minute cache"), user=Depends(require_user)):
+    """Everything the My League tab shows for the user's active league (standings, playoff picture, power
+    rankings, teams, activity, weekly recap, trade look-back), built by engine/my_league.py. Sections the league's
+    platform can't supply come back as {available: false, reason}."""
+    active = db.get_active_team(user["id"])
+    if not active:
+        raise HTTPException(400, "connect a league in Settings first")
+    try:
+        if active.get("platform") == "espn":
+            espn_s2, swid = db.get_espn_secrets(user["id"])
+            league = espn_layer.get_league(active["league_id"], espn_layer.resolve_year(), espn_s2, swid)
+            data = my_league_layer.build_espn(active["league_id"], active.get("roster_id"), league, espn_s2, swid, force=refresh)
+        else:
+            data = my_league_layer.build_sleeper(active["league_id"], active.get("roster_id"), force=refresh)
+    except Exception as e:
+        raise _league_http_error(e, "load your league")
+    return _clean(data)
+
+
 # --------------------------------------------------------------------- draft ----
 @app.get("/api/myteam/drafts")
 def api_my_drafts(user=Depends(require_user)):
@@ -2402,7 +2423,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)
@@ -2411,6 +2432,11 @@ for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "
 @app.get("/style.css", include_in_schema=False)
 def _style_css():
     return FileResponse("static/style.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/league.css", include_in_schema=False)
+def _league_css():
+    return FileResponse("static/league.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/game-center.css", include_in_schema=False)
