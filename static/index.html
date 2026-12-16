@@ -20,6 +20,7 @@
   <script src="/theme-boot.js"></script>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/game-center.css">
+  <link rel="stylesheet" href="/mockdraft.css">
 </head>
 <body class="auth-pending">
   <div class="bg-grid"></div>
@@ -107,6 +108,10 @@
       <button class="nav-item" data-tab="board">
         <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9M10 16V4M16 16v-6"/></svg></span>
         <span class="nav-label">Big Board</span>
+      </button>
+      <button class="nav-item" data-tab="mockdraft">
+        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="12" height="14" rx="1.5"/><path d="M8 2.5h4v2H8zM7 9h6M7 12h6M7 15h3"/></svg></span>
+        <span class="nav-label">Mock Draft</span>
       </button>
       <button class="nav-item" data-tab="news">
         <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M6 7.5h8M6 10.5h8M6 13.5h5"/></svg></span>
@@ -373,6 +378,14 @@
       <div id="wv-gaps" class="hint"></div>
     </section>
 
+    <section id="tab-mockdraft" style="display:none">
+      <div class="page-header">
+        <h1>Mock Draft</h1>
+        <p>2027 NFL Draft, round 1.</p>
+      </div>
+      <div id="md-root"></div>
+    </section>
+
     <section id="tab-news" style="display:none">
       <div class="page-header">
         <h1>News</h1>
@@ -546,6 +559,7 @@
   <script src="/ss-team.js"></script>
   <script src="/team-page.js"></script>
   <script src="/live.js"></script>
+  <script src="/mockdraft.js"></script>
   <script src="/app.js"></script>
   <script src="/chat.js"></script>
 </body>
