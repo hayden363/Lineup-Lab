@@ -51,14 +51,18 @@
       // the bowl: a dark wall with rows of fans that get bigger, brighter and sharper toward the field
       var top = hz - bowl, bg = f.createLinearGradient(0, top - 20, 0, hz); bg.addColorStop(0, "#050c18"); bg.addColorStop(1, "#0a1f2a");
       f.fillStyle = bg; for (x = -M; x < W + M; x += 3) { var e = Math.pow((x - W / 2) / (W / 2), 2); f.fillRect(x, top - 26 * e - 4, 3, bowl + 30 * e + 6); }
-      var rows = Math.round(bowl / 6), cols = ["#25a161", "#34d399", "#dde6e8", "#8fa3ad", "#16603f", "#c68a5c", "#f5c26b"];
+      // the crowd, out of focus: soft discs of colour (jerseys, faces, phones) that grow, brighten and sharpen toward the field, plus bokeh rings and flash bulbs
+      var rows = Math.round(bowl / 4.2), cols = ["#25a161", "#34d399", "#dde6e8", "#8fa3ad", "#16603f", "#c68a5c", "#f5c26b", "#e8f6ee"], discs = {};
+      function disc(col) { if (discs[col]) return discs[col]; var d = mk(32, 32), q = d.getContext("2d"), g = q.createRadialGradient(16, 16, 0, 16, 16, 16); g.addColorStop(0, col); g.addColorStop(0.45, col); g.addColorStop(1, "rgba(0,0,0,0)"); q.fillStyle = g; q.fillRect(0, 0, 32, 32); q.globalCompositeOperation = "destination-in"; var m = q.createRadialGradient(16, 16, 0, 16, 16, 16); m.addColorStop(0, "rgba(0,0,0,1)"); m.addColorStop(0.5, "rgba(0,0,0,.8)"); m.addColorStop(1, "rgba(0,0,0,0)"); q.fillStyle = m; q.fillRect(0, 0, 32, 32); return (discs[col] = d); }
       for (j = 0; j < rows; j++) {
-        var k = j / rows, s = 1 + 2.6 * k, yy = top + 4 + k * (bowl - 10);
-        for (x = r() * s; x < W + M; x += s * 2.1) { var ee = Math.pow((x - W / 2) / (W / 2), 2); f.fillStyle = cols[(r() * cols.length) | 0]; f.globalAlpha = (0.14 + 0.5 * k) * (0.5 + r() * 0.7); f.fillRect(x, yy - 24 * ee * (1 - k * 0.4), s * 1.5, s * 1.7); }
-        if (j % 6 === 5) { f.globalAlpha = 0.6; f.fillStyle = "#050c18"; f.fillRect(-M, yy + s * 1.6, W + 2 * M, 2 + k * 2); }   // tier gaps
+        var k = j / rows, s = 1.3 + 3.4 * k, yy = top + 4 + k * (bowl - 10);
+        for (x = r() * s; x < W + M; x += s * 1.25) { var ee = Math.pow((x - W / 2) / (W / 2), 2), cc = cols[(r() * cols.length) | 0], rr = s * (0.7 + r() * 0.6), cy = yy - 24 * ee * (1 - k * 0.4); f.globalAlpha = (0.16 + 0.5 * k) * (0.45 + r() * 0.75); f.drawImage(disc(cc), x - rr, cy - rr, rr * 2, rr * 2);
+          if (k > 0.55 && r() > 0.93) { f.globalAlpha = 0.22; f.strokeStyle = cc; f.lineWidth = 0.8; f.beginPath(); f.arc(x, cy, rr * 1.5, 0, TAU); f.stroke(); } }
+        if (j % 9 === 8) { f.globalAlpha = 0.5; f.fillStyle = "#050c18"; f.fillRect(-M, yy + s * 1.2, W + 2 * M, 2 + k * 3); }   // tier gaps
       }
+      f.globalAlpha = 0.5; var soft = f.createLinearGradient(0, top, 0, hz); soft.addColorStop(0, "rgba(5,12,24,.55)"); soft.addColorStop(1, "rgba(5,12,24,0)"); f.fillStyle = soft; f.fillRect(-M, top - 20, W + 2 * M, bowl + 20);
       f.globalAlpha = 1; var hzG = f.createLinearGradient(0, hz - 44, 0, hz); hzG.addColorStop(0, "rgba(52,211,153,0)"); hzG.addColorStop(1, "rgba(124,242,166,.38)"); f.fillStyle = hzG; f.fillRect(-M, hz - 44, W + 2 * M, 44);
-      flash = []; for (i = 0; i < 16; i++) flash.push([r() * W, top + 8 + r() * bowl * 0.8, r() * 6, 1 + r() * 1.6]);
+      flash = []; for (i = 0; i < 26; i++) flash.push([r() * W, top + 8 + r() * bowl * 0.8, r() * 6, 1 + r() * 1.6]);
       // ---- near layer: the turf, striped, with yard lines running into the distance (drifts most)
       near = mk((W + 2 * M) * D, (H - hz + 2 * M) * D); var n = near.getContext("2d"); n.scale(D, D); n.translate(M, -hz + M);
       var rowsN = Math.ceil((H - hz) * 1.0), dep = function (u) { return 1 / (u + 0.07); };
@@ -82,20 +86,25 @@
       G.tagY = G.ly + G.lh + 6; motes = []; for (i = 0; i < (wide ? 46 : 30); i++) motes.push([r() * W, r() * H, 0.4 + r() * 1.5, 6 + r() * 16, r() * TAU]);
       return G;
     }
-    function ball(bw) {       // a lit leather football, long axis horizontal: spheroid shading, white stripes, laces, rim light
-      var a = bw / 2, b = a * 0.5, pad = 14, cvb = mk((bw + pad * 2) * D, (b * 2 + pad * 2) * D), x = cvb.getContext("2d"); x.scale(D, D); x.translate(a + pad, b + pad);
-      function shape() { x.beginPath(); x.moveTo(-a, 0); x.bezierCurveTo(-a * 0.6, -b * 1.34, a * 0.6, -b * 1.34, a, 0); x.bezierCurveTo(a * 0.6, b * 1.34, -a * 0.6, b * 1.34, -a, 0); x.closePath(); }
-      shape(); var g = x.createRadialGradient(-a * 0.3, -b * 0.55, b * 0.1, -a * 0.05, 0, a * 1.05); g.addColorStop(0, "#f0a566"); g.addColorStop(0.28, "#c9773f"); g.addColorStop(0.65, "#813a1a"); g.addColorStop(1, "#1c0a05"); x.fillStyle = g; x.fill();
+    function ball(bw) {       // a lit leather football, long axis horizontal: a symmetric prolate spheroid, key light from above-left, green bounce from the turf
+      var a = bw / 2, b = a * 0.5, pad = 14, cvb = mk((bw + pad * 2) * D, (b * 2 + pad * 2) * D), x = cvb.getContext("2d"), i; x.scale(D, D); x.translate(a + pad, b + pad);
+      function prof(u) { return b * Math.pow(Math.max(0, 1 - u * u), 0.7); }
+      function shape() { x.beginPath(); for (i = -48; i <= 48; i++) { var u = i / 48; x[i === -48 ? "moveTo" : "lineTo"](u * a, -prof(u)); } for (i = 48; i >= -48; i--) { var v = i / 48; x.lineTo(v * a, prof(v)); } x.closePath(); }
+      shape(); var g = x.createLinearGradient(0, -b, 0, b); g.addColorStop(0, "#e8a266"); g.addColorStop(0.3, "#c2703a"); g.addColorStop(0.62, "#8a4120"); g.addColorStop(1, "#3a1708"); x.fillStyle = g; x.fill();
       x.save(); shape(); x.clip();
-      x.fillStyle = "rgba(0,0,0,.12)"; for (var i = 0; i < 260; i++) { x.fillRect((Math.sin(i * 12.9) * 0.5 + 0.5) * a * 2 - a, (Math.sin(i * 78.2) * 0.5 + 0.5) * b * 2 - b, 1.2, 1.2); }   // leather pebble
-      [-0.62, 0.62].forEach(function (k) { x.fillStyle = "#f4f4ee"; x.beginPath(); x.moveTo(a * k - a * 0.035, -b * 1.1); x.quadraticCurveTo(a * (k - 0.07 * Math.sign(k)), 0, a * k - a * 0.035, b * 1.1); x.lineTo(a * k + a * 0.045, b * 1.1); x.quadraticCurveTo(a * (k - 0.03 * Math.sign(k)), 0, a * k + a * 0.045, -b * 1.1); x.fill(); x.fillStyle = "rgba(0,0,0,.25)"; x.fillRect(a * k + a * 0.045 * Math.sign(k) * 0, -b * 1.1, 0, 0); });
-      x.strokeStyle = "#f4f4ee"; x.lineCap = "round"; x.lineWidth = Math.max(2.4, a * 0.03); x.beginPath(); x.moveTo(-a * 0.3, -b * 0.34); x.lineTo(a * 0.3, -b * 0.34); x.stroke();
-      x.lineWidth = Math.max(1.8, a * 0.022); for (i = -4; i <= 4; i++) { x.beginPath(); x.moveTo(i * a * 0.062, -b * 0.5); x.lineTo(i * a * 0.062 + a * 0.012, -b * 0.18); x.stroke(); }
-      var sh = x.createLinearGradient(0, -b, 0, b); sh.addColorStop(0, "rgba(255,255,255,.28)"); sh.addColorStop(0.35, "rgba(255,255,255,0)"); sh.addColorStop(0.7, "rgba(0,0,0,.2)"); sh.addColorStop(1, "rgba(0,0,0,.55)"); x.fillStyle = sh; x.fillRect(-a, -b * 1.4, a * 2, b * 2.8);
-      var rim = x.createLinearGradient(a * 0.3, b, a * 0.9, -b * 0.2); rim.addColorStop(0, "rgba(52,211,153,0)"); rim.addColorStop(1, "rgba(124,242,166,.5)"); x.strokeStyle = rim; x.lineWidth = 7; shape(); x.stroke();
+      var e = x.createLinearGradient(-a, 0, a, 0); e.addColorStop(0, "rgba(20,6,2,.55)"); e.addColorStop(0.2, "rgba(20,6,2,0)"); e.addColorStop(0.8, "rgba(20,6,2,0)"); e.addColorStop(1, "rgba(20,6,2,.55)"); x.fillStyle = e; x.fillRect(-a, -b, a * 2, b * 2);   // both ends fall away equally
+      x.fillStyle = "rgba(0,0,0,.11)"; for (i = 0; i < 300; i++) x.fillRect((Math.sin(i * 12.9) * 0.5 + 0.5) * a * 2 - a, (Math.sin(i * 78.2) * 0.5 + 0.5) * b * 2 - b, 1.2, 1.2);   // leather pebble
+      [-1, 1].forEach(function (sd) {   // the two white bands, mirrored, curving round the body
+        var x0 = sd * a * 0.6, w = a * 0.07, bow = sd * a * 0.045; x.fillStyle = "#f6f6f0"; x.beginPath(); x.moveTo(x0 - w / 2, -b * 1.1); x.quadraticCurveTo(x0 - w / 2 + bow * 2, 0, x0 - w / 2, b * 1.1); x.lineTo(x0 + w / 2, b * 1.1); x.quadraticCurveTo(x0 + w / 2 + bow * 2, 0, x0 + w / 2, -b * 1.1); x.fill();
+        x.fillStyle = "rgba(0,0,0,.18)"; x.beginPath(); x.moveTo(x0 + w / 2, -b * 1.1); x.quadraticCurveTo(x0 + w / 2 + bow * 2, 0, x0 + w / 2, b * 1.1); x.lineTo(x0 + w / 2 + 1.5, b * 1.1); x.quadraticCurveTo(x0 + w / 2 + 1.5 + bow * 2, 0, x0 + w / 2 + 1.5, -b * 1.1); x.fill(); });
+      x.strokeStyle = "rgba(40,16,6,.55)"; x.lineCap = "round"; x.lineWidth = Math.max(3.2, a * 0.036); x.beginPath(); x.moveTo(-a * 0.3, -b * 0.34); x.lineTo(a * 0.3, -b * 0.34); x.stroke();   // lace seam + shadow, then the laces
+      x.strokeStyle = "#f6f6f0"; x.lineWidth = Math.max(2.2, a * 0.026); x.beginPath(); x.moveTo(-a * 0.29, -b * 0.35); x.lineTo(a * 0.29, -b * 0.35); x.stroke();
+      x.lineWidth = Math.max(1.8, a * 0.022); for (i = -4; i <= 4; i++) { x.beginPath(); x.moveTo(i * a * 0.062, -b * 0.52); x.lineTo(i * a * 0.062, -b * 0.18); x.stroke(); }
+      var sh = x.createLinearGradient(0, -b, 0, b); sh.addColorStop(0, "rgba(255,255,255,.26)"); sh.addColorStop(0.32, "rgba(255,255,255,0)"); sh.addColorStop(0.7, "rgba(0,0,0,.16)"); sh.addColorStop(1, "rgba(0,0,0,.5)"); x.fillStyle = sh; x.fillRect(-a, -b * 1.4, a * 2, b * 2.8);
+      var bn = x.createLinearGradient(0, b * 0.4, 0, b); bn.addColorStop(0, "rgba(52,211,153,0)"); bn.addColorStop(1, "rgba(124,242,166,.32)"); x.fillStyle = bn; x.fillRect(-a, b * 0.4, a * 2, b * 0.7);   // green bounce light off the turf
       x.restore();
-      x.save(); x.rotate(-0.12); var sp = x.createRadialGradient(-a * 0.32, -b * 0.62, 0, -a * 0.32, -b * 0.62, a * 0.36); sp.addColorStop(0, "rgba(255,244,225,.85)"); sp.addColorStop(0.4, "rgba(255,235,205,.22)"); sp.addColorStop(1, "rgba(255,235,205,0)"); x.fillStyle = sp; x.scale(1.5, 0.6); x.beginPath(); x.arc(-a * 0.32 / 1.5, -b * 0.62 / 0.6, a * 0.36, 0, TAU); x.fill(); x.restore();
-      x.strokeStyle = "rgba(2,6,7,.9)"; x.lineWidth = 2; shape(); x.stroke();
+      x.save(); var sp = x.createRadialGradient(0, 0, 0, 0, 0, a * 0.42); sp.addColorStop(0, "rgba(255,244,225,.7)"); sp.addColorStop(0.45, "rgba(255,235,205,.18)"); sp.addColorStop(1, "rgba(255,235,205,0)"); x.fillStyle = sp; x.translate(-a * 0.16, -b * 0.6); x.scale(1.7, 0.34); x.beginPath(); x.arc(0, 0, a * 0.42, 0, TAU); x.fill(); x.restore();
+      x.strokeStyle = "rgba(2,6,7,.92)"; x.lineWidth = 2; x.lineJoin = "round"; shape(); x.stroke();
       return cvb;
     }
     function logo(lw) {       // LINEUP in extruded broadcast type over a green LAB slab
@@ -119,12 +128,12 @@
       c.drawImage(near, -M + dx * 1.4, hz - M + dy, near.width / D, near.height / D);
       c.globalCompositeOperation = "lighter";            // floodlight bloom and lens streaks breathe
       for (i = 0; i < lights.length; i++) { var L = lights[i], p = 0.8 + 0.2 * Math.sin(t * 1.3 + i * 2); glow(c, L[0] + dx * 0.5, L[1], 150 * p, "150,255,200", 0.28); c.fillStyle = "rgba(220,255,235," + 0.16 * p + ")"; c.fillRect(L[0] - W * 0.34 + dx * 0.5, L[1] - 1, W * 0.68, 2); }
-      for (i = 0; i < flash.length; i++) { var q = flash[i], a = Math.sin(t * (1.3 + q[2] * 0.4) + q[2] * 9); if (a > 0.93) { glow(c, q[0] + dx * 0.5, q[1], 9 * q[3], "255,255,255", 0.9); } }
+      for (i = 0; i < flash.length; i++) { var q = flash[i], a = Math.sin(t * (1.3 + q[2] * 0.4) + q[2] * 9); if (a > 0.9) { var fa = (a - 0.9) * 10, fx = q[0] + dx * 0.5; glow(c, fx, q[1], 13 * q[3], "255,255,255", 0.95 * fa); c.fillStyle = "rgba(255,255,255," + 0.5 * fa + ")"; c.fillRect(fx - 9 * q[3], q[1] - 0.5, 18 * q[3], 1); c.fillRect(fx - 0.5, q[1] - 6 * q[3], 1, 12 * q[3]); } }
       c.globalCompositeOperation = "source-over";
       var bob = Math.sin(t * 1.5) * 6, bx = G.bx - dx * 0.7, by = G.by + bob - 8, sc = 1 - bob * 0.004;     // contact shadow on the turf tightens as the ball rises
       var shy = G.by + ballC.height / D * 0.34 + 14 + dy; c.save(); c.translate(bx, shy); c.scale(1, 0.16); glow(c, 0, 0, G.bw * 0.62 * (1 + bob * 0.006), "0,8,4", 0.62); c.restore();
       glow(c, bx, by, G.bw * 0.8, "52,211,153", 0.2);
-      c.save(); c.translate(bx, by); c.rotate(-0.34 + Math.sin(t * 0.9) * 0.025); c.scale(sc, sc); c.drawImage(ballC, -ballC.width / D / 2, -ballC.height / D / 2, ballC.width / D, ballC.height / D); c.restore();
+      c.save(); c.translate(bx, by); c.rotate(-0.1 + Math.sin(t * 0.9) * 0.02); c.scale(sc, sc); c.drawImage(ballC, -ballC.width / D / 2, -ballC.height / D / 2, ballC.width / D, ballC.height / D); c.restore();
       var lx = (W - logoC.width / D) / 2 + dx * 0.25, ly = G.ly + dy * 0.4; c.drawImage(logoC, lx, ly, logoC.width / D, logoC.height / D);
       var ph = (t % 5.2) / 1.1;                          // a light sweep crosses the logo for ~1.1 s every ~5 s
       if (ph < 1 && !o.still) {
