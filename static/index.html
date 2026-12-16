@@ -176,7 +176,7 @@
         <p>Every position on one list, ranked by how many points a player gives you over a free replacement.</p>
       </div>
       <div class="controls">
-        <div class="pill-group" id="pos-pills"></div>
+        <div class="pill-group fill" id="pos-pills"></div>
         <select id="opp-select" aria-label="Opponent to project against"><option value="">Pick an opponent</option></select>
         <select id="scoring-select" aria-label="Scoring format">
           <option value="">Scoring: PPR</option>
@@ -286,11 +286,6 @@
             <div id="startsit-roster-picker" class="shop-roster-picker startsit-picker-grid"></div>
             <div class="ss-slot-row" id="startsit-chips"></div>
             <div class="startsit-actions">
-              <div class="ss-mode" id="ss-mode" role="group" aria-label="What to optimize for">
-                <button type="button" class="ss-mode-btn" data-mode="safe" title="You're the favorite this week: minimize the chance of a dud">Safe floor</button>
-                <button type="button" class="ss-mode-btn active" data-mode="balanced" title="Best typical outcome">Balanced</button>
-                <button type="button" class="ss-mode-btn" data-mode="upside" title="You're the underdog: maximize the chance of a big week">High ceiling</button>
-              </div>
               <button class="primary-btn" id="startsit-compare" disabled>Compare</button>
             </div>
           </div>
@@ -357,7 +352,7 @@
       <div id="wv-status" class="wv-status"></div>
       <div id="wv-note" class="hint"></div>
 
-      <div class="wv-head">
+      <div class="wv-head" id="wv-fits">
         <span class="wv-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg></span>
         <div><h2>Best fits for your roster</h2><p>Each move is a separate option based on your current roster.</p></div>
       </div>
@@ -586,6 +581,7 @@
   <script src="/live.js"></script>
   <script src="/mockdraft.js"></script>
   <script src="/app.js"></script>
+  <script src="/labs-choice.js"></script>
   <script src="/chat.js"></script>
   <script src="/stats.js"></script>
 </body>

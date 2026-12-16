@@ -361,7 +361,6 @@ const state = {
   leagueScoringDict: null,   // cached scoring dict of the active team's league
   scoring: localStorage.getItem("eb_scoring") || "",   // "" | "half_ppr" | "standard" | "league"
   startsit: [],
-  ssMode: "balanced",        // Start/Sit lens: balanced | safe | upside
   tradeA: [],
   tradeB: [],
   tradeTeamA: null,          // {team_name, avatar_url} — for the trade analysis header
@@ -3162,7 +3161,7 @@ async function runStartSit() {
   const request = ++compareVersion;
   const opponents = {};
   state.startsit.forEach((p) => { if (p.opp) opponents[p.player_id] = p.opp; });
-  const body = { week: state.comparisonWeek, player_ids: state.startsit.map((p) => p.player_id), opponents, scoring: scoringDict(), mode: state.ssMode };
+  const body = { week: state.comparisonWeek, player_ids: state.startsit.map((p) => p.player_id), opponents, scoring: scoringDict() };
 
   // "locking in" flash on the slot cards themselves before the results
   // land — the animation the compare click is supposed to trigger.
@@ -3304,96 +3303,6 @@ async function loadStartSitTab() {
   loadTrackRecord();
 }
 
-// ------------------------------------------------ whole-lineup advisor ----
-// engine/lineup_advisor.py: the exact best lineup for this week under the
-// Safe / Balanced / Upside lens, flex slots included, and what it changes.
-const ADVISOR_MODES = [
-  ["balanced", "Balanced", "Maximize projected points."],
-  ["safe", "Safe floor", "Favor starters with less downside."],
-  ["upside", "High ceiling", "Favor breakout potential, even at a lower average."]
-];
-let lineupMode = "balanced";
-let advisorVersion = 0;
-
-function advisorWhy(c, mode) {
-  if (c.delta_mean >= 0) return "";
-  return mode === "safe" ? ", for a higher floor" : mode === "upside" ? ", for a higher ceiling" : ", part of a better lineup overall";
-}
-
-function renderLineupAdvisor(res, phase) {
-  const host = $("#ss-lineup-advisor");
-  if (!host) return;
-  const version = ++advisorVersion;
-  const mode = lineupMode;
-  const busy = phase === "roster" || phase === "solving";
-  const pills = ADVISOR_MODES.map(([k, label]) =>
-    `<button type="button" class="pill${k === mode ? " active" : ""}" data-mode="${k}" aria-pressed="${k === mode}"${busy ? " disabled" : ""}>${label}</button>`).join("");
-  const hint = ADVISOR_MODES.find(([k]) => k === mode)[2];
-  const face = (p) => `<img class="adv-face" ${headshotAttrs({ headshot_url: p.headshot_url, player_display_name: p.name || "" })} alt="">`;
-  let out = "";
-  if (phase === "roster") out = "Loading your roster…";
-  else if (phase === "failed") out = "Your roster is unavailable.";
-  else if (phase === "solving") out = "Checking every eligible starter…";
-  else if (phase === "manual") out = "Custom preview. A new recommendation starts from your synced lineup.";
-  else if (res && res.error) out = `<div class="form-msg error">${esc(res.error)}</div>`;
-  else if (res) {
-    const count = res.changes.length;
-    const head = count
-      ? `<b>${count} suggested ${count === 1 ? "change" : "changes"}</b><span>Projected points &nbsp; ${FMT.d1(res.current_mean)} → <b>${FMT.d1(res.best_mean)}</b></span>`
-      : `<b>No changes recommended for Week ${esc(res.week)}</b><span>${FMT.d1(res.best_mean)} projected points</span>`;
-    const rows = res.changes.map((c) => {
-      const add = res.adds.find((p) => p.player_id === c.in) || res.lineup.find((p) => p.player_id === c.in) || {};
-      return `<div class="adv-row">${face(add)}<div class="adv-txt"><b>Start ${esc(c.in_name)}</b> at ${esc(c.slot)}${c.out_name ? ` over ${esc(c.out_name)}` : ""}
-        <span class="muted small">${c.delta_mean >= 0 ? "+" : ""}${c.delta_mean.toFixed(1)} projected points${advisorWhy(c, res.mode)}</span></div></div>`;
-    }).join("");
-    const locked = res.locked_slots.length ? `<div class="muted small">Already kicked off, left alone: ${res.locked_slots.map(esc).join(", ")}.</div>` : "";
-    const rg = res.range && res.range.best ? (() => {
-      const f = (r) => `${FMT.d1(r.p10)}&ndash;${FMT.d1(r.p90)}`;
-      const wide = res.range.best.widening;
-      return `<div class="adv-range"><span class="k">Range this week</span> Best lineup <b>${f(res.range.best)}</b> (10th&ndash;90th percentile)${res.range.current ? `, your current one <b>${f(res.range.current)}</b>` : ""}.
-        ${Math.abs(wide) >= 1 ? `<span class="muted small">Stacked offences make it ${Math.abs(wide).toFixed(1)} points ${wide > 0 ? "wider" : "narrower"} than if every starter were unrelated.</span>` : ""}</div>`;
-    })() : "";
-    out = `<div class="adv-head">${head}</div>${rows}${locked}
-      <details><summary>How this was calculated</summary>${rg}
-      <p>${esc(hint)} This compares eligible lineups, including flex slots. Players on bye or ruled out count as zero. The optimizer doesn’t maximize win probability.</p></details>`;
-  }
-  const action = phase === "failed" ? "Reload roster" : res?.error ? "Try again" : res ? "Restore synced lineup" : "Preview best lineup";
-  host.innerHTML = `<h2>Who should I start?</h2>
-    <div class="pill-group adv-modes" role="group" aria-label="Lineup strategy">${pills}</div>
-    <div class="adv-note">${esc(hint)}</div>
-    <div role="status">${out}</div>
-    <button type="button" class="${res && !res.error ? "sst-btn" : "primary-btn"}" id="adv-run"${busy ? " disabled" : ""}>${action}</button>
-    <div class="adv-note">Preview only. Set your starters in ${activeTeam()?.platform === "espn" ? "ESPN" : "Sleeper"}.</div>`;
-  host.querySelectorAll(".adv-modes .pill").forEach((b) => b.addEventListener("click", () => {
-    if (mode === b.dataset.mode) return;
-    lineupMode = b.dataset.mode;
-    if (res && !res.error) SSTeam.restore();
-    renderLineupAdvisor(null, phase === "manual" ? phase : undefined);
-    host.querySelector(".adv-modes .active").focus({preventScroll: true});
-  }));
-  $("#adv-run").addEventListener("click", async () => {
-    if (version !== advisorVersion || busy) return;
-    if (phase === "failed") return loadStartSitSuggestions(SSTeam.load());
-    if (res && !res.error) {
-      SSTeam.restore();
-      renderLineupAdvisor();
-    } else {
-      renderLineupAdvisor(null, "solving");
-      const request = advisorVersion;
-      try {
-        const result = await api(`/api/startsit/lineup?mode=${mode}${scoringQS()}`);
-        if (request !== advisorVersion) return;
-        if (result.error || !SSTeam.preview(result)) return renderLineupAdvisor(null, "failed");
-        renderLineupAdvisor(result);
-      } catch (e) {
-        if (request !== advisorVersion) return;
-        renderLineupAdvisor({error: "Couldn’t check your lineup. Please try again."});
-      }
-    }
-    $("#adv-run").focus({preventScroll: true});
-  });
-}
-
 // ---------------------------------------------- top recommendations ----
 function ssSuggestCardHtml(s) {
   const [a, b] = s.players;
@@ -3405,7 +3314,7 @@ function ssSuggestCardHtml(s) {
     <div class="ss-suggest-proj">${current}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</div></div>
     <b class="${p.player_id === start ? "ll-start" : "muted"}">${p.player_id === start ? "Start" : "Sit"}</b></div>`;
   return `<button type="button" class="ss-suggest-card" data-starter="${esc(a.player_id)}" data-bench="${esc(b.player_id)}">
-    <div class="ss-suggest-pos">${esc(s.position)} · Balanced</div>${row(a, "Starter")}${row(b, "Bench")}
+    <div class="ss-suggest-pos">${esc(s.position)}</div>${row(a, "Starter")}${row(b, "Bench")}
     ${s.why ? `<div class="ss-suggest-why">${esc(s.why)}</div>` : ""}
     <span class="ll-start">Compare matchups</span></button>`;
 }
@@ -3444,8 +3353,6 @@ function loadSuggestionIntoCompare(starterId, benchId) {
   const slot = options.find((group) => pair.every((p) => playable.includes(p) && group.includes(p.position)));
   if (!slot) return showToast("This pair is no longer eligible. Refresh your roster.");
   state.startsit = pair.map((p) => ({...p, opp: ""}));
-  state.ssMode = "balanced";
-  document.querySelectorAll("#ss-mode .ss-mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.ssMode));
   renderStartSitPicker(slot.join("/"));
   runStartSit();
   $("#startsit-results").scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
@@ -3457,11 +3364,6 @@ function initStartSit() {
     runStartSit();
     $("#startsit-results").scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
   });
-  document.querySelectorAll("#ss-mode .ss-mode-btn").forEach((b) => b.addEventListener("click", () => {
-    state.ssMode = b.dataset.mode;
-    document.querySelectorAll("#ss-mode .ss-mode-btn").forEach((x) => x.classList.toggle("active", x === b));
-    if (state.startsit.length >= 2) runStartSit();
-  }));
   initSSScoringToggle();
 }
 
@@ -4195,6 +4097,58 @@ function updateWaiverPages() {
 }
 
 let waiverVersion = 0;
+const WAIVER_CACHE_MS = 3 * 60 * 1000;
+// One waiver-engine result per team + scoring, shared by the Waivers tab and the Waiver Add! cards (so My Team never
+// recomputes what the Waivers tab just fetched, and the Waivers tab opens instantly after My Team prefetched it).
+function waiverKey() { const t = activeTeam(); return (t ? t.id + "|" + t.roster_id : "") + "|" + scoringQS(); }
+function waiverCached() {
+  const c = state.wvCache;
+  return c && c.key === waiverKey() && Date.now() - c.at < WAIVER_CACHE_MS ? c.data : null;
+}
+function waiverFetch() {
+  const hit = waiverCached();
+  if (hit) return Promise.resolve(hit);
+  const key = waiverKey();
+  if (state.wvInflight && state.wvInflight.key === key) return state.wvInflight.promise;
+  const promise = api(`/api/waivers/engine?${scoringQS().replace(/^&/, "")}`).then((d) => {
+    state.wvCache = {key, at: Date.now(), data: d};
+    return d;
+  }).finally(() => { if (state.wvInflight && state.wvInflight.promise === promise) state.wvInflight = null; });
+  state.wvInflight = {key, promise};
+  return promise;
+}
+
+function wvApply(d) {
+  state.wvData = d;
+  $("#wv-status").innerHTML = wvStatusHtml(d.league, d.week);
+  if (!wvTimer && d.league?.next_run) wvTimer = setInterval(wvTick, 30000);
+  wvTick();
+  $("#wv-note").textContent = d.note || "";
+  $("#wv-needs").innerHTML = wvNeedsHtml(d.needs);
+  wvSmartRender();
+  $("#wv-movers").innerHTML = wvMoversHtml(d.market_movers, d.has_league);
+  $("#wv-cuffs").innerHTML = wvCuffsHtml(d.handcuffs, d.has_league);
+  $("#wv-gaps").textContent = `Not shown: ${d.not_available.join("; ")}. xFP = expected points from his touches (our model). FAAB bids are our suggestion, not a market consensus.`;
+  $("#waivers-hint").textContent = d.has_league
+    ? "Ranked by PVS, excluding everyone rostered in your league. 🔥 = adds on Sleeper in the last 48h."
+    : "Ranked by PVS. Connect your Sleeper or ESPN league in Settings to hide players who are already rostered.";
+  wvDeepRender();
+  ["#wv-movers", "#wv-cuffs"].forEach((sel) => wvWireRows($(sel)));
+  if (state.wvFocus) wvSpotlight();
+}
+
+// Tapped Waiver Add!: bring the team's recommended pickups into view and light them up once.
+function wvSpotlight() {
+  state.wvFocus = false;
+  const fits = $("#wv-fits"), track = $("#wv-smart");
+  if (!fits || !track.querySelector(".wv-card")) return;
+  fits.scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
+  track.classList.remove("wv-spotlight");
+  void track.offsetWidth;
+  track.classList.add("wv-spotlight");
+  setTimeout(() => track.classList.remove("wv-spotlight"), 2200);
+}
+
 async function loadWaivers(pos) {
   // A position pill only re-filters the table already on screen.
   if (pos && state.wvData) {
@@ -4203,35 +4157,61 @@ async function loadWaivers(pos) {
   }
   const version = ++waiverVersion;
   $("#wv-pages").hidden = true;
+  const cached = waiverCached();
+  if (cached) {
+    wvApply(cached);
+    return;
+  }
   state.wvData = null;
   const body = $("#waivers-body");
   body.innerHTML = `<tr><td colspan="6">${skeletonRows(8, 2)}</td></tr>`;
   $("#wv-smart").innerHTML = `<div class="loading">Scoring free agents against your roster…</div>`;
   stillWorking($("#wv-smart .loading"));
   try {
-    const d = await api(`/api/waivers/engine?${scoringQS().replace(/^&/, "")}`);
+    const d = await waiverFetch();
     if (version !== waiverVersion) return;
-    state.wvData = d;
-    $("#wv-status").innerHTML = wvStatusHtml(d.league, d.week);
-    if (!wvTimer && d.league?.next_run) wvTimer = setInterval(wvTick, 30000);
-    wvTick();
-    $("#wv-note").textContent = d.note || "";
-    $("#wv-needs").innerHTML = wvNeedsHtml(d.needs);
-    wvSmartRender();
-    $("#wv-movers").innerHTML = wvMoversHtml(d.market_movers, d.has_league);
-    $("#wv-cuffs").innerHTML = wvCuffsHtml(d.handcuffs, d.has_league);
-    $("#wv-gaps").textContent = `Not shown: ${d.not_available.join("; ")}. xFP = expected points from his touches (our model). FAAB bids are our suggestion, not a market consensus.`;
-    $("#waivers-hint").textContent = d.has_league
-      ? "Ranked by PVS, excluding everyone rostered in your league. 🔥 = adds on Sleeper in the last 48h."
-      : "Ranked by PVS. Connect your Sleeper or ESPN league in Settings to hide players who are already rostered.";
-    wvDeepRender();
-    ["#wv-movers", "#wv-cuffs"].forEach((sel) => wvWireRows($(sel)));
+    wvApply(d);
   } catch (e) {
     if (version !== waiverVersion) return;
+    state.wvFocus = false;
     body.innerHTML = "";
     $("#wv-smart").replaceChildren(retryBox(e.message, () => loadWaivers()));
   }
 }
+
+// ---- Waiver Add!: the waiver engine's top real pickup for THIS roster, at the end of the bench ----
+function waiverTopPick(d) {
+  if (!d || !d.has_league) return null;
+  return (d.smart_match || []).find((s) => s.gain_ros > 0) || null;
+}
+function waiverAddHtml(s, seen) {
+  const why = (s.need_reasons && s.need_reasons[0]) || "";
+  return `<button type="button" class="wa-card${seen ? " seen" : ""}" data-waiver-add="1" aria-label="Waiver add: ${esc(s.name)}. Open the waiver page.">
+    <img ${headshotAttrs(wvPlayer(s))} alt="">
+    <span><b><span class="wa-pos">${esc(s.position)}</span>${esc(s.name)}</b><small>${wvSigned(s.gain_ros)} pts/wk to your lineup${s.drop ? " · drop " + esc(s.drop.name) : ""}</small>${why ? `<small class="wa-why">${esc(why)}</small>` : ""}</span>
+    <span class="wa-tag">Waiver Add!</span></button>`;
+}
+function mountWaiverAdd() {
+  const slots = document.querySelectorAll("[data-wa]");
+  if (!slots.length || !state.user || !activeTeam()) return;
+  const key = waiverKey();
+  waiverFetch().then((d) => {
+    if (key !== waiverKey()) return;
+    const pick = waiverTopPick(d);
+    state.waSeen = state.waSeen || new Set();
+    document.querySelectorAll("[data-wa]").forEach((slot) => {
+      const surface = slot.closest(".sst-bench") ? "ss" : "mt";
+      const seen = pick && state.waSeen.has(surface + pick.player_id);
+      slot.innerHTML = pick ? waiverAddHtml(pick, seen) : "";
+      if (pick) state.waSeen.add(surface + pick.player_id);      // the swipe-in and pulse play once per screen, not on every redraw
+    });
+  }).catch(() => { /* no card is better than a fake one */ });
+}
+document.addEventListener("click", (e) => {
+  if (!e.target.closest || !e.target.closest("[data-waiver-add]")) return;
+  state.wvFocus = true;
+  switchTab("waivers");
+});
 
 function initWaiverControls() {
   document.querySelectorAll(".wv-tab").forEach((t) => t.addEventListener("click", () => {
@@ -4482,6 +4462,7 @@ function teamCardHtml(team, kind) {
     ${starters.map((p, i) => rosterRowHtml(p, false, i)).join("")}
     ${bench.length ? `<div class="section-label">Bench <span class="hint-inline">— doesn't count this week</span></div>` : ""}
     ${bench.map((p, i) => rosterRowHtml(p, true, starters.length + i)).join("")}
+    ${kind === "mine" ? '<div class="wa-slot" data-wa="1"></div>' : ""}
   `;
   const avatar = team.avatar_url
     ? `<img class="mt-avatar" src="${proxyImg(team.avatar_url)}" data-fb-emoji="🏈" alt="">`
@@ -4662,6 +4643,8 @@ async function loadMyTeam(week, refresh) {
     if (onLiveWeek) content.dataset.lw = "1"; else delete content.dataset.lw;   // holds a line per row so the list doesn't jump when games arrive
     content.innerHTML = html;
     loadTradesPanel();     // first, before any other post-render work: nothing after this line may stop the trades section from loading
+    if (refresh) state.wvCache = null;
+    mountWaiverAdd();      // after the roster is on screen: fetched in the background, shown only when the engine has a real pickup
     if (data.opponent) initRosterPicker(content);
     $("#mt-refresh").addEventListener("click", async (e) => {
       e.currentTarget.disabled = true; e.currentTarget.textContent = "Refreshing…";

@@ -237,7 +237,8 @@
           row.cols.map(function (col) { return '<div class="sst-col">' + col.map(starterCard).join("") + "</div>"; }).join("") + "</div>";
       }).join("") +
       "</div>" +
-      (bench.length ? '<div class="sst-bench-head">Bench</div><div class="sst-bench">' + bench.map(benchChip).join("") + "</div>" : "");
+      (bench.length ? '<div class="sst-bench-head">Bench</div><div class="sst-bench">' + bench.map(benchChip).join("") + '<div class="wa-slot" data-wa="1"></div></div>' : "");
+    if (window.mountWaiverAdd) window.mountWaiverAdd();
     if (first) {          // count up and fill the bar on first paint
       tween($("#sst-me"), me, 700);
       if (them != null) tween($("#sst-opp"), them, 700);
@@ -379,8 +380,10 @@
     if (t.closest("#sst-d-close") || t.closest("#sst-scrim")) { closeDrawer(); return; }
     if (t.closest("#sst-reset")) {
       SSTeam.restore();
+      if (window.LabsChoice && window.LabsChoice.restored) window.LabsChoice.restored();
       renderLineupAdvisor();
-      $("#adv-run").focus({preventScroll: true});
+      var run = $("#adv-run");
+      if (run) run.focus({preventScroll: true});
     }
   });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && drawerFor) closeDrawer(); });
