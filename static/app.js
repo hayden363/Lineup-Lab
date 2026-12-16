@@ -3502,13 +3502,11 @@ function tradeSideCardHtml(sideKey, rec, teamName, touchedPositions, delayMs) {
   </div>`;
 }
 
-function tradePlayerCardHtml(p, delayMs) {
-  if (p.error) return `<div class="result-card" style="animation-delay:${delayMs}ms"><span>${esc(p.player_id)}: ${esc(p.error)}</span></div>`;
-  const accent = posAccentClass(p.position);
-  return `<div class="result-card${accent ? ` ${accent}` : ""}" style="animation-delay:${delayMs}ms">
-    <img ${headshotAttrs(p)} alt="">
-    <div><div class="name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div><div class="meta">${esc(p.position)} · ${esc(p.recent_team)} · PVS ${FMT.d1(p.SCORE)}</div></div>
-    <div class="proj"><div class="num">${FMT.d1(p.value)}</div><div class="lbl">value</div></div>
+function tradePlayerCardHtml(p) {
+  if (p.error) return `<div class="tp-row"><span class="tp-name">${esc(p.player_id)}: ${esc(p.error)}</span></div>`;
+  return `<div class="tp-row">
+    <div class="tp-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${esc(p.position)} · ${esc(p.recent_team)} · PVS ${FMT.d1(p.SCORE)}</small></div>
+    <div class="tp-val"><b>${FMT.d1(p.value)}</b><small>value</small></div>
   </div>`;
 }
 
@@ -3544,46 +3542,53 @@ function tvFairnessScale(fi) {
   </div>`;
 }
 
+// Compact (Trade Finder cards): grade, odds and the three numbers, plus anything that failed. Full (builder and the
+// breakdown modal): the same on top, with the working, the passed checks and the messages one tap further down.
 function tradeVerdictHtml(ev, compact) {
   if (!ev) return "";
   const v = ev.verdict, q = ev.quantitative_breakdown, d = ev.team_impact_diagnostics;
   const [cls, label] = TV_STATUS[v.status] || ["", v.status];
-  const gates = TV_GATES.map(([k, name, tip]) => ev.gate_audit[k] === null
-    ? `<span class="tv-gate skip" title="Not required for a dead-even trade: it can be fair without moving either lineup.">– ${name} (not required)</span>`
-    : `<span class="tv-gate ${ev.gate_audit[k] !== false ? "pass" : "fail"}" title="${esc(tip)}">${ev.gate_audit[k] !== false ? "✓" : "✕"} ${name}</span>`).join("");
+  const failed = [], passed = [];
+  TV_GATES.forEach(([k, name, tip]) => {
+    if (ev.gate_audit[k] === null) passed.push(`<span class="tv-gate skip" title="Not required for a dead-even trade: it can be fair without moving either lineup.">– ${name} (not required)</span>`);
+    else if (ev.gate_audit[k] === false) failed.push(`<span class="tv-gate fail" title="${esc(tip)}">✕ ${name}</span>`);
+    else passed.push(`<span class="tv-gate pass" title="${esc(tip)}">✓ ${name}</span>`);
+  });
+  const stat = (name, value, down, unit) => `<div><span class="tv-k">${name}</span><b class="${down === null ? "" : down ? "neg" : "pos"}">${value}</b>${unit ? `<small>${unit}</small>` : ""}</div>`;
+  const head = `<div class="tv-head">
+      <div class="tv-grade ${cls}">${esc(v.fairness_grade)}</div>
+      <div class="tv-head-main">
+        <span class="tv-status ${cls}">${label}</span><span class="tv-prob"><b>${v.acceptance_probability_pct}%</b> estimated acceptance</span>
+      </div>
+    </div>`;
+  const nums = `<div class="tv-nums">
+      ${stat("Your lineup", esc(q.user_starting_delta_ppg), q.user_starting_delta_ppg.startsWith("-"), "PPG")}
+      ${stat("Their lineup", esc(q.opponent_starting_delta_ppg), q.opponent_starting_delta_ppg.startsWith("-"), "PPG")}
+      ${stat("Fairness", Math.round(q.fairness_index), null, "")}
+    </div>`;
+  const problems = failed.length ? `<div class="tv-gates">${failed.join("")}</div>` : "";
+  if (compact) {
+    return `<div class="tv tv-compact">${head}${nums}${v.status === "APPROVED" ? "" : `<div class="tv-summary">${esc(v.summary_reason)}</div>`}${problems}</div>`;
+  }
   const model = (q.acceptance_model || []).map((m) => `<li><span>${esc(m.factor)}</span><b class="${m.points >= 0 ? "pos" : "neg"}">${m.points > 0 && m !== q.acceptance_model[0] ? "+" : ""}${m.points}</b></li>`).join("");
   const scripts = TV_SCRIPTS.map(([k, name]) => ev.negotiation_scripts?.[k] ? `<div class="tv-script">
       <div class="tv-script-h"><span>${name}</span><button type="button" class="tv-copy" data-copy="${esc(ev.negotiation_scripts[k])}">Copy</button></div>
       <p>${esc(ev.negotiation_scripts[k])}</p></div>` : "").join("");
   const drops = [q.opponent_drop_candidate && `They'd drop ${esc(q.opponent_drop_candidate.name)} (value ${FMT.d1(q.opponent_drop_candidate.value_lost)})`,
     q.user_drop_candidate && `You'd drop ${esc(q.user_drop_candidate.name)} (value ${FMT.d1(q.user_drop_candidate.value_lost)})`].filter(Boolean);
-  const head = `<div class="tv-head">
-      <div class="tv-grade ${cls}">${esc(v.fairness_grade)}</div>
-      <div class="tv-head-main">
-        <div><span class="tv-status ${cls}">${label}</span><span class="tv-prob"><b>${v.acceptance_probability_pct}%</b> estimated acceptance</span></div>
-        <div class="tv-summary">${esc(v.summary_reason)}</div>
-      </div>
-    </div>
-    <div class="tv-nums">
-      <div><span class="tv-k">Your starting lineup</span><b class="${q.user_starting_delta_ppg.startsWith("-") ? "neg" : "pos"}">${esc(q.user_starting_delta_ppg)}</b><small>PPG</small></div>
-      <div><span class="tv-k">Their starting lineup</span><b class="${q.opponent_starting_delta_ppg.startsWith("-") ? "neg" : "pos"}">${esc(q.opponent_starting_delta_ppg)}</b><small>PPG</small></div>
-      <div class="tv-fi-cell"><span class="tv-k">Fairness index</span><b>${Math.round(q.fairness_index)}</b>${tvFairnessScale(q.fairness_index)}</div>
-    </div>
-    <div class="tv-gates">${gates}</div>`;
-  const body = `
+  const fold = (title, inner) => `<details class="tv-more"><summary>${title}</summary>${inner}</details>`;
+  return `<div class="tv">${head}<div class="tv-summary">${esc(v.summary_reason)}</div>${nums}${tvFairnessScale(q.fairness_index)}${problems}
     <div class="tv-cols">
       <div><div class="tv-k">For you</div><p>${esc(d.user_roster_pros)}</p><p class="muted">${esc(d.user_roster_cons)}</p></div>
       <div><div class="tv-k">${v.status === "APPROVED" ? "Why they'd accept" : "Their side"}</div><p>${esc(d.opponent_rationale)}</p></div>
     </div>
-    <div class="tv-cols">
+    ${scripts ? fold("Messages you can send", `<div class="tv-scripts">${scripts}</div>`) : ""}
+    ${passed.length ? fold(`Other checks (${passed.length})`, `<div class="tv-gates">${passed.join("")}</div>`) : ""}
+    ${fold("How this was worked out", `<div class="tv-cols">
       <div><div class="tv-k">Package math</div><p class="tv-mono">You give ${FMT.d1(q.you_give_effective_value)} · you get ${FMT.d1(q.you_get_effective_value)} (effective chart value)<br>Raw gap ${esc(q.raw_value_gap)} · package-adjusted ${esc(q.package_adjusted_gap)}${drops.length ? `<br>${drops.join("<br>")}` : ""}</p></div>
       <div><div class="tv-k">Acceptance estimate</div><ul class="tv-model">${model}</ul><div class="tv-foot">A transparent estimate from these factors, not a measured rate.</div></div>
-    </div>
-    ${scripts ? `<div class="tv-k">Send it: pick the message that fits them</div><div class="tv-scripts">${scripts}</div>` : ""}
-    ${ev.note ? `<div class="tv-foot">${esc(ev.note)}</div>` : ""}`;
-  return compact
-    ? `<div class="tv tv-compact">${head}<details class="tv-more"><summary>Full breakdown and messages</summary>${body}</details></div>`
-    : `<div class="tv">${head}${body}</div>`;
+    </div>`)}
+    ${ev.note ? `<div class="tv-foot">${esc(ev.note)}</div>` : ""}</div>`;
 }
 
 function wireTradeVerdict(root) {
@@ -3617,19 +3622,17 @@ function renderTradeAnalysis(data) {
       ${rec ? `<div class="trade-hero-headline">${esc(rec.headline)}</div>` : `<div class="trade-hero-headline muted">Sign in with a connected league to see a needs-aware recommendation, not just point totals.</div>`}
     </div>`;
 
-  if (rec) {
-    html += `<div class="trade-verdict-cards">
+  const needs = rec ? `<div class="trade-verdict-cards">
       ${tradeSideCardHtml("side_a", rec.side_a, state.tradeTeamA?.team_name, aTouched, 80)}
       ${tradeSideCardHtml("side_b", rec.side_b, state.tradeTeamB?.team_name, bTouched, 200)}
-    </div>`;
-  }
+    </div>` : "";
 
+  const column = (title, side) => `<div><div class="tv-k">${title}</div>${side.players.map(tradePlayerCardHtml).join("")}</div>`;
   html += `<div class="trade-players-compare">
-    <div class="section-label">Side A gives</div>
-    ${data.side_a.players.map((p, i) => tradePlayerCardHtml(p, 340 + i * 60)).join("")}
-    <div class="section-label">Side B gives</div>
-    ${data.side_b.players.map((p, i) => tradePlayerCardHtml(p, 340 + i * 60)).join("")}
-  </div></div>`;
+    ${column("You send", data.side_a)}${column("You receive", data.side_b)}
+  </div>`;
+  if (needs) html += `<details class="tv-more trade-needs"${data.evaluation ? "" : " open"}><summary>Roster needs for both teams</summary>${needs}</details>`;
+  html += `</div>`;
 
   results.innerHTML = html;
   wireTradeVerdict(results);
@@ -4985,13 +4988,13 @@ function renderTradeFinderResults(results, data, url, version, previous = 0) {
         </div>
         ${tradeVerdictHtml(s.analysis, true)}
         <div class="ts-footer">
-          <span class="tf-open-hint">Tap for the full trade breakdown</span>
-          <button class="pill" data-offer="${i}">Edit in builder</button>
+          <button type="button" class="pill" data-details="${i}">Full breakdown</button>
+          <button type="button" class="pill" data-offer="${i}">Edit in builder</button>
         </div>
       </div>`).join("");
   batch.innerHTML = html;
   results.append(batch);
-  wireTradeVerdict(batch);
+  batch.querySelectorAll("button[data-details]").forEach((b) => b.addEventListener("click", () => openTradeDetail(shown[Number(b.dataset.details)])));
   if (data.next_cursor) {
     const more = document.createElement("button");
     more.type = "button";

@@ -3191,18 +3191,6 @@ tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px;
   border-color: var(--accent-dim);
   box-shadow: 0 0 0 1px var(--border-bright), 0 0 28px -10px var(--accent-glow);
 }
-.trade-suggestion.best-value::after {
-  content: "";
-  position: absolute;
-  top: -46px; right: -46px;
-  width: 140px; height: 140px;
-  background: url("/img/accent-trade-best.webp") center / contain no-repeat;
-  mix-blend-mode: screen;
-  opacity: 0.5;
-  z-index: -1;
-  pointer-events: none;
-  animation: fadeIn 600ms var(--ease) 400ms both;
-}
 
 /* Card entrance — the exact spring sampled from Figma's Button Motion Demo
    (see the primary-button pulse below for the full story): a
@@ -5809,3 +5797,33 @@ html.in-app #app { margin-left: auto !important; }
 .myteam-roster-row.bench .proj-num.lv:not([data-state="pre"]) .lv-main { font-size: 17px; }
 .myteam-roster-row.bench .proj-num.lv[data-state="pre"] .lv-main { color: var(--muted); font-weight: 500; }
 .myteam-roster-row.bench .proj-num.lv:not([data-state="pre"]) .proj-range { display: none; }
+
+/* ---- Trade: a calmer layout (finder cards, verdict, builder result) ---- */
+#trade-finder-block, #trade-results { max-width:760px; }
+#tab-trade .trade-suggestion { padding:16px; }
+#tab-trade .trade-suggestion .ts-swap-icon { display:none; }
+.tv .tv-head { align-items:center; gap:10px; }
+.tv .tv-status { margin-right:8px; }
+.tv .tv-grade { flex-basis:40px; height:40px; border-radius:10px; font-size:17px; }
+.tv .tv-nums { grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; margin:12px 0 8px; }
+.tv .tv-nums > div { padding:0 10px; border:0; border-left:1px solid var(--border); border-radius:0; background:none; }
+.tv .tv-nums > div:first-child { padding-left:0; border-left:0; }
+.tv .tv-nums b { font-size:18px; }
+.tv .tv-summary { margin-top:10px; }
+.tv .tv-gates { margin-top:8px; }
+.tv .tv-more { margin-top:4px; border-top:1px solid var(--border); }
+.tv-more summary, #trade-results .trade-needs > summary { min-height:40px; display:flex; align-items:center; gap:6px; }
+.tv-more summary::before { content:"▸"; }
+.tv-more[open] > summary::before { content:"▾"; }
+.tv-compact.tv { margin:12px 0 4px; padding:12px 0 0; background:none; border:0; border-top:1px solid var(--border); border-radius:0; }
+#tab-trade .trade-suggestion .ts-footer { justify-content:flex-end; gap:8px; margin-top:8px; padding-top:8px; }
+#tab-trade .ts-footer button.pill { border:1px solid var(--border-bright); }
+.trade-players-compare { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; padding:14px 16px; margin-top:12px; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); }
+.trade-players-compare > div + div { border-left:1px solid var(--border); padding-left:14px; }
+.tp-row { display:flex; justify-content:space-between; gap:8px; align-items:flex-start; padding:6px 0; }
+.tp-name { min-width:0; font-size:14px; font-weight:700; overflow-wrap:anywhere; }
+.tp-name small, .tp-val small { display:block; font-size:11px; font-weight:400; color:var(--muted); }
+.tp-val { text-align:right; } .tp-val b { font-family:var(--mono); font-size:15px; }
+.trade-needs { margin-top:12px; }
+.trade-needs .trade-verdict-cards { margin-top:8px; }
+#tab-trade .tvc::before, .tdetail .tvc::before { display:none; }
