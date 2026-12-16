@@ -13,7 +13,7 @@
 
 const CACHE = "lineup-lab-shell-v33";
 const SHELL = [
-  "/", "/style.css", "/game-center.css", "/app.js", "/chat.js", "/stats.js", "/team-themes.js", "/theme-boot.js", "/theme.js", "/ss-team.js", "/labs-choice.js", "/live.js", "/team-page.js", "/skin.js",
+  "/", "/style.css", "/game-center.css", "/app.js", "/chat.js", "/stats.js", "/league.js", "/league.css", "/team-themes.js", "/theme-boot.js", "/theme.js", "/ss-team.js", "/labs-choice.js", "/live.js", "/team-page.js", "/skin.js",
   "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png",
 ];
 

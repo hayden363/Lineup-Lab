@@ -484,13 +484,13 @@ function scoringQS() {
 }
 
 // ---------------------------------------------------------------- tabs ----
-const TAB_IDS = ["board", "myteam", "live", "draft", "mockdraft", "startsit", "trade", "waivers", "news", "chat", "stats", "settings"];
+const TAB_IDS = ["board", "myteam", "league", "live", "draft", "mockdraft", "startsit", "trade", "waivers", "news", "chat", "stats", "settings"];
 // The home/landing tab once the gate clears — My Team, not Big Board.
 const DEFAULT_TAB = "myteam";
 // The iOS app opens each native tab at /?tab=<name>; anything else (or no ?tab) lands on DEFAULT_TAB.
 // A bare visit reopens the last tool the person used (Settings and Chat don't count as a home).
 const LAST_TAB_KEY = "ll_last_tab";
-const RESUMABLE_TABS = ["board", "myteam", "live", "draft", "mockdraft", "startsit", "trade", "waivers", "news", "stats"];
+const RESUMABLE_TABS = ["board", "myteam", "league", "live", "draft", "mockdraft", "startsit", "trade", "waivers", "news", "stats"];
 function requestedTab() {
   const t = new URLSearchParams(window.location.search).get("tab");
   if (t && document.getElementById(`tab-${t}`)) return t;
@@ -560,6 +560,7 @@ function switchTab(tab) {
   if (tab === "news") loadNews();
   if (tab === "chat" && typeof loadChatTab === "function") loadChatTab();
   if (tab === "stats" && typeof loadStatsTab === "function") loadStatsTab();
+  if (tab === "league" && typeof loadLeagueTab === "function") loadLeagueTab();
   if (tab === "trade") { openTradeTools(); }
   if (tab === "settings") renderSettingsTab();
   closeMobileDrawer();
