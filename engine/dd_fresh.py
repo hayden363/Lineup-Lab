@@ -30,6 +30,7 @@ MIN_ANSWERS = 15
 TEAM_REST = 9          # the same franchise
 SCHOOL_REST = 24       # the same college, draft year or pick slot
 LOOKBACK = 60
+DRY_REPEAT_REST = 10   # even a dry lane passes over a question asked this recently when it has another
 
 # lane -> {template: None, or the set of bands that may run}. History lanes read the banded snapshot and the classics.
 OPENER = {"c:nfl-franchise": None, "c:nfl-mascot": None, "c:current-stadium": None, "c:sb-starting-qb-2000": None, "c:hof-quarterback": None,
@@ -202,8 +203,8 @@ def pick(date_str, fantasy, history_rows, classics, used):
             if got:
                 break
             left = [r for r in opts if fits(r, strict) and used.get("q:" + question_key(r), far) > 1]
-            if left:
-                got = max(left, key=lambda r: rest_of(r, lane_rest)[1])
+            if left:                                            # another school or year before the same question so soon
+                got = max(left, key=lambda r: (used.get("q:" + question_key(r), far) >= DRY_REPEAT_REST, rest_of(r, lane_rest)[1]))
         if not got and lane == "now":                           # no this-season data: a question about the stars fills the slot
             for strict in (True, False):
                 left = [r for r in rows if _allowed(STARS, r["template"], r["band"]) and fits(r, strict)]
