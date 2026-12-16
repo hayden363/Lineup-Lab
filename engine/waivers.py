@@ -702,8 +702,10 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
         trend48 = sleeper.trending_gsis_counts("add", lookback_hours=48, limit=200)
     except Exception:
         trend48 = {}
-    # 2+ games, same bar as the original list: one big game shouldn't top it.
-    top = avail[avail["games"] >= 2].sort_values("PVS" if "PVS" in avail.columns else "SCORE", ascending=False, na_position="last").groupby("position", group_keys=False).head(20)
+    # Players on IR/PUP/suspended/NA are not available to help anyone (and the Big Board value already knows it): keep
+    # them out of the ranked list instead of letting stale past stats put them near the top.
+    listed = rankable(avail)
+    top = listed.sort_values("PVS" if "PVS" in avail.columns else "SCORE", ascending=False, na_position="last").groupby("position", group_keys=False).head(20)
     deep = [player_card(pid, r, sched_for(pid, r), badge_for(pid),
                         {"usage_score": _num(r["usage_score"]), "trending_adds": int(trend48.get(pid, 0))})
             for pid, r in top.iterrows()]
@@ -715,6 +717,12 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
             "weights": WEIGHTS, "not_available": ["Route participation (no public 2026 data)",
                                                   "Roster % and claim share (Sleeper doesn't publish them)",
                                                   "Playoff odds"]}
+
+
+def rankable(avail):
+    """The available players worth ranking on the waiver list: 2+ games (one big game shouldn't top it) and not on a
+    long-term list (IR, PUP, suspended, NA)."""
+    return avail[(avail["games"] >= 2) & ~avail["injury_status"].isin(UNAVAILABLE_LONG)]
 
 
 def swap_detail(s, pool, my_players, slots, sched_for, byes, week):

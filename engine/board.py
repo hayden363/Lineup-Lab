@@ -734,7 +734,7 @@ def project_vs(board, position, opp, bundle=None, season=None, scoring=None):
     return board
 
 
-def rest_of_season_value(board, position, bundle=None, season=None, scoring=None):
+def rest_of_season_value(board, position, bundle=None, season=None, scoring=None, avail=None):
     """A single blended projection per player: FORM-adjusted fpts/game
     averaged across every real defense's granular matchup factor (no
     single specific opponent), also carrying the same real injury-impact
@@ -746,7 +746,8 @@ def rest_of_season_value(board, position, bundle=None, season=None, scoring=None
     injury_mult = _injury_multiplier_col(board, position)
     # Games he is expected to miss (ESPN's return date) cut his rest-of-season
     # value: a season-ending injury is worth nothing.
-    avail = _availability_col(board, bundle["schedule"])
+    if avail is None:
+        avail = _availability_col(board, bundle["schedule"])
     return (_rate(board) * form_mult * avg_factor * injury_mult * avail).round(1)
 
 
@@ -799,7 +800,8 @@ def _overall_board_uncached(scoring=None, league=None, season=None, ecr=None):
     frames = {}
     for pos in POSITIONS:
         b = build_board(pos, season, min_games=1, scoring=scoring).copy()
-        b["PROJ"] = rest_of_season_value(b, pos, bundle=bundle)
+        b["availability"] = _availability_col(b, bundle["schedule"])      # share of his remaining games he is expected to play
+        b["PROJ"] = rest_of_season_value(b, pos, bundle=bundle, avail=b["availability"])
         frames[pos] = b
     if ecr is None:
         ecr = consensus.overall_lookup()
