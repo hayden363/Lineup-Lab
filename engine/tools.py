@@ -23,7 +23,7 @@ from . import pregame
 from . import context, correlation, data, db, decision, kdef_model, schemas, play_prob, draft_runs, history, trade_engine, locks, trade_reasons, defense_scoring, kicker_scoring, role_baseline, sleeper, waivers, weather
 from .board import (POSITIONS, build_board, load_bundle, rest_of_season_value,
                      project_vs)
-from .scoring import apply_scoring
+from .scoring import ScoringSettings, apply_scoring
 
 
 def _league_scoring_settings(league_id):
@@ -49,7 +49,8 @@ class _Actuals:
         sched = bundle["schedule"]
         self.schedule = sched
         # one store per season, week and scoring rules: a projection is only comparable with its own settings
-        fingerprint = json.dumps([scoring, str(league_id)], sort_keys=True, default=str)
+        rules = ScoringSettings.from_dict(scoring).as_dict() if isinstance(scoring, dict) else scoring   # 1 and 1.0 alike
+        fingerprint = json.dumps([rules, str(league_id)], sort_keys=True, default=str)
         self.key = f"{bundle.get('season')}_w{self.week}_{hashlib.sha1(fingerprint.encode()).hexdigest()[:12]}"
         s = sched[(sched["week"] == self.week) & sched["home_score"].notna()]
         if "game_type" in s.columns:
@@ -95,7 +96,8 @@ class _Actuals:
             # a 0.0 with no rating is a player we could not price, not a projection
             unpriced = not proj and row.get("SCORE") is None
             if kickoff and proj is not None and not unpriced:
-                pregame.record(self.key, pid, proj)
+                pregame.record(self.key, pid, proj, kickoff_at=kickoff.timestamp(),
+                               now=now.timestamp() if now else None)
             return {**row, "pregame_proj": None if unpriced else proj}
         stored = pregame.lookup(self.key, pid)
         return {**row, "pregame_proj": stored, **({"PROJ": stored} if stored is not None else {})}
@@ -1455,7 +1457,7 @@ def roster_player_list(league_id, roster_id, season=None, scoring=None):
             "owner": entry.get("owner"), "players": players}
 
 
-def my_team(league_id, roster_id, season=None, scoring=None, week=None):
+def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_roster=False):
     """Sync a Sleeper league: lay out my roster and (if the league has a
     real head-to-head matchup set for the requested week) my opponent's,
     each with our own SCORE/FORM/PROJ for every player — plus, from the
@@ -1561,6 +1563,14 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None):
         "my_team": my_card,
         "opponent": team_card(opp_entry) if opp_entry else None,
     }
+    if every_roster:       # engine/pregame_capture.py: project (and so freeze) every player in the league
+        shown = {my_entry["roster_id"], (opp_entry or {}).get("roster_id")}
+        for entry in snap["teams"]:
+            if entry["roster_id"] not in shown:
+                team_card(entry)
+        pregame.flush()
+        return result
+    pregame.flush()
 
     # every other matchup this week, from the same real schedule data —
     # lighter weight than my_team/opponent (totals only, no per-player rows)
@@ -1583,7 +1593,8 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None):
     return result
 
 
-def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=None, espn_s2=None, swid=None):
+def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=None, espn_s2=None, swid=None,
+                 every_roster=False):
     """ESPN equivalent of my_team() — same output shape (my_team/opponent/
     nfl_week/live_week/regular_season_weeks/league_matchups), built from
     ESPN's own per-player roster data (lineup slot IS starter/bench, no
@@ -1657,7 +1668,7 @@ def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=
     for p in my_card["players"]:
         if p["player_id"] in inactive:
             p["inactive_roster"] = True
-    return {
+    result = {
         "season": bundle["season"], "league_id": str(league_id), "league_name": league.settings.name,
         "nfl_week": week, "live_week": league.current_week, "season_type": None,
         "regular_season_weeks": league.settings.reg_season_count, "roster_positions": espn_layer.roster_positions(league),
@@ -1665,6 +1676,13 @@ def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=
         "opponent": team_card(opp_t) if opp_t else None,
         "league_matchups": [],  # not built for ESPN yet — see docstring
     }
+    if every_roster:       # engine/pregame_capture.py, as in my_team()
+        shown = {my_t.team_id, getattr(opp_t, "team_id", None)}
+        for t in league.teams:
+            if t.team_id not in shown:
+                team_card(t)
+    pregame.flush()
+    return result
 
 
 def league_team_list_espn(league_id, year=None, espn_s2=None, swid=None):

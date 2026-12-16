@@ -969,6 +969,50 @@ def get_track_record(user_id):
 init_db()
 
 
+# ------------------------------------------------- pre-game projections ----
+# The durable copy behind engine/pregame.py. Both calls raise until the migration is applied; the caller handles that.
+def load_pregame_projections(store_key):
+    """{player_id: points} frozen for one week and scoring."""
+    with _conn() as c:
+        c.execute("SELECT player_id, points FROM pregame_projections WHERE store_key = %s", (store_key,))
+        return {r["player_id"]: r["points"] for r in c.fetchall()}
+
+
+def save_pregame_projections(rows):
+    """rows: (store_key, player_id, points, recorded_at, kickoff_at). A value computed at or after kickoff is dropped,
+    and a stored one is only replaced by a later value that is still from before kickoff."""
+    rows = [r for r in rows if r[3] < r[4]]
+    if not rows:
+        return
+    with _conn() as c:
+        c.executemany(
+            "INSERT INTO pregame_projections (store_key, player_id, points, recorded_at, kickoff_at) "
+            "VALUES (%s, %s, %s, %s, %s) "
+            "ON CONFLICT (store_key, player_id) DO UPDATE SET points = EXCLUDED.points, "
+            "recorded_at = EXCLUDED.recorded_at, kickoff_at = EXCLUDED.kickoff_at "
+            "WHERE EXCLUDED.recorded_at < pregame_projections.kickoff_at "
+            "AND EXCLUDED.recorded_at >= pregame_projections.recorded_at",
+            rows,
+        )
+
+
+def capture_targets(limit=500):
+    """Connected teams for the pre-kickoff capture job (platform, league_id, roster_id, user_id, saved scoring preset),
+    each account's active team first, then by when the account last opened the app."""
+    query = ("SELECT ct.platform, ct.league_id, ct.roster_id, ct.user_id, s.scoring_preset "
+             "FROM connected_teams ct JOIN users u ON u.id = ct.user_id "
+             "LEFT JOIN user_settings s ON s.user_id = ct.user_id "
+             "ORDER BY CASE WHEN s.active_team_id = ct.id THEN 0 ELSE 1 END, {} DESC LIMIT %s")
+    try:
+        with _conn() as c:
+            c.execute(query.format("COALESCE(u.last_seen_at, u.created_at)"), (limit,))
+            return [dict(r) for r in c.fetchall()]
+    except psycopg.errors.UndefinedColumn:          # the owner-report migration (users.last_seen_at) is not applied
+        with _conn() as c:
+            c.execute(query.format("ct.created_at"), (limit,))
+            return [dict(r) for r in c.fetchall()]
+
+
 # ---------------------------------------------------------------- push devices (iOS app) ----
 def save_push_device(user_id, token, environment, drive_reminder=True):
     """Store (or move to this account) an iOS device's APNs token. A token belongs to one device, so it is the key."""

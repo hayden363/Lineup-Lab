@@ -34,11 +34,12 @@ import asyncio
 import os
 import time
 
-from . import board, contingency, correlation, owner_report, tools
+from . import board, contingency, correlation, owner_report, pregame_capture, tools
 
 DEFAULT_INTERVAL_HOURS = 24
 _WARM_TASK = None
 _TABLES_TASK = None
+_CAPTURE_TASK = None
 
 
 def _interval_seconds():
@@ -142,6 +143,16 @@ async def _warm_model_tables(delay=20):
         print(f"[refresh_scheduler] model-table warm skipped: {e}")
 
 
+async def _pregame_capture_loop():
+    """Freeze every connected league's projections shortly before each kickoff (engine/pregame_capture.py)."""
+    while True:
+        await asyncio.sleep(pregame_capture.TICK_SECONDS)
+        try:
+            await asyncio.to_thread(pregame_capture.run_once)
+        except Exception as e:
+            print(f"[refresh_scheduler] pre-kickoff capture skipped: {type(e).__name__}")
+
+
 def _warm_enabled():
     return os.environ.get("WARM_ON_START", "").strip().lower() in ("1", "true", "yes")
 
@@ -186,4 +197,6 @@ def start():
     _WARM_TASK = asyncio.ensure_future(_warm_on_start())   # held so it isn't garbage-collected mid-flight
     global _TABLES_TASK
     _TABLES_TASK = asyncio.ensure_future(_warm_model_tables())
+    global _CAPTURE_TASK
+    _CAPTURE_TASK = asyncio.ensure_future(_pregame_capture_loop())
     return asyncio.ensure_future(_refresh_loop())
