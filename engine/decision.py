@@ -89,7 +89,16 @@ def outcomes(proj, cv, seed=0, p_play=1.0):
             "_samples": s}
 
 
-WONT_PLAY = ("Out", "IR", "PUP", "Sus")
+WONT_PLAY = ("Out", "IR", "PUP", "Sus", "NA", "DNR")      # the same list the screens use (static/app.js SLATE_UNAVAILABLE)
+
+
+_NAME_SUFFIXES = {"jr", "jr.", "sr", "sr.", "ii", "iii", "iv", "v"}
+
+
+def last_name(full_name):
+    """Last name without a generational suffix: "Marvin Harrison Jr." -> "Harrison"."""
+    parts = [w for w in str(full_name).split() if w.lower() not in _NAME_SUFFIXES]
+    return parts[-1] if parts else str(full_name)
 
 
 def ruled_out():
@@ -383,7 +392,7 @@ def verdict(players, mode):
             f"Ceiling {best['outcomes']['p90']:.1f} vs {runner['outcomes']['p90']:.1f}"
     else:
         conf = confidence(p_win)
-        edge = f"{p_win}% to outscore {name(runner).split(' ')[-1]}"
+        edge = f"{p_win}% to outscore {last_name(name(runner))}"
     f, c = pick["safe"], pick["upside"]
     if f is c and f is best:
         line = f"Start {name(f)} whether you're protecting a lead or chasing points."

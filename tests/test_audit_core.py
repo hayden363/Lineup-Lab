@@ -118,3 +118,59 @@ class ClaimWeekTests(unittest.TestCase):
 
     def test_monday_of_the_final_week_stays_on_the_last_week(self):
         self.assertEqual(waivers.claim_week(self.SCHED, self.at(2026, 12, 21)), 15)
+
+
+class StartSitDetailTests(unittest.TestCase):
+    def test_a_name_with_a_suffix_keeps_the_real_last_name(self):
+        from engine import decision
+        self.assertEqual(decision.last_name("Marvin Harrison Jr."), "Harrison")
+        self.assertEqual(decision.last_name("Kenneth Walker III"), "Walker")
+        self.assertEqual(decision.last_name("Josh Allen"), "Allen")
+
+    def test_na_players_are_treated_as_unavailable_like_the_screens_do(self):
+        from engine import decision
+        for status in ("NA", "DNR", "Out", "IR"):
+            self.assertIn(status, decision.WONT_PLAY)
+        self.assertNotIn("Questionable", decision.WONT_PLAY)
+
+    def test_home_and_away_come_from_the_schedule(self):
+        from engine import tools
+        sched = pd.DataFrame({"game_type": "REG", "week": [15, 15], "home_team": ["ATL", "DAL"], "away_team": ["IND", "PHI"]})
+        self.assertIs(tools._is_home(sched, "ATL", 15), True)
+        self.assertIs(tools._is_home(sched, "IND", 15), False)
+        self.assertIsNone(tools._is_home(sched, "KC", 15))
+        self.assertIsNone(tools._is_home(sched, "ATL", 16))
+
+    def test_started_players_are_not_offered_in_start_sit_suggestions(self):
+        import datetime as dt
+        from unittest import mock
+        from engine import tools
+        past = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=2)).isoformat()
+        future = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(hours=40)).isoformat()
+        base = {"position": "WR", "SCORE": 50, "PROJ": 10.0, "slot": None, "is_starter": False, "kickoff": future}
+        roster = [dict(base, player_id="s", slot="WR", is_starter=True, PROJ=8.0),
+                  dict(base, player_id="b_started", PROJ=14.0, kickoff=past),
+                  dict(base, player_id="b_open", PROJ=12.0)]
+        seen = {}
+
+        def fake_start_sit(ids, **kw):
+            seen["ids"] = ids
+            raise RuntimeError("stop")
+        with mock.patch.object(tools, "start_sit", side_effect=fake_start_sit):
+            with self.assertRaises(RuntimeError):
+                tools.start_sit_suggestions_from_roster(roster, limit=3)
+        self.assertEqual(sorted(seen["ids"]), ["b_open", "s"])
+
+    def test_the_swap_drawer_skips_started_players_and_shows_away_games_with_an_at_sign(self):
+        import json
+        import os
+        import subprocess
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        code = (f'const S = require({json.dumps(os.path.join(root, "static/ss-team.js"))});'
+                'const past = new Date(Date.now() - 3600e3).toISOString(), future = new Date(Date.now() + 3600e6).toISOString();'
+                'const me = [{player_id:"s",slot:"FLEX",position:"WR",PROJ:8,is_starter:true,kickoff:future},'
+                '{player_id:"gone",position:"RB",PROJ:12,is_starter:false,kickoff:past},'
+                '{player_id:"ok",position:"RB",PROJ:11,is_starter:false,kickoff:future}];'
+                'console.log(JSON.stringify([S.candidates(me,"s").map(c=>c.player.player_id), S.candidates([Object.assign({},me[0],{kickoff:past}),me[2]],"s").length]));')
+        out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(out, [["ok"], 0])

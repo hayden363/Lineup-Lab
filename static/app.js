@@ -1110,7 +1110,7 @@ function renderOverallBoard(data) {
         <td>${tierPillHtml(p.tier)}</td>
         <td>${p.PVS == null ? "—" : scoreCell(p.PVS)}</td>
         <td>${FMT.d1(p.PROJ)}</td>
-        <td><span class="vor-cell" title="Points per game above a free replacement ${esc(p.position)}">+${FMT.d1(p.VOR)}</span></td>
+        <td><span class="vor-cell" title="Points per game above a free replacement ${esc(p.position)}">${p.VOR == null ? "—" : (p.VOR < 0 ? "−" : "+") + FMT.d1(Math.abs(p.VOR))}</span></td>
         ${hasEcr ? `<td class="hide-mobile">${ecrGapHtml(p)}</td>` : ""}`;
       tr.querySelector(".cmp-check").addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2533,7 +2533,7 @@ function renderStartSitChips() {
       <img ${headshotAttrs(p)} alt="">
       <div class="ss-slot-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
       <div class="ss-slot-meta">${esc(p.position)} · ${esc(p.recent_team)}</div>
-      <span class="ss-slot-game">${p.opponent ? "vs " + esc(p.opponent) : "Schedule pending"}</span>`;
+      <span class="ss-slot-game">${p.opponent ? vsAt(p) + " " + esc(p.opponent) : "Schedule pending"}</span>`;
     slot.querySelector(".ss-slot-x").addEventListener("click", () => {
       state.startsit = state.startsit.filter((x) => x.player_id !== p.player_id);
       renderStartSitChips();
@@ -2631,7 +2631,7 @@ function statChipsHtml(p) {
 // animateScoreBars/need-bar-fill), just driving a conic-gradient angle
 // instead of a width.
 function confidenceRingHtml(p, tierClass) {
-  if (p.confidence == null) return "";
+  if (p.confidence == null || p.on_bye) return "";      // a bye is not a probability: the BYE tag says it
   const colorVar = tierClass === "tier-start" ? "--accent" : tierClass === "tier-sit" ? "--neg" : tierClass === "tier-borderline" ? "--avg" : "--info";
   return `<div class="ss-ring" data-ring data-value="${p.confidence}" data-color-var="${colorVar}">
     <div class="ss-ring-bg" style="background:conic-gradient(var(${colorVar}) 0deg, var(--border) 0deg)"></div>
@@ -2680,6 +2680,9 @@ function reasonsHtml(p) {
   return `<ul class="ss-reasons">${p.reasons.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`;
 }
 
+// "vs" for a home game, "@" for an away game (home is unknown for a what-if opponent, which stays "vs").
+const vsAt = (p) => (p && p.home === false ? "@" : "vs");
+
 function startSitCardHtml(p, scaleMin, scaleMax, i, recommended, hideRing) {
   const tierClass = "tier-" + (p.tier || "borderline").toLowerCase();
   return `<div class="ss-card ss-hero ${tierClass}${recommended ? " recommended" : ""} ${posAccentClass(p.position)}" data-pid="${esc(p.player_id)}" style="animation-delay:${i * 60}ms">
@@ -2688,7 +2691,7 @@ function startSitCardHtml(p, scaleMin, scaleMax, i, recommended, hideRing) {
       <img ${headshotAttrs(p)} alt="">
       <div>
         <div class="ss-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
-        <div class="ss-meta">${esc(p.position)} · ${esc(p.recent_team)}${p.opponent ? " · vs " + esc(p.opponent) + " (" + esc(p.matchup_tag) + ")" : " · rest-of-season blend"}</div>
+        <div class="ss-meta">${esc(p.position)} · ${esc(p.recent_team)}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) + " (" + esc(p.matchup_tag) + ")" : p.on_bye ? " · BYE week, no game" : " · rest-of-season blend"}</div>
       </div>
       ${hideRing ? "" : confidenceRingHtml(p, tierClass)}
     </div>
@@ -3186,7 +3189,7 @@ async function loadTrackRecord() {
 
 // A mixed-position comparison is opt-in and must fit one real league slot.
 function comparisonChoices(roster, slots) {
-  const playable = roster.filter((p) => POSITIONS.includes(p.position) && !isUnavailable(p) && !p.final && !p.inactive_roster && !p.unresolved && !["IR","IL","TAXI"].includes(p.slot) && Number.isFinite(p.PROJ));
+  const playable = roster.filter((p) => POSITIONS.includes(p.position) && !isUnavailable(p) && !p.final && !(p.kickoff && Date.parse(p.kickoff) <= Date.now()) && !p.inactive_roster && !p.unresolved && !["IR","IL","TAXI"].includes(p.slot) && Number.isFinite(p.PROJ));
   const options = [...POSITIONS.map((pos) => [pos]), ...slots].filter((group) =>
     playable.filter((p) => group.includes(p.position)).length >= 2);
   return {playable, options};
@@ -3205,7 +3208,7 @@ function renderStartSitPicker(preferred) {
   state.startsit = state.startsit.map((p) => players.find((x) => x.player_id === p.player_id)).filter(Boolean);
   picker.innerHTML = players.map((p) => `<button type="button" class="shop-chip" data-pid="${esc(p.player_id)}">
     <img ${headshotAttrs(p)} alt=""><span class="pos-badge">${esc(p.slot || p.position)}</span>
-    <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · vs " + esc(p.opponent) : ""}</small></span>
+    <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""}</small></span>
   </button>`).join("") || '<div class="empty">No eligible pair on this roster this week.</div>';
   picker.querySelectorAll(".shop-chip").forEach((chip) => chip.addEventListener("click", () => {
     const p = players.find((x) => x.player_id === chip.dataset.pid);
@@ -3331,7 +3334,7 @@ function ssSuggestCardHtml(s) {
   if (start !== a.player_id && start !== b.player_id) return "";
   const row = (p, current) => `<div class="ss-suggest-player">
     <img ${headshotAttrs(p)} alt=""><div><div class="ss-suggest-name">${esc(p.player_display_name)}</div>
-    <div class="ss-suggest-proj">${current}${p.opponent ? " · vs " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</div></div>
+    <div class="ss-suggest-proj">${current}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</div></div>
     <b class="${p.player_id === start ? "ll-start" : "muted"}">${p.player_id === start ? "Start" : "Sit"}</b></div>`;
   return `<button type="button" class="ss-suggest-card" data-starter="${esc(a.player_id)}" data-bench="${esc(b.player_id)}">
     <div class="ss-suggest-pos">${esc(s.position)} · Balanced</div>${row(a, "Starter")}${row(b, "Bench")}
