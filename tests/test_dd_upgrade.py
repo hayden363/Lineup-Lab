@@ -137,9 +137,11 @@ class EndpointTests(unittest.TestCase):
     def test_reveal_has_rarity(self):
         p = self.prompts[0]
         self.picks = {p["id"]: {p["answers"][0]["id"]: 1}}
-        self.saved = {"a": {"yards": 10, "tiers": [1]}, "b": {"yards": 0, "tiers": [0]}}
+        self.saved = {ds.device_hash("d" * 24): {"yards": 10, "tiers": [1]}, "b": {"yards": 0, "tiers": [0]}}
         y = (dd.dt.date.fromisoformat(self.today) - dd.dt.timedelta(days=1)).isoformat()
-        r = self.c.get("/api/play/reveal", params={"prompt_id": p["id"], "date": y}).json()
+        days = lambda d, cache: {"date": d, "prompts": self.prompts if d == y else []}     # no repeat on another day
+        with mock.patch.object(server.daily_drive, "get_puzzle", days):
+            r = self.c.get("/api/play/reveal", params={"prompt_id": p["id"], "date": y, "device_id": "d" * 24}).json()
         det = {d["id"]: d for tr in r["tiers"] for d in tr["details"]}
         self.assertEqual(det[p["answers"][0]["id"]]["pct"], 50)
 

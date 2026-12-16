@@ -458,8 +458,14 @@ class EndpointTests(unittest.TestCase):
             self.assertEqual(self.client.get(url).status_code, 200)
 
     def test_past_days_reveal_is_open_to_anyone(self):
-        past = (dd.today_et() - dt.timedelta(days=1)).isoformat()
+        """"Past" means older than the challenge window; test_dd_challenge covers yesterday."""
+        past = (dd.today_et() - dt.timedelta(days=2)).isoformat()
         p = self.puzzle["prompts"][0]
+        mine = lambda d, cache: {"date": d, "prompts": [dict(q, id=q["id"] + ("-old" if d == past else "")) for q in self.puzzle["prompts"]]}
+        patcher = mock.patch.object(self.server.daily_drive, "get_puzzle", mine)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        p = dict(p, id=p["id"] + "-old")
         r = self.client.get(f"/api/play/reveal?date={past}&prompt_id={p['id']}")
         self.assertEqual(r.status_code, 200)
         self.assertEqual([t["tier"] for t in r.json()["tiers"]], [6, 5, 4, 3, 2, 1])

@@ -29,6 +29,7 @@ import concurrent.futures
 import copy
 import datetime
 import hashlib
+import html
 import json
 import threading
 import math
@@ -44,7 +45,7 @@ from urllib.parse import urlparse
 import requests
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
@@ -2475,25 +2476,46 @@ def _log_miss(date_key, prompt_id, typed):
 
 
 PLAY_REVEAL_LOCKED = "Today's answer sheets unlock at midnight ET. Signed-in players see them right after their drive."
+PLAY_REVEAL_CHALLENGE = ("These answer sheets unlock at midnight ET, when challenge links for this drive expire. "
+                         "Players who saved a score that day can see them now.")
 
 
-@app.get("/api/play/reveal", dependencies=[Depends(play_rate_limit)])
-def play_reveal(request: Request, prompt_id: str, date: Optional[str] = None):
-    """Every answer for one prompt, by tier. Past days are open to anyone. TODAY's sheets are only for a signed-in
-    player who has already saved today's score: otherwise anyone could read the rarest answers before playing and
-    post a perfect 700 (each answer would verify, because it IS valid). One score per account per day means a
-    finished player can't use the sheet to replay. Anonymous players get today's sheets after midnight ET."""
-    key, puzzle = _play_puzzle(date)
-    prompt = _play_prompt(puzzle, prompt_id)
-    if key == daily_drive.today_et().isoformat():
+def _lock_reveal(request: Request, key: str, prompt_id: str, device_id: Optional[str]):
+    """403 while this sheet would give away a drive that can still be played for a score: today's, or an earlier one a
+    challenge link still opens (dd_scores.CHALLENGE_DAYS). A repeat of the same question on such a day counts too.
+
+    Today's sheets need the signed-in player's saved score. A device id is not enough: anyone could save a junk
+    score, read the answers and replay under a new one. An earlier open day can't be scored any more, so there the
+    saved score of this account or this device is proof enough. No database means locked."""
+    today = daily_drive.today_et()
+    for back in range(dd_scores.CHALLENGE_DAYS + 1):
+        day = (today - datetime.timedelta(days=back)).isoformat()
+        if day != key:
+            try:
+                if all(p["id"] != prompt_id for p in _play_puzzle(day)[1]["prompts"]):
+                    continue
+            except HTTPException:
+                continue                                          # that day has no puzzle, so nothing to give away
         user = _play_user(request)
+        dev_hash = dd_scores.device_hash(device_id) if back else None
         try:
-            mine = db.drive_my_day(key, user["id"], None) if user else None
+            mine = db.drive_my_day(day, user["id"] if user else None, dev_hash) if (user or dev_hash) else None
         except Exception as e:
             print(f"[play] reveal lock check failed: {type(e).__name__}")
             mine = None                                           # fail closed: no DB, no early answers
         if not mine:
-            raise HTTPException(403, PLAY_REVEAL_LOCKED)
+            raise HTTPException(403, PLAY_REVEAL_LOCKED if not back else PLAY_REVEAL_CHALLENGE)
+
+
+@app.get("/api/play/reveal", dependencies=[Depends(play_rate_limit)])
+def play_reveal(request: Request, prompt_id: str, date: Optional[str] = None, device_id: Optional[str] = None):
+    """Every answer for one prompt, by tier. TODAY's sheets are only for a signed-in player who has already saved
+    today's score: otherwise anyone could read the rarest answers before playing and post a perfect 700 (each answer
+    would verify, because it IS valid). Yesterday's stay shut to anyone without a saved score for it, because a
+    challenge link can still send someone into that drive. Older days are open to anyone."""
+    key, puzzle = _play_puzzle(date)
+    prompt = _play_prompt(puzzle, prompt_id)
+    _lock_reveal(request, key, prompt["id"], device_id)
     view = daily_drive.reveal_view(prompt)
     try:                                                   # how rare each answer was, among the day's saved games
         counts = db.drive_pick_counts(key).get(prompt["id"], {})
@@ -2609,6 +2631,50 @@ def _rarity_for(key, prompts, picks, players):
     mine = dict(picks)
     return [dd_scores.rarity(counts.get(p["id"], {}).get(mine[p["id"]], 0), players) if p["id"] in mine else None
             for p in prompts]
+
+
+# ---- Challenge a Friend: the link carries the sender's drive (date + tiers), signed. No new table, no account needed. ----
+CHALLENGE_CLOSED = "That challenge has expired. Play today's drive instead."
+
+
+@app.post("/api/play/challenge", dependencies=[Depends(play_rate_limit)])
+def play_challenge_create(body: PlayScore, request: Request):
+    """A challenge code for the caller's drive on `date`. The score comes from the saved row (the first one, which
+    can't be replaced); without one (a challenge played the day after, or the stats database down) it is recomputed
+    from the signed answer tokens, as /api/play/score does. {available, code, yards, tiers, name}."""
+    key, puzzle = _play_puzzle(body.date)
+    if not dd_scores.challengeable(key):
+        raise HTTPException(400, "that drive is too old to challenge")
+    user = _play_user(request)
+    dev_hash = dd_scores.device_hash(body.device_id)
+    try:
+        saved = db.drive_my_day(key, user["id"] if user else None, dev_hash) if (user or dev_hash) else None
+    except Exception as e:
+        print(f"[play] challenge: saved score unavailable: {type(e).__name__}")
+        saved = None
+    if saved and len(saved["tiers"]) == len(puzzle["prompts"]):
+        tiers = saved["tiers"]
+    else:
+        try:
+            _yards, tiers = dd_scores.score_from_tokens(key, body.tokens, puzzle["prompts"])
+        except ValueError:
+            raise HTTPException(400, "those answers couldn't be verified")
+    code = dd_scores.sign_challenge(key, tiers)
+    if not code:
+        return {"available": False}
+    return {"available": True, "code": code, "tiers": tiers, "yards": dd_scores.yards_of(tiers),
+            "name": (user or {}).get("username")}
+
+
+@app.get("/api/play/challenge", dependencies=[Depends(play_rate_limit)])
+def play_challenge_read(c: str):
+    got = dd_scores.verify_challenge(c)
+    if not got:
+        raise HTTPException(400, "That challenge link isn't valid.")
+    date, tiers = got
+    if not dd_scores.challengeable(date):
+        raise HTTPException(410, CHALLENGE_CLOSED)
+    return {"date": date, "tiers": tiers, "yards": dd_scores.yards_of(tiers)}
 
 
 @app.get("/api/play/stats", dependencies=[Depends(play_rate_limit)])
@@ -2756,9 +2822,30 @@ def mockdraft_submit(body: MockDraftSubmit, user=Depends(require_user)):
     return {"saved": True}
 
 
+def _challenge_name(raw: Optional[str]) -> str:
+    """The sender's name as shown on a challenge: printable, one line, 20 characters; "Your friend" when blank."""
+    return " ".join("".join(ch for ch in (raw or "") if ch.isprintable()).split())[:20] or "Your friend"
+
+
 @app.get("/play", include_in_schema=False)
-def _play_page():
-    return FileResponse("static/play.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
+def _play_page(request: Request, c: Optional[str] = None, n: Optional[str] = None):
+    """A challenge link gets its own preview text, so the message it is sent in says who challenged you."""
+    got = dd_scores.verify_challenge(c) if c else None
+    if not got:
+        return FileResponse("static/play.html", media_type="text/html", headers={"Cache-Control": "no-cache"})
+    title = html.escape(f"The Daily Drive: {_challenge_name(n)} challenged you", quote=True)
+    image = html.escape(security.public_base_url(request.base_url) + "/icons/icon-512.png", quote=True)
+    tags = (f'<meta property="og:title" content="{title}">\n'
+            '<meta property="og:description" content="Same 7 questions. Most yards wins.">\n'
+            f'<meta property="og:image" content="{image}">\n</head>')
+    with open("static/play.html", encoding="utf-8") as f:
+        page = f.read().replace("</head>", tags, 1)
+    return HTMLResponse(page, headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/play-challenge.js", include_in_schema=False)
+def _play_challenge_js():
+    return FileResponse("static/play-challenge.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/play.js", include_in_schema=False)

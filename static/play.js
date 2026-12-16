@@ -942,6 +942,8 @@
     var label = today ? "Today" : prettyDate(date);
     // Today's answer sheets unlock only after the signed-in player's score is saved, so ask for them after the save.
     var saving = submitScore(puzzle, rec);
+    if (window.DDChallenge) window.DDChallenge.results({ puzzle: puzzle, rec: rec, device: deviceId(), saving: saving, sum: sum, share: share,
+      top: sum.parentNode.parentNode, tiers: TIER, sack: SACK, send: shareResult });
     saving.then(function (saved) {
       if (saved && saved.rarity) plays.fill(saved.rarity, rareLine, gotRarest);
       loadBoard(date);
@@ -955,7 +957,7 @@
       .catch(function () { fillStats(statsBox, null, label); fillDrives(drivesBox, null); });
     saving.catch(function () { return null; }).then(function () {
       return Promise.all(puzzle.prompts.map(function (p, i) {
-        return api("/api/play/reveal?date=" + encodeURIComponent(date) + "&prompt_id=" + encodeURIComponent(p.id))
+        return api("/api/play/reveal?date=" + encodeURIComponent(date) + "&prompt_id=" + encodeURIComponent(p.id) + "&device_id=" + encodeURIComponent(deviceId()))
           .then(function (r) { return { r: r, i: i }; });
       }));
     }).then(function (all) {
@@ -1053,8 +1055,11 @@
   function boot() {
     fx.stop(); setStage("intro"); field.setScene(0, 10, { number: 1 });
     mount(topBar(), h("div", { "class": "dd-spacer" }), h("div", { "class": "dd-card" }, h("p", null, "Loading today's game...")));
-    var wanted = (new URLSearchParams(window.location.search)).get("date");
-    api("/api/play/daily" + (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) ? "?date=" + wanted : "")).then(function (puzzle) {
+    var wanted = (new URLSearchParams(window.location.search)).get("date"), C = window.DDChallenge;
+    (C ? C.load() : Promise.resolve(null)).then(function (ch) {
+      if (ch) wanted = ch.date;                                  // a challenge link plays the sender's day
+      return api("/api/play/daily" + (wanted && /^\d{4}-\d{2}-\d{2}$/.test(wanted) ? "?date=" + wanted : ""));
+    }).then(function (puzzle) {
       loadBoard(puzzle.date); loadSides(puzzle);
       var T = window.DDTitle; if (T) T.watch(puzzle.today);
       var played = lsGet("dd.played." + puzzle.date);
@@ -1063,6 +1068,7 @@
       if (saved && saved.date === puzzle.date && Date.now() - saved.startedAt < SAVE_TTL_MS) { startDaily(puzzle, saved); return; }
       if (saved) lsDel("dd.saved");
       intro(puzzle);
+      if (C && C.invite(puzzle, root, function () { startDaily(puzzle, null); })) return;
       if (T && puzzle.date === puzzle.today) window.DDT = T.show({ field: field, stage: stage, reduced: REDUCED, date: puzzle.date, onStart: function () { mount(null); root.setAttribute("data-mode", "kick"); }, onPlay: function () { startDaily(puzzle, null); } });
     }).catch(function (e) {
       mount(topBar(), h("div", { "class": "dd-spacer" }), h("div", { "class": "dd-card" }, h("h2", null, "Today's game isn't ready"), h("p", null, e.message),

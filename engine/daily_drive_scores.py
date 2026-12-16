@@ -115,6 +115,48 @@ def score_from_tokens(date_str, tokens, prompts, key=None):
     return yards_of(tiers), tiers
 
 
+# ------------------------------------------------------------------------------------------------ challenge links
+CHALLENGE_DAYS = 1          # a drive can be challenged on its own day and the day after (US Eastern)
+
+
+def challengeable(date_str, today=None):
+    """True while a link for `date_str`'s drive can still be played."""
+    try:
+        back = ((today or dd.today_et()) - dt.date.fromisoformat(date_str)).days
+    except (TypeError, ValueError):
+        return False
+    return 0 <= back <= CHALLENGE_DAYS
+
+
+def sign_challenge(date_str, tiers, key=None):
+    """The code in a challenge link: the drive's date and the tier gained on each play, signed so the score in the
+    link can't be edited. No answer names, so the link gives nothing away. None if no key."""
+    key = key or _key()
+    if not key:
+        return None
+    payload = f"{date_str}|{''.join(str(int(t)) for t in tiers)}"
+    return _b64(payload.encode("utf-8")) + "." + _b64(_mac(key, "challenge", payload))
+
+
+def verify_challenge(code, key=None):
+    """(date, tiers) from a genuine challenge code, else None."""
+    key = key or _key()
+    if not key or not isinstance(code, str) or code.count(".") != 1 or len(code) > 120:
+        return None
+    try:
+        left, right = code.split(".")
+        payload = _unb64(left).decode("utf-8")
+        given = _unb64(right)
+        date_str, digits = payload.split("|")
+        dt.date.fromisoformat(date_str)
+        tiers = [int(c) for c in digits]
+    except Exception:
+        return None
+    if not hmac.compare_digest(_mac(key, "challenge", payload), given) or any(t and t not in dd.TIERS for t in tiers):
+        return None
+    return date_str, tiers
+
+
 def picks_from_tokens(date_str, tokens, prompts, key=None):
     """The (prompt_id, answer_id) each verified token names, first token per prompt (same rule as scoring). Call it
     only after score_from_tokens accepted the same tokens; anything unverifiable is skipped."""
