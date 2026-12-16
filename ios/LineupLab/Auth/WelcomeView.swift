@@ -145,6 +145,7 @@ struct WelcomeView: View {
                 UnevenRoundedRectangle(topLeadingRadius: 22, topTrailingRadius: 22, style: .continuous)
                     .fill(Color("LaunchBackground"))
             )
+            .accessibilityAddTraits(.isModal)
         }
     }
 
