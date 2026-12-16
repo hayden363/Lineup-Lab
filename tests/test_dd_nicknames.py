@@ -40,6 +40,13 @@ class InitialsTests(unittest.TestCase):
     def test_nickname_only_counts_for_its_own_player(self):
         self.assertIsNone(self.ok("CMC", [A("x9", "Chris Moore")]))
 
+    def test_renamed_players_answer_to_both_names(self):
+        for pid, names in (("00-0034413", ("Foye Oluokun", "Foyesade Oluokun")),
+                           ("00-0040200", ("Andres Borregales", "Andy Borregales"))):
+            for shown in names:
+                for typed in names:
+                    self.assertEqual(self.ok(typed, [A(pid, shown, tier=6)]), shown)   # tier 6: no typo leniency
+
     def test_multi_word_surname(self):
         self.assertEqual(self.ok("Smith-Njigba"), "Jaxon Smith-Njigba")
         self.assertEqual(self.ok("St. Brown"), "Amon-Ra St. Brown")

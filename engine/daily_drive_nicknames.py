@@ -40,4 +40,7 @@ NICKNAMES = {
     "00-0038542": ["Bijan"],                                      # Bijan Robinson
     "00-0033873": ["Pat Mahomes"],                                # Patrick Mahomes
     "00-0036900": ["JaMarr"],                                     # Ja'Marr Chase
+    # the stats source renamed these players between snapshot builds; fans type either spelling
+    "00-0034413": ["Foye Oluokun", "Foyesade Oluokun"],
+    "00-0040200": ["Andres Borregales", "Andy Borregales"],
 }
