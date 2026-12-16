@@ -442,7 +442,7 @@
     function tapSpark(x, wy) { burst(x, wy, "#ffffff", 8); dust(x, wy, 4); put(x, wy, 0, 0, 0, 0.3, "#ffffff", 5, 2); }
     function catchFx(ti, x, wy, col) {
       var n = [0, 6, 12, 22, 38, 60, 90][ti];
-      burst(x, wy, col, n); burst(x, wy, "#ffffff", n * 0.35 | 0); stars(x, wy, col, ti >= 5 ? 12 : ti >= 4 ? 8 : ti >= 2 ? 3 : 0);
+      burst(x, wy, col, n); burst(x, wy, "#ffffff", n * 0.35 | 0); stars(x, wy, col, HD ? (ti >= 5 ? 4 : ti >= 4 ? 3 : ti >= 2 ? 2 : 0) : ti >= 5 ? 12 : ti >= 4 ? 8 : ti >= 2 ? 3 : 0);
       if (ti >= 2) put(x, wy, 0, 0, 0, 0.3, col, ti >= 5 ? 44 : 26, 5);
     }
     // screen-space celebration layer: gold confetti and fireworks (above the field, unaffected by camera zoom)
@@ -472,6 +472,7 @@
       bandH = Math.round(H * 0.6); var B = mk(W, bandH), b = B.x, rr = rng(11);
       var sg = b.createLinearGradient(0, 0, 0, bandH); sg.addColorStop(0, "#04060d"); sg.addColorStop(0.6, "#0d1626"); sg.addColorStop(1, "#18243c"); b.fillStyle = sg; b.fillRect(0, 0, W, bandH);
       var rowH = 5.6 * u, wallH = 15 * u;
+      if (HD && HD.bowl) HD.bowl(b, W, bandH, wallH, u, rr, TU && TU.crowd, TU && TU.accent); else
       for (r = 0, y = bandH - wallH - 4 * u; y > -4; r++, y -= rowH) {
         b.fillStyle = "rgba(0,0,0,0.28)"; b.fillRect(0, y + 3.2 * u, W, 1.2 * u);
         var step = (4.6 + (bandH - y) / bandH * 3.2) * u, ds = 1.8 * u + (bandH - y) / bandH * 1.7 * u;
@@ -483,7 +484,7 @@
           else { b.fillStyle = "rgba(" + c + "," + ca + ")"; b.fillRect(x, y, ds, ds * 1.05); b.fillStyle = "rgba(255,226,196," + ha + ")"; b.fillRect(x + ds * 0.18, y - ds * 0.62, ds * 0.64, ds * 0.6); }
         }
       }
-      for (i = 1; i < 6; i++) { b.fillStyle = "rgba(0,0,0,0.3)"; b.fillRect(W * i / 6, 0, 1.4 * u, bandH - wallH); }             // aisle gaps
+      if (!HD) for (i = 1; i < 6; i++) { b.fillStyle = "rgba(0,0,0,0.3)"; b.fillRect(W * i / 6, 0, 1.4 * u, bandH - wallH); }             // aisle gaps
       var rg = b.createLinearGradient(0, 0, 0, bandH * 0.3); rg.addColorStop(0, "rgba(0,0,0,0.85)"); rg.addColorStop(1, "rgba(0,0,0,0)"); b.fillStyle = rg; b.fillRect(0, 0, W, bandH * 0.3);   // roof overhang
       if (TU && TU.dome) {                     // a closed roof: steel trusses and a ring of fixtures instead of a night sky
         var rh = bandH * 0.34, tg = b.createLinearGradient(0, 0, 0, rh); tg.addColorStop(0, "#0b0f18"); tg.addColorStop(1, "#1c2433"); b.fillStyle = tg; b.fillRect(0, 0, W, rh);
@@ -543,7 +544,7 @@
     }
     function wline(x0, y0, x1, y1) { pj(x0, y0); ctx.moveTo(PR.x, PR.y); pj(x1, y1); ctx.lineTo(PR.x, PR.y); }
     function drawBackdrop() {
-      pj(0, 110.5); var wallY = PR.y;
+      pj(0, HD ? 112 : 110.5); var wallY = PR.y;
       if (wallY > 0) {
         var top = wallY - bandH;
         if (top > 0) { ctx.fillStyle = "#04060d"; ctx.fillRect(-W, -H, 3 * W, top + H); }
@@ -596,12 +597,13 @@
       var u = sd < 0 ? TU.o : TU.d, nums = sd < 0 ? TU.benchH : TU.benchA, Y, i, k, bx, by, idx = 0, coach, row, x0 = sd * (XS + 2.3), x1 = sd * (XS + 8.8);
       ctx.save(); ctx.globalAlpha = sd < 0 ? 0.42 : 0.3; quad(18, 82, Math.min(x0, x1), Math.max(x0, x1)); ctx.fillStyle = sd < 0 ? u.jersey : u.trim; ctx.fill();   // the painted team area
       ctx.globalAlpha = 0.85; ctx.strokeStyle = "#f3d34a"; ctx.lineWidth = 1.4 * L.u; ctx.beginPath(); wline(x0, 18, x0, 82); ctx.stroke();
-      ctx.globalAlpha = 0.9; quad(24, 76, Math.min(sd * (XS + 7.2), sd * (XS + 8.2)), Math.max(sd * (XS + 7.2), sd * (XS + 8.2))); ctx.fillStyle = "#0d121c"; ctx.fill(); ctx.restore();   // the bench
+      ctx.globalAlpha = 0.9; if (HD && HD.bench) HD.bench(ctx, A, sd); else { quad(24, 76, Math.min(sd * (XS + 7.2), sd * (XS + 8.2)), Math.max(sd * (XS + 7.2), sd * (XS + 8.2))); ctx.fillStyle = "#0d121c"; ctx.fill(); } ctx.restore();   // the bench
       for (row = 1; row >= 0; row--)
       for (Y = 82 - row * 1.3; Y >= 18; Y -= 2.6) {
         idx++; coach = row === 0 && idx % 5 === 0;
         pj(sd * (XS + 3.0 + row * 2.6 + ((idx * 7) % 3) * 0.45), Y); if (PR.y < -40 || PR.y > H + 40) continue;
         k = ksz(PR.s) * 0.9; bx = PR.x; by = PR.y;
+        if (HD && HD.person) { HD.person(ctx, bx, by, k, { pants: coach ? "#1b2130" : u.pants, shirt: coach ? u.polo : u.jersey, shade: coach ? "#0c1018" : u.trim, trim: coach ? null : u.trim, skin: SKINS[idx % SKINS.length], coach: coach, cap: u.polo, num: u.num, font: FONT, n: nums.length ? nums[(idx * 7) % nums.length] : null }); continue; }
         ctx.fillStyle = "rgba(0,0,0,0.32)"; ctx.fillRect(bx - 4 * k, by - 0.5 * k, 8 * k, 1.5 * k);
         ctx.fillStyle = coach ? "#1b2130" : u.pants; ctx.fillRect(bx - 2.6 * k, by - 5.6 * k, 2.2 * k, 5.4 * k); ctx.fillRect(bx + 0.4 * k, by - 5.6 * k, 2.2 * k, 5.4 * k);
         ctx.fillStyle = coach ? u.polo : u.jersey; ctx.fillRect(bx - 3.4 * k, by - 12.6 * k, 6.8 * k, 7.4 * k);
@@ -616,7 +618,9 @@
       for (Y = -6; Y < 108; Y += 7.5) {            // staff and photographers outside the team areas
         if (Y > 12 && Y < 88) continue;
         pj(sd * (XS + 4 + ((Y * 7) & 3) * 0.6), Y); if (PR.y < -40 || PR.y > H + 40) continue;
-        k = ksz(PR.s) * 0.7; bx = PR.x; by = PR.y; ctx.fillStyle = "#2a3346"; ctx.fillRect(bx - 3 * k, by - 12 * k, 6 * k, 11.5 * k);
+        k = ksz(PR.s) * 0.7; bx = PR.x; by = PR.y;
+        if (HD && HD.person) { HD.person(ctx, bx, by, k * 1.3, { pants: "#161c2a", shirt: "#2a3346", shade: "#161c28", skin: "#d8b08a" }); continue; }
+        ctx.fillStyle = "#2a3346"; ctx.fillRect(bx - 3 * k, by - 12 * k, 6 * k, 11.5 * k);
         ctx.fillStyle = "#d8b08a"; ctx.fillRect(bx - 2.3 * k, by - 16.5 * k, 4.6 * k, 4.6 * k);
       }
     }
@@ -626,7 +630,7 @@
       drawBackdrop();
       ctx.drawImage(litCv, 0, 0, W, H);
       // out-of-bounds apron, then the mowed turf (alternating 5-yard stripes + fine mow lines) and the painted end zones
-      quad(-44, 125, -XA, XA); ctx.fillStyle = "#082519"; ctx.fill();
+      quad(-44, HD ? 112 : 125, -XA, XA); ctx.fillStyle = "#082519"; ctx.fill();
       ctx.fillStyle = "#e9eef2";                                                                    // the 6-foot white border (short pieces: the projection bends long edges)
       for (Y = -12; Y < 112; Y += 4) { quad(Y, Y + 4, -XS - 2, -XS + 0.1); ctx.fill(); quad(Y, Y + 4, XS - 0.1, XS + 2); ctx.fill(); }
       quad(-12, -9.9, -XS, XS); ctx.fill(); quad(109.9, 112, -XS, XS); ctx.fill();
@@ -671,8 +675,8 @@
       // sideline area: LED boards and the people standing on the apron
       var sd, bx, by, k;
       for (sd = -1; sd <= 1; sd += 2) {
-        pj(sd * (XS + 9), -22); var nx = PR.x, ny = PR.y, ns = PR.s; pj(sd * (XS + 9), 118); var fx = PR.x, fy = PR.y, fs = PR.s, nh = 15 * L.u * Math.pow(ns, 0.7), fh = 15 * L.u * Math.pow(fs, 0.7);
-        poly([nx, ny, fx, fy, fx, fy - fh, nx, ny - nh]); ctx.fillStyle = "#0a1424"; ctx.fill();
+        pj(sd * (XS + 9), -22); var nx = PR.x, ny = PR.y, ns = PR.s; pj(sd * (XS + 9), HD ? 112 : 118); var fx = PR.x, fy = PR.y, fs = PR.s, nh = 15 * L.u * Math.pow(ns, 0.7), fh = 15 * L.u * Math.pow(fs, 0.7);
+        poly([nx, ny, fx, fy, fx, fy - fh, nx, ny - nh]); ctx.fillStyle = HD && HD.board ? HD.board(ctx, nx, ny, fx, fy, nh, fh) : "#0a1424"; ctx.fill();
         ctx.strokeStyle = TU ? (sd < 0 ? TU.rail : TU.railAway) : "rgba(25,224,138,0.9)"; ctx.lineWidth = 2 * L.u; ctx.beginPath(); ctx.moveTo(nx, ny - nh); ctx.lineTo(fx, fy - fh); ctx.stroke();
         ctx.strokeStyle = "rgba(255,255,255,0.12)"; ctx.lineWidth = 1; ctx.beginPath();
         for (Y = -20; Y < 118; Y += 6) { pj(sd * (XS + 9), Y); ctx.moveTo(PR.x, PR.y); ctx.lineTo(PR.x, PR.y - 15 * L.u * Math.pow(PR.s, 0.7)); }
@@ -680,7 +684,9 @@
         if (TU) { drawBench(sd); continue; }
         for (Y = -6; Y < 108; Y += 3.4) {
           pj(sd * (XS + 3.4 + ((Y * 7) & 3) * 0.6), Y); if (PR.y < -40 || PR.y > H + 40) continue;
-          k = ksz(PR.s) * 0.72; bx = PR.x; by = PR.y; ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.fillRect(bx - 4 * k, by - 0.5 * k, 8 * k, 1.5 * k);
+          k = ksz(PR.s) * 0.72; bx = PR.x; by = PR.y;
+          if (HD && HD.person) { var gc = (Y * 3) & 3; HD.person(ctx, bx, by, k * 1.3, { pants: "#161c2a", shirt: gc ? "#223049" : "#19e08a", shade: gc ? "#121a2a" : "#0c8a58", skin: "#d8b08a" }); continue; }
+          ctx.fillStyle = "rgba(0,0,0,0.3)"; ctx.fillRect(bx - 4 * k, by - 0.5 * k, 8 * k, 1.5 * k);
           ctx.fillStyle = ((Y * 3) & 3) ? "#223049" : "#19e08a"; ctx.fillRect(bx - 3 * k, by - 12 * k, 6 * k, 11.5 * k); ctx.fillStyle = "#d8b08a"; ctx.fillRect(bx - 2.3 * k, by - 16.5 * k, 4.6 * k, 4.6 * k);
         }
       }
@@ -929,6 +935,7 @@
     // INSTANT REPLAY framing: letterbox bars, scanlines, a replay bug in tier color
     function drawBars() {
       var b = S.bars; if (b < 0.01) return;
+      if (HD && HD.bars) { HD.bars(ctx, A, b, P); return; }
       var bh = H * 0.085 * b, u = L.u;
       ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh);
       if (!HD) { ctx.globalAlpha = 0.4 * b; ctx.fillStyle = scanPat; ctx.fillRect(0, 0, W, H); } ctx.globalAlpha = 0.5 * b; ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
@@ -963,9 +970,10 @@
       ctx.restore();
       ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
       if (S.sackF > 0.01) { ctx.globalAlpha = 0.7 * S.sackF; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
-      drawBars(); drawScreenFx(); if (HD) HD.fx(ctx, A, dpr); drawRuler();
+      drawScreenFx(); if (HD) HD.fx(ctx, A, dpr); drawRuler();
       var f = S.flash;
       if (f) { var fa = (t - f.t0) / f.dur; if (fa >= 1) S.flash = null; else { ctx.globalAlpha = f.a * (1 - fa) * (1 - fa); ctx.fillStyle = f.c; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; } }
+      drawBars();
       if (S.fade > 0.003) { ctx.globalAlpha = S.fade; ctx.fillStyle = "#03050a"; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
     }
     // the scene (backdrop, turf, paint, markers) is drawn small and scaled up in hard pixels, and reused while the camera is still
