@@ -26,7 +26,7 @@
     var cv = document.createElement("canvas"), c = cv.getContext("2d"); cv.className = "dt-hd"; cv.setAttribute("aria-hidden", "true");
     cv.style.cssText = "position:absolute;inset:0;width:100%;height:100%";
     box.insertBefore(cv, box.firstChild.nextSibling); box.classList.add("hd");
-    var W = 0, H = 0, D = 1, far, near, ballC, logoC, sweepC, G = null, raf = 0, t0 = performance.now(), motes = [], flash = [], lights = [], hide = false;
+    var W = 0, H = 0, D = 1, far, near, ballC, logoC, sweepC, drift = { dx: 0, dy: 0 }, G = null, raf = 0, t0 = performance.now(), motes = [], flash = [], lights = [], hide = false;
 
     function build() {
       D = Math.min(window.devicePixelRatio || 1, 3); W = box.clientWidth; H = box.clientHeight; if (!W || !H) return null;
@@ -110,7 +110,7 @@
     function logo(lw) {       // LINEUP in extruded broadcast type over a green LAB slab
       var meas = mk(4, 4).getContext("2d"); meas.font = "italic 900 100px " + F; var tw = meas.measureText("LINEUP").width || 330, fs = Math.min(100 * lw / tw, 150), dpt = Math.max(5, fs * 0.075), slab = fs * 0.5;
       var w = lw + 28, h = fs * 0.86 + dpt + slab + 40, cl = mk(w * D, h * D), x = cl.getContext("2d"); x.scale(D, D); x.font = "italic 900 " + fs + "px " + F; x.textAlign = "center"; x.textBaseline = "alphabetic"; x.lineJoin = "round";
-      var cx = w / 2 - dpt * 0.3, by = fs * 0.82 + 10, k;
+      var cx = w / 2 - dpt * 0.3, by = fs * 0.82 + 10, k; if (G) G.li = { fs: fs, dpt: dpt, slab: slab, w: w, h: h, cx: cx, by: by };
       for (k = dpt; k >= 1; k -= 0.5) { x.fillStyle = k > dpt * 0.5 ? "#06281a" : "#0b3f2a"; x.fillText("LINEUP", cx + k * 0.55, by + k); }
       x.lineWidth = Math.max(3, fs * 0.04); x.strokeStyle = "#04140d"; x.strokeText("LINEUP", cx, by);
       var g = x.createLinearGradient(0, by - fs * 0.75, 0, by); g.addColorStop(0, "#ffffff"); g.addColorStop(0.5, "#e6fff0"); g.addColorStop(0.52, "#9ff5bf"); g.addColorStop(1, "#34d399"); x.fillStyle = g; x.fillText("LINEUP", cx, by);
@@ -122,7 +122,7 @@
       return cl;
     }
     function draw(t, dn) {
-      if (!G) return; var dx = Math.sin(t * 0.35) * 4, dy = Math.cos(t * 0.27) * 2.4, i, hz = G.hz;
+      if (!G) return; var dx = Math.sin(t * 0.35) * 4, dy = Math.cos(t * 0.27) * 2.4, i, hz = G.hz; drift.dx = dx; drift.dy = dy;
       c.setTransform(D, 0, 0, D, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = "source-over";
       c.drawImage(far, -M + dx * 0.5, -M + dy * 0.3, far.width / D, far.height / D);
       c.drawImage(near, -M + dx * 1.4, hz - M + dy, near.width / D, near.height / D);
@@ -149,6 +149,8 @@
     }
     function loop(now) { raf = requestAnimationFrame(loop); draw((now - t0) / 1000); }
     return {
+      parts: function () { return G && { far: far, near: near, ballC: ballC, logoC: logoC, G: G, D: D, W: W, H: H, M: M, lights: lights, flash: flash }; },
+      drift: function () { return { dx: drift.dx, dy: drift.dy }; },
       layout: function () { build(); if (G && (o.still || !raf)) draw(1.1); return G; },
       start: function () { if (o.still) { draw(1.1); return; } if (!raf) raf = requestAnimationFrame(loop); },
       stop: function () { cancelAnimationFrame(raf); raf = 0; },

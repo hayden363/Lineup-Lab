@@ -170,6 +170,7 @@
     box.appendChild(cv); box.appendChild(say); box.appendChild(tag); box.appendChild(btn); box.appendChild(links); document.body.appendChild(box); document.documentElement.classList.add("dt-on"); if (root) root.inert = true;
     var c = cv.getContext("2d"), lw = 196, lh = 426, sc = 2, art = null, raf = 0, t0 = performance.now(), press = null, down = false, done = false, parts = [], caught = false, set = false, shk = 0, last = 0, playW = 148, crowd = [], lastT = 0, K = null, catchPt = null, gy0 = 0, gx0 = 0, gw = 0, gh = 0, mos = null, hitDone = false;
     var hd = window.DDTitleHD && !/[?&]old=1(&|$)/.test(window.location.search) ? window.DDTitleHD.mount(box, { still: o.reduced }) : null;   // the high-res title art (play-title-hd.js); ?old=1 keeps the pixel one
+    var hk = hd && window.DDKickHD ? window.DDKickHD.mount(box, hd, { get sc() { return sc; }, T: { t0: T_RUN0, run: T_RUN0 + RUN_N / 30, c: T_C }, tee: function (p) { return teeBall(p == null ? 9 : p); }, ballAt: function (u) { return ballAt(u); }, tumble: tumble }) : null;   // the high-res kickoff (play-kick-hd.js)
     var kicker = new Image(); kicker.src = o.sprite || "/img/dd-kicker.webp";
 
     function layout() {
@@ -180,7 +181,7 @@
       art = { sky: buildSky(lw, Math.round(lh * 2.3)), light: buildLights(), field: buildField(lw, 172), logo: buildLogo(lw, lh), cx: lw / 2, hz: lh - 164, by: lh - 168, tee: lh - 92, py: lh - 92, ly: (lh >= 400 ? 34 : 28) + safe, kx: lw / 2 + 26, ky: lh - 84 };
       var r = rnd(77), n = Math.round(1500 * lw / 196), i; crowd = []; for (i = 0; i < n; i++) crowd.push([r() * lw | 0, r(), r() * 6 | 0, r() * 100]);
       say.style.top = (art.ly + art.logo.height + (lh >= 400 ? 10 : 8)) * sc + "px";
-      if (hd) { var g = hd.layout(); if (g) { say.style.top = g.tagY + "px"; btn.style.cssText = "left:" + g.btn.x + "px;top:" + g.btn.y + "px;width:" + g.btn.w + "px;height:" + g.btn.h + "px"; hd.start(); return; } }
+      if (hd) { var g = hd.layout(); if (g) { if (hk) hk.layout(); say.style.top = g.tagY + "px"; btn.style.cssText = "left:" + g.btn.x + "px;top:" + g.btn.y + "px;width:" + g.btn.w + "px;height:" + g.btn.h + "px"; hd.start(); return; } }
       btn.style.cssText = "left:" + (art.cx - playW / 2) * sc + "px;top:" + art.py * sc + "px;width:" + playW * sc + "px;height:" + 48 * sc + "px";
     }
     function stands(dy, hype, t) {
@@ -323,6 +324,11 @@
       var p = press == null ? -1 : (now - press) / 1000, tau = p - T_C - T_FZ, hitT = p - T_C, i;
       if (press != null && tau > 0) { driveField(tau); if (tau < T_CATCH) catchPt = catchPoint(); }
       var up = tau > 0 ? cam(tau) : 0, tp = tau > 0 ? tip(tau) : 0, rise = up * lh * 1.25, hype = p < 0 ? 0 : hitT < 0 ? 0.15 + p / T_C * 0.3 : 1;
+      if (hk && press != null) {      // the HD kickoff draws everything; the clock, the field hand-off and the finish stay here
+        var gtp = tp > 0 ? lerp(lh + 70, gy0, tp) : 0; if (tp > 0) { box.classList.add("tip"); stageY(Math.max(0, (gtp - gy0) * sc)); }
+        if (hitT > 0 && !hitDone) { hitDone = true; haptic("light"); }
+        hk.draw({ p: p, tau: tau, hitT: hitT, up: up, tp: tp, dt: dt, t: t, gt: gtp }); tail(tau); return;
+      }
       var sx = 0, sy = 0; if (hitT > 0 && hitT < 0.4) { shk = (1 - hitT / 0.4) * 4; sx = Math.round((Math.random() - 0.5) * 2 * shk); sy = Math.round((Math.random() - 0.5) * 2 * shk); }
       c.setTransform(1, 0, 0, 1, 0, 0);
       var skyH = art.sky.c.height, base = art.hz + 6 - skyH, want = lh * 0.42 - art.sky.moon, so = lerp(base, want, up); if (tp > 0) so = want - tp * lh * 0.9;
@@ -368,6 +374,9 @@
         if (hitT < 0.05) { c.globalAlpha = 0.4; c.fillStyle = "#fff"; c.fillRect(-9, -9, lw + 18, lh + 18); c.globalAlpha = 1; }
       }
       for (i = parts.length - 1; i >= 0; i--) { var m = parts[i]; m.l -= dt; if (m.l <= 0) { parts.splice(i, 1); continue; } m.vy += m.g * dt; m.x += m.vx * dt; m.y += m.vy * dt; c.fillStyle = m.c; c.fillRect(m.x | 0, m.y + (tau > 0 ? rise : 0) | 0, m.s, m.s); }
+      tail(tau);
+    }
+    function tail(tau) {
       if (tau >= T_CATCH && !caught) { caught = true; if (o.field.flash) o.field.flash("#ffffff", 0.2, 0.3); haptic("success"); document.documentElement.classList.add("dt-nav"); document.documentElement.classList.remove("dt-on"); }
       if (tau >= T_CATCH + 0.2) box.classList.add("fin");
       if (tau >= T_CATCH + 0.12 + T_RUN + T_HIT + T_SET) finish();
