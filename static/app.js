@@ -1110,7 +1110,7 @@ function renderOverallBoard(data) {
         <td>${tierPillHtml(p.tier)}</td>
         <td>${p.PVS == null ? "—" : scoreCell(p.PVS)}</td>
         <td>${FMT.d1(p.PROJ)}</td>
-        <td><span class="vor-cell" title="Points per game above a free replacement ${esc(p.position)}">+${FMT.d1(p.VOR)}</span></td>
+        <td><span class="vor-cell" title="Points per game above a free replacement ${esc(p.position)}">${p.VOR == null ? "—" : (p.VOR < 0 ? "−" : "+") + FMT.d1(Math.abs(p.VOR))}</span></td>
         ${hasEcr ? `<td class="hide-mobile">${ecrGapHtml(p)}</td>` : ""}`;
       tr.querySelector(".cmp-check").addEventListener("click", (e) => {
         e.stopPropagation();
@@ -2533,7 +2533,7 @@ function renderStartSitChips() {
       <img ${headshotAttrs(p)} alt="">
       <div class="ss-slot-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
       <div class="ss-slot-meta">${esc(p.position)} · ${esc(p.recent_team)}</div>
-      <span class="ss-slot-game">${p.opponent ? "vs " + esc(p.opponent) : "Schedule pending"}</span>`;
+      <span class="ss-slot-game">${p.opponent ? vsAt(p) + " " + esc(p.opponent) : "Schedule pending"}</span>`;
     slot.querySelector(".ss-slot-x").addEventListener("click", () => {
       state.startsit = state.startsit.filter((x) => x.player_id !== p.player_id);
       renderStartSitChips();
@@ -2631,7 +2631,7 @@ function statChipsHtml(p) {
 // animateScoreBars/need-bar-fill), just driving a conic-gradient angle
 // instead of a width.
 function confidenceRingHtml(p, tierClass) {
-  if (p.confidence == null) return "";
+  if (p.confidence == null || p.on_bye) return "";      // a bye is not a probability: the BYE tag says it
   const colorVar = tierClass === "tier-start" ? "--accent" : tierClass === "tier-sit" ? "--neg" : tierClass === "tier-borderline" ? "--avg" : "--info";
   return `<div class="ss-ring" data-ring data-value="${p.confidence}" data-color-var="${colorVar}">
     <div class="ss-ring-bg" style="background:conic-gradient(var(${colorVar}) 0deg, var(--border) 0deg)"></div>
@@ -2680,6 +2680,9 @@ function reasonsHtml(p) {
   return `<ul class="ss-reasons">${p.reasons.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`;
 }
 
+// "vs" for a home game, "@" for an away game (home is unknown for a what-if opponent, which stays "vs").
+const vsAt = (p) => (p && p.home === false ? "@" : "vs");
+
 function startSitCardHtml(p, scaleMin, scaleMax, i, recommended, hideRing) {
   const tierClass = "tier-" + (p.tier || "borderline").toLowerCase();
   return `<div class="ss-card ss-hero ${tierClass}${recommended ? " recommended" : ""} ${posAccentClass(p.position)}" data-pid="${esc(p.player_id)}" style="animation-delay:${i * 60}ms">
@@ -2688,7 +2691,7 @@ function startSitCardHtml(p, scaleMin, scaleMax, i, recommended, hideRing) {
       <img ${headshotAttrs(p)} alt="">
       <div>
         <div class="ss-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
-        <div class="ss-meta">${esc(p.position)} · ${esc(p.recent_team)}${p.opponent ? " · vs " + esc(p.opponent) + " (" + esc(p.matchup_tag) + ")" : " · rest-of-season blend"}</div>
+        <div class="ss-meta">${esc(p.position)} · ${esc(p.recent_team)}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) + " (" + esc(p.matchup_tag) + ")" : p.on_bye ? " · BYE week, no game" : " · rest-of-season blend"}</div>
       </div>
       ${hideRing ? "" : confidenceRingHtml(p, tierClass)}
     </div>
@@ -3031,6 +3034,8 @@ function ssHeadToHeadHtml(players, color) {
         if (nums.indexOf(target) === nums.lastIndexOf(target)) best = nums.indexOf(target);
       }
     }
+    // two numbers that print the same (88% and 88%) are a tie, however far apart the decimals behind them are
+    if (best >= 0 && vals.some((v, i) => i !== best && typeof v === "number" && fmt(v) === fmt(vals[best]))) best = -1;
     const tag = sub ? ` <small class="ssh-tag">last 4</small>` : "";
     return `<tr><td>${label}${tag}</td>${vals.map((v, i) => {
       const s2 = sub ? sub(players[i]) : "";
@@ -3186,7 +3191,7 @@ async function loadTrackRecord() {
 
 // A mixed-position comparison is opt-in and must fit one real league slot.
 function comparisonChoices(roster, slots) {
-  const playable = roster.filter((p) => POSITIONS.includes(p.position) && !isUnavailable(p) && !p.final && !p.inactive_roster && !p.unresolved && !["IR","IL","TAXI"].includes(p.slot) && Number.isFinite(p.PROJ));
+  const playable = roster.filter((p) => POSITIONS.includes(p.position) && !isUnavailable(p) && !p.final && !(p.kickoff && Date.parse(p.kickoff) <= Date.now()) && !p.inactive_roster && !p.unresolved && !["IR","IL","TAXI"].includes(p.slot) && Number.isFinite(p.PROJ));
   const options = [...POSITIONS.map((pos) => [pos]), ...slots].filter((group) =>
     playable.filter((p) => group.includes(p.position)).length >= 2);
   return {playable, options};
@@ -3205,7 +3210,7 @@ function renderStartSitPicker(preferred) {
   state.startsit = state.startsit.map((p) => players.find((x) => x.player_id === p.player_id)).filter(Boolean);
   picker.innerHTML = players.map((p) => `<button type="button" class="shop-chip" data-pid="${esc(p.player_id)}">
     <img ${headshotAttrs(p)} alt=""><span class="pos-badge">${esc(p.slot || p.position)}</span>
-    <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · vs " + esc(p.opponent) : ""}</small></span>
+    <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""}</small></span>
   </button>`).join("") || '<div class="empty">No eligible pair on this roster this week.</div>';
   picker.querySelectorAll(".shop-chip").forEach((chip) => chip.addEventListener("click", () => {
     const p = players.find((x) => x.player_id === chip.dataset.pid);
@@ -3331,7 +3336,7 @@ function ssSuggestCardHtml(s) {
   if (start !== a.player_id && start !== b.player_id) return "";
   const row = (p, current) => `<div class="ss-suggest-player">
     <img ${headshotAttrs(p)} alt=""><div><div class="ss-suggest-name">${esc(p.player_display_name)}</div>
-    <div class="ss-suggest-proj">${current}${p.opponent ? " · vs " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</div></div>
+    <div class="ss-suggest-proj">${current}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</div></div>
     <b class="${p.player_id === start ? "ll-start" : "muted"}">${p.player_id === start ? "Start" : "Sit"}</b></div>`;
   return `<button type="button" class="ss-suggest-card" data-starter="${esc(a.player_id)}" data-bench="${esc(b.player_id)}">
     <div class="ss-suggest-pos">${esc(s.position)} · Balanced</div>${row(a, "Starter")}${row(b, "Bench")}
@@ -3844,7 +3849,9 @@ function wvSigned(v, dec = 1) {
 }
 
 function wvCount(n) {
-  return n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : String(n);
+  const short = (v) => { const r = Math.round(v * 10) / 10; return String(r >= 10 ? Math.round(v) : r); };
+  if (n >= 1e6) return `${short(n / 1e6)}M`;
+  return n >= 1000 ? `${short(n / 1e3)}k` : String(n);
 }
 
 function wvStatusHtml(st, week) {
@@ -3858,15 +3865,25 @@ function wvStatusHtml(st, week) {
   const prio = st.priority != null
     ? `<div class="wv-stat"><span class="wv-k">Waiver priority</span><span class="wv-v">#${esc(st.priority)}<span class="wv-sub">of ${esc(st.teams)} teams</span></span></div>` : "";
   const run = st.next_run
-    ? `<div class="wv-stat"><span class="wv-k">Next run</span><span class="wv-v"><span class="wv-live" id="wv-countdown" data-at="${esc(st.next_run)}"></span><span class="wv-sub">${esc(st.next_run_label)}</span></span></div>` : "";
+    ? `<div class="wv-stat"><span class="wv-k">Next run</span><span class="wv-v"><span class="wv-live" id="wv-countdown" data-at="${esc(st.next_run)}" data-every="${esc(st.next_run_every_days || 7)}"></span><span class="wv-sub">${esc(st.next_run_label)}</span></span></div>` : "";
   return `${faab}${prio}${run}<div class="wv-stat"><span class="wv-k">Waivers for</span><span class="wv-v">Week ${esc(week)}<span class="wv-sub">Byes and injuries checked 3 weeks out</span></span></div>`;
 }
 
 function wvTick() {
   const elc = document.getElementById("wv-countdown");
   if (!elc) { clearInterval(wvTimer); wvTimer = null; return; }
-  const ms = new Date(elc.dataset.at) - new Date();
-  if (ms <= 0) { elc.textContent = "Processing"; return; }
+  let at = new Date(elc.dataset.at);
+  let ms = at - new Date();
+  if (ms <= 0 && ms > -30 * 6e4) { elc.textContent = "Processing"; return; }
+  if (ms <= 0) {
+    // the run has come and gone: roll to the next one (daily leagues every day, weekly leagues every 7 days)
+    const step = Number(elc.dataset.every || 7) * 864e5;
+    while (at - new Date() <= 0) at = new Date(at.getTime() + step);
+    elc.dataset.at = at.toISOString();
+    const lbl = elc.parentElement.querySelector(".wv-sub");
+    if (lbl) lbl.textContent = at.toLocaleString("en-US", { timeZone: "America/New_York", weekday: "short", month: "short", day: "numeric", hour: "numeric" }).replace(",", "").replace(/ (\d+ ?[AP]M)$/, ", $1") + " ET";
+    ms = at - new Date();
+  }
   const d = Math.floor(ms / 864e5), h = Math.floor(ms / 36e5) % 24, m = Math.floor(ms / 6e4) % 60;
   elc.textContent = d ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
 }
@@ -4254,7 +4271,7 @@ function liveNumHtml(v, rangeTxt, range = "") {
 function liveTeamView(team, lt) {
   const starters = (team.players || []).filter((p) => p.is_starter);
   if (!lt || lt.points_total == null) {
-    if (starters.length && starters.every((p) => p.final)) return { state: "post", main: team.total_proj, sub: null };
+    if (starters.length && starters.filter((p) => !p.empty).every((p) => p.final)) return { state: "post", main: team.total_proj, sub: null };
     return { state: "pre", main: lt && lt.live_proj_total != null ? lt.live_proj_total : team.total_proj, sub: null };
   }
   const started = (lt.players || []).some((x) => x.game_state === "in" || x.game_state === "post");
@@ -4362,6 +4379,10 @@ function replacementBannerHtml(team) {
   const gaps = SSTeam.replacements(team.players || [], 2);
   if (!gaps.length) return "";
   const rows = gaps.map(({ starter, options }) => {
+    if (starter.empty) {
+      const fill = options.length ? ` Start ${options.map((o) => `<b>${esc(o.player.player_display_name)}</b>${statusFlagsHtml(o.player)} (${FMT.d1(o.player.PROJ)} proj)`).join(" or ")}.` : " Nobody on your bench can fill that slot.";
+      return `<div class="rb-row"><b>Your ${esc(starter.slot)} slot is empty</b> and scores 0 points this week.${fill}</div>`;
+    }
     const head = `<b>${esc(starter.player_display_name)}</b>${statusFlagsHtml(starter)} is starting at ${esc(starter.slot || starter.position)}`;
     if (!options.length) return `<div class="rb-row">${head} and can't play this week. Nobody on your bench can fill that slot.</div>`;
     const best = options.map((o) => `<b>${esc(o.player.player_display_name)}</b>${statusFlagsHtml(o.player)} (${FMT.d1(o.player.PROJ)} proj, +${FMT.d1(o.delta)})`).join(" or ");
@@ -4556,7 +4577,7 @@ async function loadMyTeam(week, refresh) {
     renderNotifBell();
     const onLiveWeek = data.live_week && data.live_week === data.nfl_week;
     const unknown = [...data.my_team.players].filter((p) => p.unresolved).length;
-    const allFinal = data.my_team.players.filter((p) => p.is_starter).every((p) => p.final);
+    const allFinal = data.my_team.players.filter((p) => p.is_starter && !p.empty).every((p) => p.final);
     let html = `<div class="hint mt-hint">Week ${esc(data.nfl_week)}${onLiveWeek ? (allFinal ? " · final, next week opens Wednesday" : " · in progress") : ""} · ${esc(data.league_name)}
       <button type="button" class="mt-refresh" id="mt-refresh" title="Fetch your roster from ${esc(activeTeam() && activeTeam().platform === "espn" ? "ESPN" : "Sleeper")} again">↻ Refresh roster</button></div>
       ${unknown ? `<div class="form-msg error">${unknown} player${unknown === 1 ? "" : "s"} on your roster couldn't be identified yet. Tap Refresh roster; if it stays, the league site hasn't published them.</div>` : ""}`;
@@ -4687,13 +4708,19 @@ function countUpTotals(root, key) {
 
 // ------------------------------------------------------------ league trades ----
 const TRADES_TIMEOUT_MS = 30000;
+// Which trades you have already seen is remembered per league, so switching leagues does not mark everything NEW again.
+function seenTradesKey() {
+  const t = activeTeam();
+  return t ? `seenTrades:${t.platform || "sleeper"}:${t.league_id}` : "seenTrades";
+}
 async function loadTradesPanel(attempt) {
   const host = $("#trades-panel");
   if (!host) return;
   const head = secHeadHtml("trades", "League trades", "Every completed trade in your league, newest first.");
   host.innerHTML = `${head}<div class="hint tr-loading">Loading trades…</div>`;     // the section is on screen from the first paint
   let seen = [];
-  try { seen = JSON.parse(localStorage.getItem("seenTrades") || "[]"); } catch (e) { /* storage unavailable */ }
+  const seenKey = seenTradesKey();
+  try { seen = JSON.parse(localStorage.getItem(seenKey) || "[]"); } catch (e) { /* storage unavailable */ }
   const ctl = typeof AbortController === "function" ? new AbortController() : null;
   let timedOut = false;
   const timer = ctl ? setTimeout(() => { timedOut = true; ctl.abort(); }, TRADES_TIMEOUT_MS) : null;     // api() has no timeout of its own
@@ -4704,7 +4731,7 @@ async function loadTradesPanel(attempt) {
     const side = (s) => `<div class="tr-side"><div class="tr-team">${esc(s.team)} <span class="muted small">gets</span></div>${s.receives.map((x) => `<div class="tr-item ${x.kind}">${esc(x.name)}</div>`).join("") || `<div class="muted small">nothing</div>`}</div>`;
     host.innerHTML = head +
       trades.slice(0, 10).map((t) => `<div class="tr-card${t.is_new ? " is-new" : ""}"><div class="tr-head">${t.week != null ? `Week ${esc(t.week)}` : esc(t.at ? new Date(t.at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "—")}${t.is_new ? ` <span class="lk lk-open">NEW</span>` : ""}${t.status ? ` <span class="lk">${esc(t.status)}</span>` : ""}${t.votes ? ` <span class="muted small">${esc(t.votes.approved)} approve · ${esc(t.votes.vetoed)} veto</span>` : ""}</div><div class="tr-sides">${t.sides.map(side).join("")}</div></div>`).join("");
-    try { localStorage.setItem("seenTrades", JSON.stringify(trades.map((t) => t.id))); } catch (e) { /* storage unavailable */ }
+    try { localStorage.setItem(seenKey, JSON.stringify(trades.map((t) => t.id))); } catch (e) { /* storage unavailable */ }
   } catch (e) {
     if (!host.isConnected) return;
     if (!attempt) { setTimeout(() => { if (host.isConnected) loadTradesPanel(1); }, 3000); return; }   // one quiet retry
@@ -4996,7 +5023,7 @@ function renderTradeFinderResults(results, data, url, version, previous = 0) {
   let html = !previous && !approved
     ? `<div class="tf-summary">These offers need adjustments. Check the suggested changes below.</div>` : "";
   html += shown.map((s, i) => `
-      <div class="trade-suggestion tf-clickable${!previous && i === 0 && s.analysis?.verdict?.status === "APPROVED" ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
+      <div class="trade-suggestion tf-clickable${!previous && i === 0 && s.kind !== "fair" && s.analysis?.verdict?.status === "APPROVED" ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
         <div class="ts-opp"><span>vs ${esc(s.opponent_team_name)}</span>${s.kind === "fair" ? `<span class="badge-fair">DEAD EVEN</span>` : ""}${!previous && i === 0 && s.analysis?.verdict?.status === "APPROVED" ? `<span class="badge-recommended">TOP PICK</span>` : ""}</div>
         <div class="ts-swap">
           <div class="ts-side"><b class="ll-kicker">You send</b>${playerChipsHtml(s.you_give)}</div>

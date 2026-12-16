@@ -44,7 +44,7 @@ class HelperTests(unittest.TestCase):
 
     def test_status_counts_active_open_and_bye_or_out(self):
         out = run('const me = [P("a","QB","QB",20,true), P("b","WR","WR",0,true,{on_bye:true}), P("c","RB","RB",8,true,{injury_status:"Out"}), P("d",null,"WR",9,false,{on_bye:true})]; return S.status(me);')
-        self.assertEqual(out, {"active": 1, "open": 2, "offline": 3})
+        self.assertEqual(out, {"active": 1, "open": 2, "empty": 0, "offline": 3})
 
     def test_win_probability_is_built_from_the_servers_per_player_numbers(self):
         out = run('const mk = (id) => [P(id,"QB","QB",99,true)]; const x = (m, v) => ({mean: m, var: v});'
@@ -114,7 +114,7 @@ class AvailabilityTests(unittest.TestCase):
 
     def test_ruled_out_ir_and_pup_starters_count_as_open_slots(self):
         out = run('const me = [P("a","QB","QB",20,true), P("b","RB","RB",0,true,{injury_status:"PUP"}), P("c","WR","WR",0,true,{injury_status:"IR"}), P("d","TE","TE",9,true,{injury_status:"Out"})]; return S.status(me);')
-        self.assertEqual(out, {"active": 1, "open": 3, "offline": 3})
+        self.assertEqual(out, {"active": 1, "open": 3, "empty": 0, "offline": 3})
 
 
 class ReplacementTests(unittest.TestCase):

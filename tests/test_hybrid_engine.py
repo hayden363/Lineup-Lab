@@ -296,7 +296,7 @@ class MyTeamRowMatchupInfo(unittest.TestCase):
                 mock.patch.object(tools.data, "next_opponent", return_value=("MIN", 8)), \
                 mock.patch.object(tools, "_head_to_head", return_value=None):
             tools._opponent_adjusted_proj_full(row, "arsb", "WR", {"schedule": None}, None, info=info)
-        self.assertEqual(info, {"opponent": "MIN", "matchup_tag": "soft", "matchup_factor": 1.08})
+        self.assertEqual(info, {"opponent": "MIN", "home": None, "matchup_tag": "soft", "matchup_factor": 1.08})
 
     def test_no_info_argument_is_fine(self):
         row = pd.DataFrame({"recent_team": ["DET"], "injury_status": [None], "injury_report": [None]}, index=["arsb"])

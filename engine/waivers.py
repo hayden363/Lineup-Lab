@@ -98,6 +98,7 @@ def league_status(league, rosters, my_roster_id, now=None):
     run = next_waiver_run(s, now)
     if run:
         out["next_run"] = run.isoformat()
+        out["next_run_every_days"] = 1 if s.get("daily_waivers") else 7
         out["next_run_label"] = run.strftime("%a %b %-d, %-I %p ET")
     return out
 
@@ -115,6 +116,19 @@ def target_week(schedule, now=None):
         if games["home_score"].notna().sum() < len(games) / 2:
             return int(wk)
     return int(s["week"].max())
+
+
+def claim_week(schedule, now=None):
+    """The week a waiver claim placed now is for. The rest of the app flips to a new "this week" at midnight Wednesday,
+    but claims run Wednesday at 3 AM for the NEXT games, so on Monday and Tuesday waivers already look at the coming
+    week (the week the app will call "this week" on Wednesday) instead of the one that was just played."""
+    now = (now or dt.datetime.now(ET)).astimezone(ET)
+    if now.weekday() < profile.WEEK_FLIP_WEEKDAY:                 # Monday or Tuesday
+        wednesday = (now + dt.timedelta(days=profile.WEEK_FLIP_WEEKDAY - now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        week = target_week(schedule, wednesday)
+        if week is not None:
+            return week
+    return target_week(schedule, now)
 
 
 # ---------------------------------------------------------------- usage ----
@@ -393,7 +407,20 @@ def bid_tiers(wps, need_mult, status):
             tier["rivals_can_cover"] = sum(1 for r in rivals if r >= top)
             tier["rivals"] = len(rivals)
         tiers.append(tier)
-    return tiers
+    # With little budget left, several tiers cap at the same dollar amount ("$3 / $3 / $3"). Say it once instead: the
+    # strongest tier of each identical group, marked as the whole remaining budget.
+    merged = []
+    for t in tiers:
+        if merged and merged[-1]["dollars"] == t["dollars"]:
+            t = {**t, "recommended": t["recommended"] or merged[-1]["recommended"]}
+            merged[-1] = t
+        else:
+            merged.append(t)
+    for t in merged:
+        if t["dollars"][1] >= left and left < round(budget * t["pct"][1] / 100):
+            t["capped"] = True
+            t["why"] = f"{t['why']} Capped at your remaining ${round(left)}."
+    return merged
 
 
 # ---------------------------------------------------------------- the pool ----
@@ -571,7 +598,7 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
     settings from ESPN instead of Sleeper."""
     bundle = load_bundle()
     schedule = bundle["schedule"]
-    week = target_week(schedule, now)
+    week = claim_week(schedule, now)
     byes = profile.bye_weeks(schedule)
     pool, logs = cached_pool(scoring, bundle)
     pool = pool.copy()
@@ -702,8 +729,10 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
         trend48 = sleeper.trending_gsis_counts("add", lookback_hours=48, limit=200)
     except Exception:
         trend48 = {}
-    # 2+ games, same bar as the original list: one big game shouldn't top it.
-    top = avail[avail["games"] >= 2].sort_values("PVS" if "PVS" in avail.columns else "SCORE", ascending=False, na_position="last").groupby("position", group_keys=False).head(20)
+    # Players on IR/PUP/suspended/NA are not available to help anyone (and the Big Board value already knows it): keep
+    # them out of the ranked list instead of letting stale past stats put them near the top.
+    listed = rankable(avail)
+    top = listed.sort_values("PVS" if "PVS" in avail.columns else "SCORE", ascending=False, na_position="last").groupby("position", group_keys=False).head(20)
     deep = [player_card(pid, r, sched_for(pid, r), badge_for(pid),
                         {"usage_score": _num(r["usage_score"]), "trending_adds": int(trend48.get(pid, 0))})
             for pid, r in top.iterrows()]
@@ -715,6 +744,12 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
             "weights": WEIGHTS, "not_available": ["Route participation (no public 2026 data)",
                                                   "Roster % and claim share (Sleeper doesn't publish them)",
                                                   "Playoff odds"]}
+
+
+def rankable(avail):
+    """The available players worth ranking on the waiver list: 2+ games (one big game shouldn't top it) and not on a
+    long-term list (IR, PUP, suspended, NA)."""
+    return avail[(avail["games"] >= 2) & ~avail["injury_status"].isin(UNAVAILABLE_LONG)]
 
 
 def swap_detail(s, pool, my_players, slots, sched_for, byes, week):

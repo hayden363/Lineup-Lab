@@ -1703,6 +1703,8 @@ def _load_my_team(user, week, scoring, refresh=False):
         raise HTTPException(400, "connect a league in Settings first")
     if refresh:
         tools._NEWS_ROSTER_CACHE.clear()
+        for k in [k for k in _LIVE_BASE_CACHE if k[0] == user["id"]]:     # live points must follow the roster just fetched
+            _LIVE_BASE_CACHE.pop(k, None)
         if active.get("platform") == "espn":
             espn_layer.clear_league_cache()
         else:
@@ -1832,8 +1834,9 @@ def _lineup_inputs(result):
     players = {p["player_id"]: {"name": p.get("player_display_name"), "position": p.get("position"),
                                 "team": p.get("recent_team"), "PROJ": p.get("PROJ") or 0.0,
                                 "injury_status": p.get("injury_status")} for p in roster
-               if p.get("is_starter") or not p.get("inactive_roster")}
-    return slots, [p["player_id"] for p in starters], players
+               if not p.get("empty") and (p.get("is_starter") or not p.get("inactive_roster"))}
+    # an empty starting slot keeps its place (None), so every other starter stays paired with his own slot
+    return slots, [None if p.get("empty") else p["player_id"] for p in starters], players
 
 
 @app.get("/api/league/trades")

@@ -16,7 +16,9 @@
     return allowed.indexOf(position) !== -1;
   }
 
-  function unavailable(p) { return !!p.on_bye || ["Out", "IR", "PUP", "Sus"].indexOf(p.injury_status) !== -1; }
+  function unavailable(p) { return !!p.empty || !!p.on_bye || ["Out", "IR", "PUP", "Sus", "NA", "DNR"].indexOf(p.injury_status) !== -1; }
+  // His game has started (or is over): his slot is frozen, so he can't be swapped in or out.
+  function started(p) { return !!p.final || (!!p.kickoff && Date.parse(p.kickoff) <= Date.now()); }
   function starters(players) { return players.filter(function (p) { return p.is_starter; }); }
   function total(players) { return starters(players).reduce(function (a, p) { return a + (+p.PROJ || 0); }, 0); }
 
@@ -68,15 +70,16 @@
     return {
       active: ok.length,
       open: st.length - ok.length,                       // starting slots filled by someone who cannot play this week
-      offline: players.filter(unavailable).length        // everyone on the roster on a bye or ruled out
+      empty: st.filter(function (p) { return p.empty; }).length,     // starting slots with nobody in them at all
+      offline: players.filter(function (p) { return unavailable(p) && !p.empty; }).length   // everyone on a bye or ruled out
     };
   }
 
   // Bench players who can take this starter's slot, best projection first, with what the swap does to the total.
   function candidates(players, starterId) {
     var s = players.filter(function (p) { return p.player_id === starterId; })[0];
-    if (!s || s.final) return [];
-    return players.filter(function (p) { return !p.is_starter && !p.final && !p.inactive_roster && !p.unresolved && !["IR", "IL", "TAXI"].includes(p.slot) && !unavailable(p) && eligible(s.slot, p.position); })
+    if (!s || started(s)) return [];
+    return players.filter(function (p) { return !p.is_starter && !started(p) && !p.inactive_roster && !p.unresolved && !["IR", "IL", "TAXI"].includes(p.slot) && !unavailable(p) && eligible(s.slot, p.position); })
       .map(function (p) { return { player: p, delta: Math.round(((+p.PROJ || 0) - (+s.PROJ || 0)) * 10) / 10 }; })
       .sort(function (a, b) { return (+b.player.PROJ || 0) - (+a.player.PROJ || 0); });
   }
@@ -112,6 +115,11 @@
     var s = players.filter(function (p) { return p.player_id === starterId; })[0];
     var b = players.filter(function (p) { return p.player_id === benchId; })[0];
     if (!s || !b || !s.is_starter || b.is_starter || !eligible(s.slot, b.position)) return players;
+    if (s.empty) {          // filling an empty slot: nobody goes to the bench
+      return players.filter(function (p) { return p !== s; }).map(function (p) {
+        return p === b ? Object.assign({}, p, { is_starter: true, slot: s.slot }) : p;
+      });
+    }
     return players.map(function (p) {
       if (p === s) return Object.assign({}, p, { is_starter: false, slot: null });
       if (p === b) return Object.assign({}, p, { is_starter: true, slot: s.slot });
@@ -123,14 +131,19 @@
   function applyLineup(players, lineup) {
     var slotOf = {};
     lineup.forEach(function (l) { if (l.player_id) slotOf[l.player_id] = l.slot; });
-    return players.map(function (p) {
+    var seated = players.filter(function (p) { return !p.empty; }).map(function (p) {
       return slotOf[p.player_id] !== undefined ? Object.assign({}, p, { is_starter: true, slot: slotOf[p.player_id] })
         : Object.assign({}, p, { is_starter: false, slot: null });
     });
+    // a slot the solver could not fill stays visible as an empty slot
+    var gaps = lineup.filter(function (l) { return !l.player_id; }).map(function (l, i) {
+      return { player_id: "empty:" + i, position: null, player_display_name: "Empty " + l.slot + " slot", PROJ: 0, is_starter: true, slot: l.slot, empty: true };
+    });
+    return seated.concat(gaps);
   }
 
   var SSTeam = { eligible: eligible, total: total, expected: expected, liveInputs: liveInputs, winProb: winProb, wpShown: wpShown, status: status,
-    candidates: candidates, replacements: replacements, layout: layout, swap: swap, applyLineup: applyLineup, unavailable: unavailable };
+    candidates: candidates, started: started, replacements: replacements, layout: layout, swap: swap, applyLineup: applyLineup, unavailable: unavailable };
   if (typeof window !== "undefined") window.SSTeam = SSTeam;
   if (typeof module !== "undefined") module.exports = SSTeam;
   if (typeof document === "undefined" || typeof window === "undefined" || !window.document.getElementById) return;
@@ -155,6 +168,8 @@
     })(t0);
   }
 
+  function vsAt(p) { return p && p.home === false ? "@" : "vs"; }
+
   function face(p) { return '<img class="sst-face" ' + headshotAttrs({ headshot_url: p.headshot_url, player_display_name: p.player_display_name }) + ' alt="">'; }
 
   // How he is listed (BYE, QUESTIONABLE, OUT, IR, PUP...) from the app's one shared renderer, plus the play chance
@@ -175,13 +190,13 @@
     return '<button type="button" class="sst-slot' + (unavailable(p) ? " down need" : "") + '" data-pid="' + esc(p.player_id) + '" title="' + (unavailable(p) ? "Replace " : "Swap ") + esc(p.player_display_name) + '">' +
       '<span class="sst-slot-label">' + (unavailable(p) ? "FILL" : esc(p.slot || p.position)) + "</span>" + face(p) +
       '<span class="sst-slot-name">' + esc(p.player_display_name) + flags(p) +
-        (p.opponent ? "<small>vs " + esc(p.opponent) + (p.matchup_tag ? " · " + esc(p.matchup_tag) : "") + "</small>" : "") + "</span>" +
+        (p.opponent ? "<small>" + vsAt(p) + " " + esc(p.opponent) + (p.matchup_tag ? " · " + esc(p.matchup_tag) : "") + "</small>" : "") + "</span>" +
       '<span class="sst-slot-proj"><b>' + d1(p.PROJ) + "</b>" + range + "</span></button>";
   }
 
   function benchChip(p) {
     return '<div class="sst-bench-chip' + (unavailable(p) ? " down" : "") + '">' + face(p) + "<span>" + esc(p.player_display_name) +
-      '<small>' + esc(p.position) + (p.opponent ? " · vs " + esc(p.opponent) : "") + "</small></span><b>" + d1(p.PROJ) + "</b></div>";
+      '<small>' + esc(p.position) + (p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : "") + "</small></span><b>" + d1(p.PROJ) + "</b></div>";
   }
 
   // A starter who cannot play (bye, OUT, IR, PUP) is not a start/sit question: his slot needs filling.
@@ -189,6 +204,8 @@
     var gone = starters(mine).filter(unavailable);
     if (!gone.length) return "";
     return '<div class="sst-alert" role="alert">' + gone.map(function (p) {
+      if (p.empty) return '<button type="button" class="sst-alert-row" data-pid="' + esc(p.player_id) + '"><b>Your ' + esc(p.slot) +
+        " slot is empty</b> and scores 0. Tap to pick who starts there.</button>";
       return '<button type="button" class="sst-alert-row" data-pid="' + esc(p.player_id) + '"><b>' + esc(p.player_display_name) + "</b>" + (window.statusFlagsHtml ? window.statusFlagsHtml(p) : "") +
         ' can\'t play this week. Tap to pick who takes his ' + esc(p.slot || p.position) + " slot.</button>";
     }).join("") + "</div>";
@@ -245,14 +262,14 @@
     var host = $("#sst-drawer");
     host.innerHTML =
       '<div class="sst-d-head"><div><div class="sst-label">Swap ' + esc(s.slot || s.position) + '</div><h3>' + esc(s.player_display_name) + '</h3>' +
-        '<div class="sst-sub">' + d1(s.PROJ) + ' projected' + (s.opponent ? " · vs " + esc(s.opponent) : "") + '</div></div><button type="button" class="modal-close" id="sst-d-close" aria-label="Close">✕</button></div>' +
+        '<div class="sst-sub">' + d1(s.PROJ) + ' projected' + (s.opponent ? " · " + vsAt(s) + " " + esc(s.opponent) : "") + '</div></div><button type="button" class="modal-close" id="sst-d-close" aria-label="Close">✕</button></div>' +
       (list.length ? list.map(function (c) {
         var p = c.player, up = c.delta >= 0;
         var compare = !unavailable(s) && ["QB","RB","WR","TE"].includes(s.position) && Number.isFinite(p.PROJ) && Number.isFinite(s.PROJ)
           ? '<button type="button" class="sst-compare" data-compare="' + esc(p.player_id) + '">Compare with ' + esc(p.player_display_name) + '</button>' : "";
         return '<button type="button" class="sst-cand" data-bench="' + esc(p.player_id) + '">' + face(p) +
           '<span class="sst-cand-main"><b>' + esc(p.player_display_name) + "</b><small>" + esc(p.position) + (p.recent_team ? " · " + esc(p.recent_team) : "") +
-          (p.opponent ? " · vs " + esc(p.opponent) : "") + (window.statusFlagsHtml ? window.statusFlagsHtml(p) : "") + liveMark(p) + (p.matchup_tag ? ' · <em class="mt-' + esc(p.matchup_tag) + '">' + esc(p.matchup_tag) + " matchup</em>" : "") + "</small>" +
+          (p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : "") + (window.statusFlagsHtml ? window.statusFlagsHtml(p) : "") + liveMark(p) + (p.matchup_tag ? ' · <em class="mt-' + esc(p.matchup_tag) + '">' + esc(p.matchup_tag) + " matchup</em>" : "") + "</small>" +
           '<span class="sst-impact ' + (up ? "up" : "dn") + '">' + esc(p.player_display_name) + " (" + (up ? "+" : "") + c.delta.toFixed(1) + " pts) vs " + esc(s.player_display_name) + "</span></span>" +
           '<span class="sst-cand-proj">' + d1(p.PROJ) + "</span></button>" + compare;
       }).join("") : '<div class="empty">No bench player can play ' + esc(s.slot || s.position) + " this week.</div>");

@@ -453,8 +453,8 @@ def assess(give, get, me, opp, ctx, full=True, fair=False):
         (fails[0] == "fairness" and 78 <= fi <= 122) or (fails[0] == "lineup" and opp_dsl >= 0.5 and my_dsl >= MY_MIN_DSL))
     status = "APPROVED" if not fails else "MODIFICATION_REQUIRED" if near_miss else "VETOED"
     grade = grade_trade(fi, my_dsl, opp_dsl, fails)
-    if status == "APPROVED" and grade in ("C", "D", "F"):
-        grade = "B"   # every gate passed; the matrix alone must not sink an approved deal
+    if status == "APPROVED" and grade == "C" and not fair:
+        grade = "B"   # both lineups gain and every gate passed; a plain C must not sink it. A D or F stays a D or F.
     if status == "VETOED" and grade not in ("D", "F"):
         grade = "D"
     if status == "MODIFICATION_REQUIRED" and grade not in ("C", "D", "F"):
@@ -487,9 +487,9 @@ def assess(give, get, me, opp, ctx, full=True, fair=False):
         },
         "gate_audit": dict(gate),
         "team_impact_diagnostics": _diagnostics(me, opp, give, get, my_new, my_replaced, opp_new, opp_replaced,
-                                                my_dsl, opp_dsl, my_cut, opp_cut, o_arch),
+                                                my_dsl, opp_dsl, my_cut, opp_cut, o_arch, ctx.get("week")),
         # Messages only make sense for a deal worth sending.
-        "negotiation_scripts": _scripts(opp, give, get, opp_dsl, v_give, v_get) if status == "APPROVED" else None,
+        "negotiation_scripts": _scripts(opp, give, get, opp_dsl, v_give, v_get, my_dsl) if status == "APPROVED" else None,
         "context": {
             "user_record": (me.get("record") or {}).get("text"), "opponent_record": (opp.get("record") or {}).get("text"),
             "opponent_archetype": o_arch, "user_weaknesses": me.get("weak", []), "user_strengths": me.get("strong", []),
@@ -506,8 +506,11 @@ def assess(give, get, me, opp, ctx, full=True, fair=False):
 
 def _summary(status, fails, fi, my_dsl, opp_dsl, opp):
     if status == "APPROVED":
-        return (f"They gain {opp_dsl:+.1f} starting PPG and you gain {my_dsl:+.1f}, at a fairness index of {fi:.0f} "
-                f"({'even' if 95 <= fi <= 105 else 'close'} on the trade chart).")
+        fair_txt = f"a fairness index of {fi:.0f} ({'even' if 95 <= fi <= 105 else 'close'} on the trade chart)"
+        if opp_dsl >= 0.05 and my_dsl >= 0.05:
+            return f"They gain {opp_dsl:+.1f} starting PPG and you gain {my_dsl:+.1f}, at {fair_txt}."
+        return (f"Even on value, at {fair_txt}. Starting lineups change by {my_dsl:+.1f} PPG for you "
+                f"and {opp_dsl:+.1f} for them.")
     why = {
         "tier": "a tier-1 player can't be bought with lesser pieces",
         "lineup": (f"{opp['name']}'s starting lineup only changes {opp_dsl:+.1f} PPG (needs +1.5)" if opp_dsl < OPP_MIN_DSL
@@ -533,8 +536,10 @@ def _summary(status, fails, fi, my_dsl, opp_dsl, opp):
     return f"Dead on arrival: {lead}." + (f" Also: {others[0]}." if others else "")
 
 
-def _diagnostics(me, opp, give, get, my_new, my_replaced, opp_new, opp_replaced, my_dsl, opp_dsl, my_cut, opp_cut, o_arch):
-    pros = f"{my_dsl:+.1f} starting PPG for you."
+def _diagnostics(me, opp, give, get, my_new, my_replaced, opp_new, opp_replaced, my_dsl, opp_dsl, my_cut, opp_cut, o_arch,
+                 week=None):
+    pros = (f"{my_dsl:+.1f} starting PPG for you." if my_dsl >= 0.05 else
+            f"Even on the trade chart; your starting lineup changes {my_dsl:+.1f} PPG.")
     if my_new:
         pros += f" {_names(my_new)} {'start' if len(my_new) > 1 else 'starts'}"
         pros += f"; {_names(my_replaced)} {'move' if len(my_replaced) > 1 else 'moves'} to the bench." if my_replaced else "."
@@ -552,7 +557,7 @@ def _diagnostics(me, opp, give, get, my_new, my_replaced, opp_new, opp_replaced,
     give_ids = {g["player_id"] for g in give}
     byes = {}
     for p in [x for x in me["players"] if x["player_id"] not in give_ids] + list(get):
-        if p.get("bye"):
+        if p.get("bye") and (week is None or p["bye"] >= week):      # a bye already played is no longer a risk
             byes.setdefault(p["bye"], []).append(p)
     crowd = [(w, ps) for w, ps in byes.items() if len(ps) >= 4]
     if crowd:
@@ -598,7 +603,7 @@ def _cap(text, n):
     return text if len(w) <= n else " ".join(w[:n]).rstrip(",.;") + "…"
 
 
-def _scripts(opp, give, get, opp_dsl, v_give, v_get):
+def _scripts(opp, give, get, opp_dsl, v_give, v_get, my_dsl=0.0):
     star = max(give, key=lambda p: p["value"])
     need = (opp.get("weak") or [star["position"]])[0]
     usage = star.get("usage") or {}
@@ -616,6 +621,14 @@ def _scripts(opp, give, get, opp_dsl, v_give, v_get):
     fi = 100 * v_give / v_get if v_get else 100
     balance = ("close to even" if 95 <= fi <= 105 else "a little in your favor" if fi > 105
                else "close, and it fills a real need for you")
+    gains = opp_dsl >= 0.5          # only claim starting points they would actually gain
+    if not gains:
+        return {
+            "casual_manager": _cap(f"Hey! Would you do {g} for {t}? It lines up evenly on the trade chart.", 30),
+            "quantitative_analyst": _cap(f"{st}: {usage_txt}. {g} for {t} is {balance} on the consensus trade chart. Want to do it?", 35),
+            "skeptical_manager": _cap(f"Ran it against the consensus trade chart: {g} ({v_give:.0f}) vs {t} ({v_get:.0f}), {balance}. Open to tweaking it together.", 35),
+            "desperate_manager": _cap(f"At {rec}, every week counts. Would you do {g} for {t}? It's an even swap on the trade chart.", 30),
+        }
     return {
         "casual_manager": _cap(f"Hey! {need} looks like a tough spot for you. Would you do {g} for {t}? {st} slides right into your lineup.", 30),
         "quantitative_analyst": _cap(f"{st}: {usage_txt}. By my math that's {opp_dsl:+.1f} starting PPG for you. {g} for {t}?", 35),
@@ -760,9 +773,8 @@ def _candidates(rosters, my_roster_id, ctx, give_ids, target_ids, fair_first, wa
         return (rid, frozenset(p["player_id"] for p in give if p["trade"] >= THROW_IN),
                 frozenset(p["player_id"] for p in get if p["trade"] >= THROW_IN))
 
-    for rid, give, get in fair:
-        cores.add(core(rid, give, get))
-        picked.append((rid, give, get, True))
+    # Trades that help both lineups lead the list (best first); dead-even swaps that do nothing for a lineup, or even
+    # hurt one, follow, so the TOP PICK is never a deal that costs somebody starting points.
     for _, rid, give, get in found:
         key = core(rid, give, get)
         if key in cores or per_opp.get(rid, 0) >= 2 or any(per_player.get(p["player_id"], 0) >= 3 for p in give):
@@ -772,6 +784,12 @@ def _candidates(rosters, my_roster_id, ctx, give_ids, target_ids, fair_first, wa
         per_opp[rid] = per_opp.get(rid, 0) + 1
         for p in give:
             per_player[p["player_id"]] = per_player.get(p["player_id"], 0) + 1
+    for rid, give, get in fair:
+        key = core(rid, give, get)
+        if key in cores:
+            continue
+        cores.add(key)
+        picked.append((rid, give, get, True))
     return picked
 
 
