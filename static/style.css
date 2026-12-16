@@ -73,7 +73,7 @@
   --dur: 220ms;
 
   --mono: "Roboto Mono", ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
-  --sans: "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
+  --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Arial, sans-serif;
 }
 
 /* Real, reusable hover-lift — the "card hover lift" micro-interaction
@@ -5356,7 +5356,7 @@ body.sidebar-collapsed .nav-live-dot { position: absolute; top: 9px; right: 16px
   --shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 22px -14px rgba(0, 0, 0, 0.7);
   --shadow-lift: 0 18px 36px -16px rgba(0, 0, 0, 0.75);
   --shadow-glow: 0 10px 24px -12px var(--accent-glow);
-  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: var(--sans);
   --live-pts: var(--text); --live-proj: var(--pos);   /* My Team live: real points = white (--text), projections = the app's green (--pos). Fixed on purpose: team themes remap --accent and --info (never --text or --pos), so the two never collide with a theme */
   --pos-qb: #ff2a6d; --pos-rb: #00ceb8; --pos-wr: #58a7ff; --pos-te: #ffae58; --pos-k: #bd66ff; --pos-def: #7988a1;
@@ -5695,7 +5695,7 @@ html.in-app #app { margin-left: auto !important; }
   .mt-duel .mt-name-row .mt-name { font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .mt-duel .mt-name-row :is(.team-emoji,.mt-avatar) { width: 20px; height: 20px; font-size: 14px; flex: none; }
   .mt-duel .myteam-card .mt-total { font-size: clamp(22px,6.8vw,32px); line-height: 1.1; text-align: center; text-shadow: none; }
-  .mt-duel .mt-total::after, .mt-duel .mt-total-sub::before { color: var(--muted); font: 500 11px/1.6 system-ui; letter-spacing: 0; }
+  .mt-duel .mt-total::after, .mt-duel .mt-total-sub::before { color: var(--muted); font: 500 11px/1.6 var(--sans); letter-spacing: 0; }
   .mt-duel .mt-total::after { display: block; }
   .mt-duel .mt-total[data-state="pre"]::after { content: "Projected"; }
   .mt-duel .mt-total[data-state="in"]::after { content: "Live"; }
@@ -5705,7 +5705,7 @@ html.in-app #app { margin-left: auto !important; }
   .mt-duel .matchup-vs-center { grid-area: 1 / 2; flex-direction: column; gap: 2px; padding: 0; }
   .mt-duel .wp-edge { display: none; }
   .mt-duel .mt-roster-picker { grid-area: 2 / 1 / 3 / -1; display: flex; background: var(--panel-2); border-radius: 12px; padding: 3px; }
-  .mt-roster-picker button { flex: 1; min-height: 44px; background: transparent; color: var(--muted); font: 600 14px system-ui; border: 0; border-radius: 9px; }
+  .mt-roster-picker button { flex: 1; min-height: 44px; background: transparent; color: var(--muted); font: 600 14px var(--sans); border: 0; border-radius: 9px; }
   .mt-roster-picker button[aria-pressed="true"] { color: var(--text); background: var(--accent-glow); box-shadow: inset 0 -2px var(--accent); }
   .mt-duel .mt-roster-body { grid-area: 3 / 1 / 4 / -1; min-width: 0; margin: 0; }
   .mt-duel[data-side="mine"] .opponent .mt-roster-body,
@@ -5723,7 +5723,7 @@ html.in-app #app { margin-left: auto !important; }
 .ll-filter { display:flex; gap:12px; align-items:center; justify-content:space-between; color:var(--muted); font-size:14px; margin:12px 0; }
 .ll-filter select, #trade-opponent-select { min-height:44px; min-width:0; max-width:62%; font:inherit; font-size:16px; color:var(--text); }
 .ll-segments:not([hidden]) { display:flex; gap:4px; background:var(--panel-2); padding:4px; border-radius:14px; margin-bottom:16px; }
-.ll-segments button, #wv-pages button { border:0; background:transparent; min-height:44px; color:var(--muted); font:600 14px system-ui; cursor:pointer; border-radius:10px; flex:1; }
+.ll-segments button, #wv-pages button { border:0; background:transparent; min-height:44px; color:var(--muted); font:600 14px var(--sans); cursor:pointer; border-radius:10px; flex:1; }
 .ll-segments button[aria-pressed="true"] { background:var(--accent-glow); color:var(--text); box-shadow:inset 0 -2px var(--accent); }
 #tab-startsit .ss-suggest-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,272px),1fr)); }
 .ss-suggest-card { color:var(--text); font:inherit; text-align:left; padding:14px; opacity:1; }
@@ -5766,7 +5766,7 @@ html.in-app #app { margin-left: auto !important; }
 #trade-finder-results .ts-side .ts-player span { white-space:normal; }
 #tab-trade .trade-columns, .trade-package { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .trade-package { padding:16px; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); }
-.trade-package h3,.ll-kicker { font:650 13px system-ui; color:var(--muted); margin:0 0 6px; }
+.trade-package h3,.ll-kicker { font:650 13px var(--sans); color:var(--muted); margin:0 0 6px; }
 .trade-package > div + div { border-left:1px solid var(--border); padding-left:12px; }
 .trade-package .chip-row { font-size:13px; color:var(--muted); margin:0; }
 .trade-package .chip { min-width:0; max-width:100%; white-space:normal; border-radius:10px; color:var(--text); }

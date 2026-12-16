@@ -5,7 +5,7 @@
   --bg: #09090b; --panel: #18181b; --panel-2: #202023; --border: rgba(255, 255, 255, 0.08);
   --text: #fafafa; --muted: #a1a1aa; --accent: #34d399; --accent-dim: #10b981; --on-accent: #04140d;
   --neg: #fb7185; --gold: #fbbf24; --radius: 14px;
-  --sans: "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  --sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
   --cond: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", "HelveticaNeue-CondensedBold", "Helvetica Neue", Arial, sans-serif;
   --mono: "Roboto Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --t1: #b3bccd; --t2: #6fd0ff; --t3: #ff4b55; --t4: #b866ff; --t5: #fff04d; --t6: #ffab1a;
