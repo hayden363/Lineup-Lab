@@ -586,7 +586,7 @@ body.sidebar-collapsed .sidebar-profile { justify-content: center; }
   box-shadow: 0 0 0 1px var(--accent-dim) inset, 0 0 14px -4px var(--accent-glow);
 }
 
-select, input[type="text"], input[type="number"], input[type="password"] {
+select, input[type="text"], input[type="number"], input[type="password"], .signup-form input[type="email"] {
   background: var(--panel);
   border: 1px solid var(--border);
   color: var(--text);
@@ -5748,3 +5748,5 @@ html.in-app #app { margin-left: auto !important; }
   #tab-startsit .ssd-top .ssd-conf { width:100%; margin:0; }
   #tab-startsit .sst-row[data-cols="2"] { grid-template-columns:minmax(0,1fr); }
 }
+
+.signup-form .field input:focus-visible { outline:2px solid var(--accent, #7cf2a6); outline-offset:2px; }

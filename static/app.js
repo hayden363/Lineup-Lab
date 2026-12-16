@@ -5377,6 +5377,8 @@ function authPanelHtml(mode) {
 
 function wireAuthPanel(container, mode, onSuccess) {
   const renderForm = (m) => {
+    const heading = container.querySelector(".modal-header h2");
+    if (heading) heading.textContent = m === "signup" ? "Create your free Lineup Lab account" : "Sign in to Lineup Lab";
     const area = $("#auth-form-area");
     if (m === "login") {
       area.innerHTML = `<div class="form-grid">
@@ -5400,16 +5402,22 @@ function wireAuthPanel(container, mode, onSuccess) {
       $("#auth-forgot").addEventListener("click", () => renderForgotForm());
     } else {
       area.innerHTML = `<div class="form-grid signup-form">
+        <p class="field-hint">Connect your Sleeper or ESPN leagues for free.</p>
         <div class="field">
-          <input type="text" id="auth-username" aria-label="Username" placeholder="Username (3-20 chars, letters/numbers/_)" autocomplete="username">
+          <label for="auth-username">Username</label>
+          <input type="text" id="auth-username" aria-describedby="rule-username hint-username" autocomplete="username">
+          <div class="field-hint" id="rule-username">3–20 characters: letters, numbers, and underscores.</div>
           <div class="field-hint" id="hint-username"></div>
         </div>
         <div class="field">
-          <input type="email" id="auth-email" aria-label="Email" placeholder="Email" autocomplete="email">
+          <label for="auth-email">Email</label>
+          <input type="email" id="auth-email" aria-describedby="hint-email" autocomplete="email">
           <div class="field-hint" id="hint-email"></div>
         </div>
         <div class="field">
-          <input type="password" id="auth-password" aria-label="Password" placeholder="Password (8+ characters)" autocomplete="new-password">
+          <label for="auth-password">Password</label>
+          <input type="password" id="auth-password" aria-describedby="rule-password hint-password" autocomplete="new-password">
+          <div class="field-hint" id="rule-password">At least 8 characters.</div>
           <div class="pw-strength" id="pw-strength"><div class="pw-strength-bar" id="pw-strength-bar"></div></div>
           <div class="field-hint" id="hint-password"></div>
         </div>

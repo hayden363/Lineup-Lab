@@ -1034,7 +1034,7 @@
         h("div", null, h("span", { "class": "d" }, longDate(date) + (date === puzzle.today ? " · today" : " · archive")))),
       h("div", { "class": "dd-spacer" }),
       h("div", { "class": "dd-card" },
-        h("div", { "class": "dd-kick" }, "7 plays · 700 yards · 1 answer each"),
+        h("div", { "class": "dd-kick" }, "7 free plays · No account needed"),
         h("p", null, "Type a player who fits. The rarer your answer, the bigger the play: a Checkdown gains 10 yards, a Highlight Reel TD gains 100. A wrong answer is a sack. Every answer is computed from real NFL data. 25 seconds on the play clock, after a 3-second snap count."),
         community, start),
       h("div", { "class": "dd-row dd-prow" },

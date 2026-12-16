@@ -5,6 +5,7 @@ const html=htm.bind(React.createElement);
 const L=window.LucideReact||{};
 const Ico=(name,props)=>{const C=L[name];return C?React.createElement(C,props):React.createElement('span',{style:{display:'inline-block',width:props&&props.size||16}})};
 const APP_URL='/?auth=login';
+const SIGNUP_URL='/?auth=signup';
 /* where a visitor came from: ?src= or utm_source on the first visit, kept for sign-up (app.js sends it; the server checks it) */
 try{const q=new URLSearchParams(window.location.search);const v=(q.get('src')||q.get('utm_source')||'').trim().toLowerCase();
   if(/^[a-z0-9_-]{1,40}$/.test(v)&&!localStorage.getItem('ll_signup_src'))localStorage.setItem('ll_signup_src',v)}catch(e){}
@@ -166,7 +167,7 @@ function optimizeRoster(pool,locked,excluded){
 
 /* ---------- NAV + AUTH ---------- */
 function Nav({user,onOpenAuth,onLogout}){
-  const links=[['Home','#top'],['The Daily Drive','/play'],['Fantasy tools','#lab'],['Try it','#sandbox'],['Pricing','#pricing']];
+  const links=[['Home','#top'],['The Daily Drive','/play'],['Fantasy tools','#lab'],['Try the lineup sandbox','#sandbox'],['Pricing','#pricing']];
   const go=(e,h)=>{if(h.charAt(0)!=='#')return;e.preventDefault();const el=document.querySelector(h);if(el)el.scrollIntoView({behavior:'smooth',block:'start'})};   // '/play' is a real page
   const [open,setOpen]=useState(false);
   return html`<header className="sticky top-0 z-50 gutter" style=${{top:'env(safe-area-inset-top,0px)'}}>
@@ -211,8 +212,9 @@ function BrandHero(){
         <span className="kinetic" aria-hidden="true"><${motion.span} className="hl" style=${{display:'inline-block'}} initial=${{y:'115%'}} animate=${{y:0}} transition=${{delay:.25,duration:.8,ease:[.16,1,.3,1]}}>Win your league on Sunday.<//></span>
       </h1>
       <${motion.p} initial=${{opacity:0,y:14}} animate=${{opacity:1,y:0}} transition=${{delay:.5}} className="lab-lede">
-        A free daily NFL game you'll want to play every morning, and a fantasy football lab that sets your lineup. Both run on the same real NFL data.
+        Play free NFL trivia every day. See who to start, add, or trade based on your roster.
       <//>
+      <div className="lab-hero-actions"><a className="btn btn-mint no-underline" href="/play">Play NFL trivia</a><a className="btn btn-ghost no-underline" href="#sandbox">Try the lineup sandbox</a></div>
       <div className="lab-doors">
         <${motion.div} initial=${{opacity:0,y:24}} animate=${{opacity:1,y:0}} transition=${{delay:.6}} className="card door door-drive">
           <a className="door-cover" href="/play" aria-label="Play The Daily Drive">
@@ -237,8 +239,8 @@ function BrandHero(){
             ['Tv','Live scores','Your players in every game, as it happens'],
             ['BarChart3','Big Board','Rest-of-season rankings built from real NFL data']].map(c=>html`<div className="door-li" key=${c[1]}><span className="ic">${Ico(c[0],{size:16,color:'#7CF2A6'})}</span><div><b>${c[1]}</b><span>${c[2]}</span></div></div>`)}</div>
           <div className="door-cta">
-            <a className="btn btn-ghost no-underline" href=${APP_URL} style=${{borderColor:'rgba(124,242,166,.5)'}}>${Ico('Zap',{size:15})}Launch Lineup Lab free</a>
-            <a className="btn btn-ghost no-underline" href="#lab" onClick=${e=>jump(e,'#lab')}>See the tools</a>
+            <a className="btn btn-ghost no-underline" href=${SIGNUP_URL} style=${{borderColor:'rgba(124,242,166,.5)'}}>${Ico('Zap',{size:15})}Create a free account</a>
+            <a className="btn btn-ghost no-underline" href="#sandbox">Try the lineup sandbox</a>
           </div>
         <//>
       </div>
@@ -360,8 +362,8 @@ function Hero(){
           Somewhere on your roster or the waiver wire is a better lineup than the one you set. Lineup Lab finds it every week: who to start, who to pick up, and which trades actually help your team.
         <//>
         <${motion.div} initial=${{opacity:0,y:14}} animate=${{opacity:1,y:0}} transition=${{delay:1}} className="flex flex-wrap gap-3 mt-8">
-          <a className="btn btn-mint no-underline" href=${APP_URL}>${Ico('Zap',{size:17})}Launch Lineup Lab Free</a>
-          <button className="btn btn-ghost" onClick=${()=>document.querySelector('#sandbox').scrollIntoView({behavior:'smooth'})}>${Ico('Play',{size:15})}Watch Live Engine</button>
+          <a className="btn btn-mint no-underline" href=${SIGNUP_URL}>${Ico('Zap',{size:17})}Create a free account</a>
+          <a className="btn btn-ghost no-underline" href="#sandbox">${Ico('Play',{size:15})}Try the lineup sandbox</a>
         <//>
         <${motion.div} initial=${{opacity:0}} animate=${{opacity:1}} transition=${{delay:1.2}} className="flex flex-wrap gap-x-6 gap-y-2 mt-8 mono text-[12px] muted">
           <span className="inline-flex items-center gap-1.5">${Ico('ShieldCheck',{size:14,color:'#7CF2A6'})}Google sign-in verified</span>
@@ -375,14 +377,14 @@ function Hero(){
           <${motion.div} className="absolute inset-0 rounded-[22px] pointer-events-none z-20" style=${{background:spot,mixBlendMode:'screen'}} aria-hidden="true"/>
           <${HeroApp} model=${model} seed=${seed} busy=${busy} reopt=${reopt}/>
           <${motion.div} className="glass absolute z-30 rounded-2xl px-4 py-3 hidden sm:block -left-2 lg:-left-10" style=${{top:-26,translateZ:70}} animate=${{y:[0,-10,0],x:[0,4,0]}} transition=${{duration:6,repeat:Infinity,ease:'easeInOut'}}>
-            <div className="eyebrow">Win probability delta</div><div className="mono text-[24px] font-bold mint leading-tight">+<${Ticker} value=${model.winOpt-model.winNow} decimals=${1} suffix="%"/></div><div className="text-[11px] dim">vs. your current lineup (sample)</div>
+            <div className="eyebrow">Win probability delta</div><div className="mono text-[24px] font-bold mint leading-tight">About +${Math.round(model.winOpt)-Math.round(model.winNow)} percentage points</div><div className="text-[11px] dim">vs. your current lineup · Sample league</div>
           <//>
           <${motion.div} className="glass absolute z-30 rounded-2xl px-4 py-3 hidden sm:block -right-2 lg:-right-8" style=${{bottom:-50,translateZ:90}} animate=${{y:[0,12,0],x:[0,-5,0]}} transition=${{duration:7,repeat:Infinity,ease:'easeInOut',delay:.6}}>
             <div className="eyebrow">Better starts found</div><div className="mono text-[24px] font-bold leading-tight"><${Ticker} value=${model.swaps} decimals=${0}/><span className="text-[13px] muted"> this week</span></div><div className="text-[11px] dim">sample lineup</div>
           <//>
         <//>
         <div className="flex gap-2 mt-4 sm:hidden">
-          <span className="tag">+<${Ticker} value=${model.winOpt-model.winNow} decimals=${1} suffix="%"/> win chance vs. current lineup (sample)</span>
+          <span className="tag">About +${Math.round(model.winOpt)-Math.round(model.winNow)} percentage points in win probability · Sample league</span>
         </div>
       <//>
     </div>
@@ -617,7 +619,7 @@ function Sandbox({onOpenAuth}){
     const target=r.error?0:r.space;const t0=performance.now();const dur=1400;
     const id=setInterval(()=>{const u=clamp((performance.now()-t0)/dur,0,1);setCount(Math.round(target*(1-Math.pow(1-u,3))));if(u>=1){clearInterval(id);setRes(r);setRunning(false)}},40)};
   const reset=()=>{setLocked(new Set());setExcl(new Set());setWaiver(false);setPos('ALL');const r=compute(false,new Set(),new Set());setRes(r);setCount(r.space)};
-  return html`<section id="sandbox" className="gutter py-20 sm:py-28" style=${{background:'linear-gradient(180deg,transparent,rgba(14,50,38,.28),transparent)'}}>
+  return html`<section id="sandbox" tabIndex=${-1} className="gutter py-20 sm:py-28" style=${{background:'linear-gradient(180deg,transparent,rgba(14,50,38,.28),transparent)'}}>
     <div className="wrap">
       <${motion.div} ...${reveal} className="max-w-[760px] mb-10">
         <div className="eyebrow mb-3">Live lineup sandbox</div>
@@ -664,13 +666,13 @@ function Sandbox({onOpenAuth}){
               const close=res.players.filter(p=>edges[p.id]).sort((x,y)=>Math.abs(edges[x.id].prob-.5)-Math.abs(edges[y.id].prob-.5))[0];
               const cur=res.players.find(p=>p.id===sel)||close||res.players[0];const ce=edges[cur.id];
               return html`<div>
-              ${close&&html`<div className="rounded-xl px-3 py-2 mb-2 text-[12.5px]" style=${{background:'rgba(245,194,107,.09)',border:'1px solid rgba(245,194,107,.35)'}}><span style=${{color:'var(--warn)'}} className="font-bold">Closest call:</span> <span className="muted">${close.name} over ${edges[close.id].alt.name}, ${Math.round(edges[close.id].prob*100)}% to outscore him</span></div>`}
+              ${close&&html`<div className="rounded-xl px-3 py-2 mb-2 text-[12.5px]" style=${{background:'rgba(245,194,107,.09)',border:'1px solid rgba(245,194,107,.35)'}}><span style=${{color:'var(--warn)'}} className="font-bold">Closest call:</span> <span className="muted">${close.name} over ${edges[close.id].alt.name}, ${Math.round(edges[close.id].prob*100)}% chance</span></div>`}
               <div className="grid gap-1">
                 ${res.players.map((p,i)=>{const e=edges[p.id];const on=p.id===cur.id;return html`<${motion.button} key=${p.id} onClick=${()=>setSel(p.id)} aria-pressed=${on} initial=${{opacity:0,x:24}} animate=${{opacity:1,x:0}} transition=${{delay:i*.04,type:'spring',stiffness:240,damping:22}} className="row gap-2 px-3 py-1.5 rounded-lg text-left" style=${{gridTemplateColumns:'44px 28px minmax(0,1fr) auto',background:on?'rgba(124,242,166,.13)':p.fa?'rgba(124,242,166,.07)':'rgba(255,255,255,.04)',border:'1px solid '+(on?'rgba(124,242,166,.55)':p.fa?'rgba(124,242,166,.25)':'transparent'),cursor:'pointer'}}>
                   <span className="mono text-[10.5px] font-bold mint">${p.slot}</span>
                   <${Face} p=${p}/>
                   <span className="min-w-0"><span className="block text-[13.5px] font-semibold truncate">${p.name}${locked.has(p.id)?html` <span className="mono text-[10px] mint">locked</span>`:''}${p.fa?html` <span className="tag" style=${{marginLeft:4,color:'var(--mint)',borderColor:'rgba(124,242,166,.4)'}}>Add</span>`:''}</span>
-                    <span className="block mono text-[10.5px] dim truncate"><${Opp} p=${p}/> · ${p.g.dome?'dome':p.g.t+'°'}${e?' · '+Math.round(e.prob*100)+'% over '+e.alt.name.split(' ').slice(-1)[0]:''}</span></span>
+                    <span className="block mono text-[10.5px] dim truncate"><${Opp} p=${p}/> · ${p.g.dome?'dome':p.g.t+'°'}${e?' · '+Math.round(e.prob*100)+'% over '+e.alt.name:''}</span></span>
                   <span className="text-right"><span className="block mono text-[13px] font-bold">${fmt(p.proj)}</span><span className="block mono text-[10px] dim">${fmt(p.floor,0)}–${fmt(p.ceil,0)}</span></span><//>`})}
               </div>
               <${AnimatePresence} mode="wait"><${motion.div} key=${cur.id} initial=${{opacity:0,y:8}} animate=${{opacity:1,y:0}} exit=${{opacity:0}} transition=${{duration:.2}} className="rounded-2xl p-4 mt-3" style=${{background:'linear-gradient(180deg,#10261D,#0C1B15)',border:'1px solid rgba(124,242,166,.22)'}}>
@@ -680,7 +682,7 @@ function Sandbox({onOpenAuth}){
                   <div className="muted mt-1">${mTier(cur)}: ${oppOf(cur.g)}'s ${muSide(cur.pos)} ranks ${cur.rank} of 32 for ${cur.pos}s (32 = softest)</div>
                   <div className="muted">${cur.g.vs} · ${wxText(cur.g)}</div>
                   <div className="muted">Range ${fmt(cur.floor,0)} to ${fmt(cur.ceil,0)} points${cur.fa?' · rostered in '+cur.rostered+'% of leagues':''}</div>
-                  ${ce?html`<div className="mt-1.5">${ce.d>=0?'+'+fmt(ce.d)+' pts over ':fmt(ce.d)+' pts vs. '}<span className="font-bold text-white">${ce.alt.name}</span>${ce.d<0?' (you locked him in)':''}. He outscores him in ${Math.round(ce.prob*100)} of 100 simulated games.</div>`:html`<div className="mt-1.5 dim">No other ${cur.slot==='FLEX'?'flex player':cur.pos} on your bench to compare.</div>`}
+                  ${ce?html`<div className="mt-1.5">${ce.d>=0?'+'+fmt(ce.d)+' pts over ':fmt(ce.d)+' pts vs. '}<span className="font-bold text-white">${ce.alt.name}</span>${ce.d<0?' (you locked him in)':''}. ${cur.name} outscores ${ce.alt.name} in ${Math.round(ce.prob*100)} of 100 simulated games.</div>`:html`<div className="mt-1.5 dim">No other ${cur.slot==='FLEX'?'flex player':cur.pos} on your bench to compare.</div>`}
                 </div>
               <//><//>
               <div className="grid grid-cols-2 gap-3 mt-4">
@@ -787,7 +789,7 @@ function Footer(){
   return html`<footer className="gutter pb-12"><div className="wrap pt-8 flex flex-wrap items-center justify-between gap-4" style=${{borderTop:'1px solid rgba(255,255,255,.07)'}}>
     <div className="flex items-center gap-2.5"><${Logo} size=${28}/><span className="font-extrabold">Lineup Lab</span></div>
     <div className="mono text-[12px] dim max-w-[560px]">Lineup Lab is an independent fantasy football tool. Not affiliated with the NFL, Sleeper or ESPN. Numbers on this page come from a sample slate.</div>
-    <div className="flex gap-5 text-[13px]"><a className="muted no-underline hover:text-white" href="#product">Product</a><a className="muted no-underline hover:text-white" href="#sandbox">Try it</a><a className="muted no-underline hover:text-white" href="/play">Play The Daily Drive</a><a className="muted no-underline hover:text-white" href=${APP_URL}>Open app</a></div>
+    <div className="flex gap-5 text-[13px]"><a className="muted no-underline hover:text-white" href="#product">Product</a><a className="muted no-underline hover:text-white" href="#sandbox">Try the lineup sandbox</a><a className="muted no-underline hover:text-white" href="/play">Play The Daily Drive</a><a className="muted no-underline hover:text-white" href=${APP_URL}>Open app</a></div>
   </div></footer>`;
 }
 
