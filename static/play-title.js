@@ -169,6 +169,7 @@
     var say = document.createElement("div"); say.className = "dt-tag"; say.innerHTML = "<b>DAILY NFL TRIVIA</b><span>The rarer your answer, the bigger the play.</span>";
     box.appendChild(cv); box.appendChild(say); box.appendChild(tag); box.appendChild(btn); box.appendChild(links); document.body.appendChild(box); document.documentElement.classList.add("dt-on"); if (root) root.inert = true;
     var c = cv.getContext("2d"), lw = 196, lh = 426, sc = 2, art = null, raf = 0, t0 = performance.now(), press = null, down = false, done = false, parts = [], caught = false, set = false, shk = 0, last = 0, playW = 148, crowd = [], lastT = 0, K = null, catchPt = null, gy0 = 0, gx0 = 0, gw = 0, gh = 0, mos = null, hitDone = false;
+    var hd = window.DDTitleHD && !/[?&]old=1(&|$)/.test(window.location.search) ? window.DDTitleHD.mount(box, { still: o.reduced }) : null;   // the high-res title art (play-title-hd.js); ?old=1 keeps the pixel one
     var kicker = new Image(); kicker.src = o.sprite || "/img/dd-kicker.webp";
 
     function layout() {
@@ -179,6 +180,7 @@
       art = { sky: buildSky(lw, Math.round(lh * 2.3)), light: buildLights(), field: buildField(lw, 172), logo: buildLogo(lw, lh), cx: lw / 2, hz: lh - 164, by: lh - 168, tee: lh - 92, py: lh - 92, ly: (lh >= 400 ? 34 : 28) + safe, kx: lw / 2 + 26, ky: lh - 84 };
       var r = rnd(77), n = Math.round(1500 * lw / 196), i; crowd = []; for (i = 0; i < n; i++) crowd.push([r() * lw | 0, r(), r() * 6 | 0, r() * 100]);
       say.style.top = (art.ly + art.logo.height + (lh >= 400 ? 10 : 8)) * sc + "px";
+      if (hd) { var g = hd.layout(); if (g) { say.style.top = g.tagY + "px"; btn.style.cssText = "left:" + g.btn.x + "px;top:" + g.btn.y + "px;width:" + g.btn.w + "px;height:" + g.btn.h + "px"; hd.start(); return; } }
       btn.style.cssText = "left:" + (art.cx - playW / 2) * sc + "px;top:" + art.py * sc + "px;width:" + playW * sc + "px;height:" + 48 * sc + "px";
     }
     function stands(dy, hype, t) {
@@ -280,7 +282,7 @@
     }
     function tap() { if (press == null && !done && art && !seen()) how(true); else begin(); }
     function begin() {
-      if (press != null || done || !art) return; press = performance.now(); box.classList.add("go"); btn.style.pointerEvents = "none";
+      if (press != null || done || !art) return; press = performance.now(); box.classList.add("go"); btn.style.pointerEvents = "none"; if (hd) setTimeout(hd.stop, 450);
       if (o.onStart) o.onStart();
       setupField();
       if (o.reduced) { finish(); return; }
@@ -289,7 +291,7 @@
     }
     function skip() { if (!done) finish(); }
     function stageY(px) { o.stage.style.translate = px ? "0 " + px.toFixed(1) + "px" : ""; o.stage.dataset.dtY = px || 0; }
-    function off() { done = true; if (root) root.inert = false; cancelAnimationFrame(raf); window.removeEventListener("resize", layout); document.removeEventListener("keydown", skip); document.documentElement.classList.remove("dt-on"); document.documentElement.classList.add("dt-nav"); }
+    function off() { done = true; if (hd) hd.remove(); if (root) root.inert = false; cancelAnimationFrame(raf); window.removeEventListener("resize", layout); document.removeEventListener("keydown", skip); document.documentElement.classList.remove("dt-on"); document.documentElement.classList.add("dt-nav"); }
     function finish() {
       if (done) return; off(); stageY(0); if (K) { K.S.ballG.sc = 1; K.S.ballG.held = null; K.S.zoom = 1; K.setR(null); o.field.setScene(LOS, LOS + 10, { number: 1 }); }
       box.classList.add("off"); setTimeout(function () { box.remove(); }, 400); o.onPlay();
@@ -315,6 +317,7 @@
 
     function frame(now) {
       if (done) return; raf = requestAnimationFrame(frame); if (!art) return;
+      if (hd && press == null) return;
       if (press == null && now - last < 45) return; last = now;
       var t = (now - t0) / 1000, dt = Math.min(0.05, t - lastT); lastT = t;
       var p = press == null ? -1 : (now - press) / 1000, tau = p - T_C - T_FZ, hitT = p - T_C, i;

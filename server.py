@@ -2872,6 +2872,11 @@ def play_title_js():
     return FileResponse("static/play-title.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/play-title-hd.js", include_in_schema=False)
+def play_title_hd_js():
+    return FileResponse("static/play-title-hd.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/play-vault.js", include_in_schema=False)
 def _play_vault_js():
     return FileResponse("static/play-vault.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
