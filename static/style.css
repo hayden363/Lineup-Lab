@@ -4331,8 +4331,30 @@ tr.kbd-click:focus-visible { outline-offset: -2px; }
      per-player stat line moves to the modal (it's one tap away). */
   #board-table .stat-line { display: none; }
   #board-table .player-cell img, .wv-table .player-cell img { width: 32px; height: 32px; }
-  #board-table td:nth-child(2) { white-space: normal; min-width: 150px; }
-  .board-player-row { gap: 8px; }
+  /* One line per player, with Tier, PVS, PROJ and value over replacement (VOR) all on screen: fixed number columns,
+     the name column takes the rest and ellipsizes instead of wrapping. */
+  #board-table:not(.board-overall) td:nth-child(2) { white-space: normal; min-width: 150px; }
+  #board-table.board-overall { table-layout: fixed; }
+  #board-table.board-overall th, #board-table.board-overall td { padding: 8px 3px; }
+  #board-table.board-overall th:nth-child(1), #board-table.board-overall td:nth-child(1) { width: 24px; padding-left: 8px; }
+  #board-table.board-overall th:nth-child(3), #board-table.board-overall td:nth-child(3) { width: 36px; text-align: center; }
+  #board-table.board-overall th:nth-child(4), #board-table.board-overall td:nth-child(4) { width: 42px; }
+  #board-table.board-overall th:nth-child(5), #board-table.board-overall td:nth-child(5) { width: 40px; }
+  #board-table.board-overall th:nth-child(6), #board-table.board-overall td:nth-child(6) { width: 46px; padding-right: 8px; }
+  #board-table.board-overall td:nth-child(2) { overflow: hidden; }
+  #board-table.board-overall .score-bar { display: none; }
+  #board-table.board-overall .tier-pill { min-width: 0; padding: 2px 5px; font-size: 11px; }
+  #board-table.board-overall .board-player-row { min-width: 0; }
+  #board-table.board-overall .player-cell { min-width: 0; gap: 6px; }
+  #board-table.board-overall .player-cell > div { min-width: 0; }
+  #board-table.board-overall .player-name { display: flex; align-items: center; min-width: 0; font-size: 12.5px; }
+  #board-table.board-overall .pn-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  #board-table.board-overall .player-team { white-space: nowrap; }
+  #board-table.board-overall .player-cell img { width: 30px; height: 30px; }
+  #board-table.board-overall .top-crown { display: none; }
+  #board-table.board-overall .injury-flag { font-size: 0; padding: 1px 4px; margin-left: 4px; flex: none; }
+  #board-table.board-overall .injury-flag::before { content: attr(data-s); font-size: 9px; }
+  .board-player-row { gap: 6px; }
   .page-header { margin-bottom: 16px; }
   .startsit-actions .primary-btn { flex: 1 1 100%; }
 }

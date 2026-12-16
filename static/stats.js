@@ -57,7 +57,7 @@ function stNum(v, fmt) {
 const stSigned = (v, d = 2) => (v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(d)}`);
 const stPct = (v, d = 0) => (v == null ? "—" : `${(v * 100).toFixed(d)}%`);
 const stImg = (url, cls, alt = "") => (url
-  ? `<img class="${cls}" src="${esc(url)}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">`
+  ? `<img class="${cls}" src="${esc(url)}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer" data-fb-invisible="1">`
   : `<span class="${cls} st-img-empty"></span>`);
 const stLogo = (abbr, cls = "st-logo") => stImg(ST.logos[abbr], cls, abbr);
 const stSpin = (msg) => `<div class="st-loading" role="status">${esc(msg || "Loading real NFL data…")}</div>`;

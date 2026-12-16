@@ -160,8 +160,10 @@ struct WebView: UIViewRepresentable {
             parent.state = .offline(ns.localizedDescription)
         }
 
+        /// iOS can kill the page's process while the app is in the background. After that `webView.url` is nil, and
+        /// `reload()` on a web view with no URL does nothing, which left a blank white tab. Load the tab's own URL then.
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            webView.reload()
+            if webView.url == nil { webView.load(URLRequest(url: parent.url)) } else { webView.reload() }
         }
     }
 }
