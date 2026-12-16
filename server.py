@@ -795,12 +795,16 @@ def favicon():
 
 
 @app.get("/healthz", response_class=PlainTextResponse)
-def healthz():
+async def healthz():
     """Liveness only: is this process up and serving? Deliberately touches no
     network, disk cache or database, so it answers instantly and can only fail
     if the app itself is down. That's what Render's health check and an uptime
-    monitor need. /api/health below is NOT safe for that job — on a cold
-    process resolve_season() downloads nflverse data and raises if nflverse is
+    monitor need. `async` so it is answered on the event loop: a plain def waits
+    for a free worker thread, and with every thread waiting on a slow league site
+    the check timed out, which restarts the instance.
+
+    /api/health below is NOT safe for that job — on a cold process
+    resolve_season() downloads nflverse data and raises if nflverse is
     unreachable, so an upstream outage would read as this app being down and
     could fail a deploy."""
     return "ok"
@@ -1666,8 +1670,6 @@ def api_chat_mute(req: ChatMute, user=Depends(require_user)):
 
 MYTEAM_TTL = 20            # seconds a computed My Team is reused: several panels ask for it as a page opens
 _MYTEAM_CACHE = {}         # key -> (computed_at, active_team, result)
-_MYTEAM_LOCKS = {}
-_MYTEAM_GUARD = threading.Lock()
 
 
 def _compute_my_team(user, active, week, scoring):
@@ -1697,9 +1699,7 @@ def _load_my_team(user, week, scoring, refresh=False):
     scoring = _effective_scoring(scoring, user)
     key = (user["id"], active.get("platform"), str(active["league_id"]), str(active["roster_id"]), week,
            json.dumps(scoring, sort_keys=True, default=str))
-    with _MYTEAM_GUARD:
-        lock = _MYTEAM_LOCKS.setdefault(key, threading.Lock())
-    with lock:
+    with FLIGHT.hold(("myteam", key)):
         hit = _MYTEAM_CACHE.get(key)
         if hit and not refresh and time.time() - hit[0] < MYTEAM_TTL:
             return hit[1], copy.deepcopy(hit[2])

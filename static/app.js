@@ -378,12 +378,22 @@ function retryBox(message, retry, cls = "empty") {
   return box;
 }
 
+// A request that never comes back would leave its screen spinning for good, so give up and offer the retry instead.
+const API_TIMEOUT_MS = 90000;
+
 async function api(path, opts) {
-  let res;
+  let res, timer, timedOut = false;
+  if (typeof AbortController === "function" && typeof setTimeout === "function" && !opts?.signal) {
+    const abort = new AbortController();
+    opts = { ...opts, signal: abort.signal };
+    timer = setTimeout(() => { timedOut = true; abort.abort(); }, API_TIMEOUT_MS);      // covers reading the body too
+  }
   try {
     res = await fetch(path, opts);
   } catch (e) {
-    throw new Error("Can't reach Lineup Lab. Check your connection and try again.");
+    if (timer) clearTimeout(timer);
+    throw new Error(timedOut ? "Lineup Lab is taking too long to answer. Try again in a minute."
+      : "Can't reach Lineup Lab. Check your connection and try again.");
   }
   if (!res.ok) {
     let msg = res.status >= 500
@@ -394,11 +404,18 @@ async function api(path, opts) {
       const m = j && (j.detail || j.message);
       if (typeof m === "string" && m) msg = m;
     } catch (e) {}
+    if (timer) clearTimeout(timer);
     const err = new Error(msg);
     err.status = res.status;
     throw err;
   }
-  return adoptPvs(await res.json());
+  try {
+    return adoptPvs(await res.json());
+  } catch (e) {
+    throw new Error("The answer from Lineup Lab was cut off. Try again.");
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 // The score every screen shows is the Player Value Score (PVS): edge over a

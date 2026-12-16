@@ -20,6 +20,7 @@ defensive — a malformed or missing field degrades to a blank scoreboard
 rather than a 500.
 """
 
+import threading
 import time
 
 import requests
@@ -34,6 +35,7 @@ SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/sco
 # same Sunday slate doesn't turn into a request per browser tab.
 TTL_SECONDS = 20
 _CACHE = {"at": 0, "games": []}
+_LOCK = threading.Lock()
 
 
 def _team_info(competitor):
@@ -97,6 +99,18 @@ def live_scoreboard(force=False):
     if not force and (now - _CACHE["at"]) < TTL_SECONDS:
         return _CACHE["games"]
 
+    # one request refreshes; the others take the last copy instead of each calling ESPN (the very first ones wait)
+    if not _LOCK.acquire(blocking=force or not _CACHE["at"]):
+        return _CACHE["games"]
+    try:
+        if not force and (time.time() - _CACHE["at"]) < TTL_SECONDS:
+            return _CACHE["games"]
+        return _refresh_scoreboard(now)
+    finally:
+        _LOCK.release()
+
+
+def _refresh_scoreboard(now):
     try:
         resp = requests.get(SCOREBOARD_URL, timeout=5)
         resp.raise_for_status()

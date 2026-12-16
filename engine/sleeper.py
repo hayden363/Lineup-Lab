@@ -20,12 +20,14 @@ import json
 import os
 import re
 import sys
+import threading
 import time
 
 import pandas as pd
 import requests
 
 from .data import CACHE_DIR
+from .flight import FLIGHT
 from .scoring import ScoringSettings
 
 SLEEPER_BASE = "https://api.sleeper.app/v1"
@@ -136,34 +138,98 @@ def _json_cache_path(name):
 _MEM: dict = {}
 
 
-def _cached_get(url, cache_name, ttl, force=False, timeout=15, slim=None):
-    """`slim`, when given, shrinks the parsed payload before it is kept in memory; the file on disk stays complete."""
-    if not force:
-        mem = _MEM.get(cache_name)
-        if mem and (time.time() - mem[0]) < ttl:
-            return mem[1]
-        path = _json_cache_path(cache_name)
-        if os.path.exists(path):
-            mtime = os.path.getmtime(path)
-            if (time.time() - mtime) < ttl:
-                with open(path) as f:
-                    data = json.load(f)
-                if slim:
-                    data = slim(data)
-                    _release_memory()
-                _MEM[cache_name] = (mtime, data)
-                return data
+# When Sleeper is slow or down, a saved copy stands in: for live points only briefly, for everything else for hours.
+STALE_MAX = 6 * 60 * 60
+LIVE_STALE_MAX = 5 * 60
+STALE_TIMEOUT = 4           # with a copy to fall back on, a request is not held longer than this
+RETRY_AFTER = 10            # after a failed read, Sleeper is not asked for the same thing again for this long
+MEM_MAX = 500               # entries kept in memory (a handful per league); the files stay on disk
+_FAILED: dict = {}          # cache_name -> (failed_at, exception)
+
+
+def _remember(cache_name, fetched_at, data):
+    if cache_name not in _MEM and len(_MEM) >= MEM_MAX:
+        oldest = sorted((k for k in list(_MEM) if k != "all_players"), key=lambda k: _MEM.get(k, (0,))[0])
+        for k in oldest[:MEM_MAX // 5]:
+            _MEM.pop(k, None)
+    _MEM[cache_name] = (fetched_at, data)
+
+
+def _saved(cache_name, ttl, slim):
+    """(fetched_at, data) no older than `ttl`, from memory or else disk; None without one."""
+    mem = _MEM.get(cache_name)
+    if mem and (time.time() - mem[0]) < ttl:
+        return mem
+    path = _json_cache_path(cache_name)
+    try:
+        mtime = os.path.getmtime(path)
+        if (time.time() - mtime) >= ttl:
+            return None
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if slim:
+        data = slim(data)
+        _release_memory()
+    _remember(cache_name, mtime, data)
+    return mtime, data
+
+
+def _fetch(url, cache_name, timeout, slim):
     resp = requests.get(url, timeout=timeout)
     resp.raise_for_status()
     data = resp.json()
     del resp
-    with open(_json_cache_path(cache_name), "w") as f:
+    path = _json_cache_path(cache_name)
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    with open(tmp, "w") as f:
         json.dump(data, f)
+    os.replace(tmp, path)          # another request reading this file sees the old copy or the new one, never half
     if slim:
         data = slim(data)
         _release_memory()
-    _MEM[cache_name] = (time.time(), data)
+    _remember(cache_name, time.time(), data)
     return data
+
+
+def _cached_get(url, cache_name, ttl, force=False, timeout=15, slim=None):
+    """`slim`, when given, shrinks the parsed payload before it is kept in memory; the file on disk stays complete.
+
+    However many requests find the same entry expired, one of them asks Sleeper. The rest use the copy that just
+    expired if there is one, and otherwise wait for that one answer. A failed or slow read falls back on the saved
+    copy too. `force` always asks Sleeper and reports its failure."""
+    if force:
+        return _fetch(url, cache_name, timeout, slim)
+    hit = _saved(cache_name, ttl, slim)
+    if hit:
+        return hit[1]
+    old = _saved(cache_name, LIVE_STALE_MAX if ttl <= LIVE_MATCHUP_TTL else ttl + STALE_MAX, slim)
+    key = ("sleeper", cache_name)
+    if old and FLIGHT.busy(key):
+        return old[1]
+    with FLIGHT.hold(key):
+        hit = _saved(cache_name, ttl, slim)          # someone else may have fetched it while we waited
+        if hit:
+            return hit[1]
+        failed = _FAILED.get(cache_name)
+        if failed and (time.time() - failed[0]) < RETRY_AFTER:
+            if old:
+                return old[1]
+            raise failed[1].with_traceback(None)
+        try:
+            data = _fetch(url, cache_name, STALE_TIMEOUT if old else timeout, slim)
+        except Exception as e:
+            if len(_FAILED) > MEM_MAX:
+                _FAILED.clear()
+            _FAILED[cache_name] = (time.time(), e)
+            if old:
+                print(f"[sleeper] {cache_name}: using the copy from {int((time.time() - old[0]) / 60)} min ago "
+                      f"({type(e).__name__})")
+                return old[1]
+            raise
+        _FAILED.pop(cache_name, None)
+        return data
 
 
 def get_league(league_id, force=False):

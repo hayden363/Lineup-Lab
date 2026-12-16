@@ -23,6 +23,7 @@ from . import pregame
 from . import context, correlation, data, db, decision, kdef_model, schemas, play_prob, draft_runs, history, trade_engine, locks, trade_reasons, defense_scoring, kicker_scoring, role_baseline, sleeper, waivers, weather
 from .board import (POSITIONS, build_board, load_bundle, rest_of_season_value,
                      project_vs)
+from .flight import HEAVY
 from .scoring import ScoringSettings, apply_scoring
 
 
@@ -152,6 +153,29 @@ def _team_on_bye(bundle, team, week):
     return byes.get(team) == int(week)
 
 
+H2H_GAMES_MAX = 4000
+
+
+def _scored_games(gsis_id, scoring, bundle):
+    """One player's games under one league's scoring, worked out once per data bundle and shared by every visitor
+    whose roster or matchup has him (it was most of the time My Team took)."""
+    season, wk = bundle.get("season"), bundle.get("wk")
+    cache = bundle.setdefault("_h2h_games", {})
+    key = (gsis_id, str(scoring))
+    games = cache.get(key)
+    if games is None:
+        games = history.player_games(gsis_id, scoring, season)
+        mine = wk[wk["player_id"] == gsis_id] if wk is not None else []
+        if len(mine):
+            scored, _ = apply_scoring(mine, scoring)
+            games = games + [{"season": season, "week": int(r.week), "opponent": r.opponent_team, "points": float(r.fpts_active)}
+                             for r in scored.itertuples(index=False) if isinstance(getattr(r, "opponent_team", None), str)]
+        if len(cache) >= H2H_GAMES_MAX:
+            cache.clear()
+        cache[key] = games
+    return games
+
+
 def _head_to_head(gsis_id, opp, scoring, bundle, baseline):
     """({"factor", "meetings", "avg", "season_avg"}) for his own record against `opp` over the last two seasons and
     this one (engine/history.h2h_factor), or None with no usable history. The factor is small by design: see the
@@ -159,12 +183,7 @@ def _head_to_head(gsis_id, opp, scoring, bundle, baseline):
     season, wk = bundle.get("season"), bundle.get("wk")
     if not opp or not gsis_id or season is None or not history.available():
         return None
-    games = history.player_games(gsis_id, scoring, season)
-    mine = wk[wk["player_id"] == gsis_id] if wk is not None else []
-    if len(mine):
-        scored, _ = apply_scoring(mine, scoring)
-        games = games + [{"season": season, "week": int(r.week), "opponent": r.opponent_team, "points": float(r.fpts_active)}
-                         for r in scored.itertuples(index=False) if isinstance(getattr(r, "opponent_team", None), str)]
+    games = _scored_games(gsis_id, scoring, bundle)
     meet = history.versus(games, opp, current=season)
     if not meet:
         return None
@@ -1469,6 +1488,7 @@ def roster_player_list(league_id, roster_id, season=None, scoring=None):
             "owner": entry.get("owner"), "players": players}
 
 
+@HEAVY.limit
 def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_roster=False):
     """Sync a Sleeper league: lay out my roster and (if the league has a
     real head-to-head matchup set for the requested week) my opponent's,
@@ -1605,6 +1625,7 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_ro
     return result
 
 
+@HEAVY.limit
 def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=None, espn_s2=None, swid=None,
                  every_roster=False):
     """ESPN equivalent of my_team() — same output shape (my_team/opponent/
@@ -2190,6 +2211,7 @@ def _run_trade_finder(setup, league_id, my_roster_id, target_roster_id, give_pla
     return result
 
 
+@HEAVY.limit
 def trade_finder(league_id, my_roster_id, target_roster_id=None, give_player_ids=None,
                   season=None, scoring=None, max_suggestions=3, want_player_ids=None, cursor=None):
     """Trades that pass every gate in engine/trade_engine.py (tier break,
@@ -2200,6 +2222,7 @@ def trade_finder(league_id, my_roster_id, target_roster_id=None, give_player_ids
                              target_roster_id, give_player_ids, max_suggestions, want_player_ids, cursor)
 
 
+@HEAVY.limit
 def trade_finder_espn(league_id, my_roster_id, target_roster_id=None, give_player_ids=None, season=None,
                       scoring=None, max_suggestions=3, year=None, espn_s2=None, swid=None, want_player_ids=None, cursor=None):
     """trade_finder() for an ESPN league. Kickers and defenses are not traded

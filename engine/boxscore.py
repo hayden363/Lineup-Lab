@@ -28,6 +28,7 @@ import requests
 
 from . import consensus
 from . import espn as espn_layer
+from .flight import FLIGHT
 from . import news as news_layer
 from .scoring import ScoringSettings, compute_fantasy_points
 
@@ -294,6 +295,17 @@ def game_boxscore(game_id, force=False, keep_raw=True):
     hit = _CACHE.get(game_id)
     if hit and not force and now - hit[0] < TTL_SECONDS and (not keep_raw or game_id in _RAW):
         return hit[1]
+    key = ("boxscore", game_id)
+    if hit and not force and FLIGHT.busy(key) and (not keep_raw or game_id in _RAW):
+        return hit[1]          # someone is refreshing this game: the last copy will do
+    with FLIGHT.hold(key):
+        fresh = _CACHE.get(game_id)
+        if fresh and not force and time.time() - fresh[0] < TTL_SECONDS and (not keep_raw or game_id in _RAW):
+            return fresh[1]
+        return _fetch_boxscore(game_id, keep_raw, fresh, now)
+
+
+def _fetch_boxscore(game_id, keep_raw, hit, now):
     try:
         resp = requests.get(SUMMARY_URL, params={"event": game_id}, timeout=5)
         resp.raise_for_status()
