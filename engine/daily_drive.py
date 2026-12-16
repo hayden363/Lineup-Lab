@@ -605,8 +605,9 @@ def pick_day_legacy(date_str, candidates, avoid_templates=()):
 
 
 def public_view(prompt):
-    """What the browser may see before the game ends: no answers, only how many there are."""
-    return {"id": prompt["id"], "text": prompt["text"], "category": prompt["category"], "count": len(prompt["answers"])}
+    """What the browser may see before the game ends: no answers and no answer count (a count would tell a
+    cheater how deep the list goes)."""
+    return {"id": prompt["id"], "text": prompt["text"], "category": prompt["category"]}
 
 
 # ----------------------------------------------------------------------------------------------- matching
@@ -620,6 +621,18 @@ def levenshtein(a, b):
             cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
         prev = cur
     return prev[-1]
+
+
+def _hint_names(pool, cap=4):
+    """Names a "which one?" prompt may offer: only the common answers (tiers 1-4), most common first, so a tap can
+    never hand over a Bomb or Highlight Reel. A rare answer has to be typed in full."""
+    return [a["name"] for a in sorted(pool, key=lambda a: a["tier"]) if a["tier"] <= 4][:cap]
+
+
+def _which_one(pool):
+    names = _hint_names(pool)
+    return {"ok": False, "reason": "more than one answer fits - which one?" if names
+            else "more than one answer fits - type the full name", "suggestions": names}
 
 
 def check_answer(answers, typed, used=()):
@@ -669,16 +682,14 @@ def check_answer(answers, typed, used=()):
         pool = by_alias[t]
         if len(pool) == 1:
             return hit(pool[0])
-        return {"ok": False, "reason": "more than one answer fits - which one?",
-                "suggestions": [a["name"] for a in sorted(pool, key=lambda a: -a["tier"])[:4]]}
+        return _which_one(pool)
     toks = t.split()
     for pool in ((by_initial.get(toks[0][0] + " " + toks[-1], []) if len(toks) >= 2 and len(toks[0]) == 1 else []),
                  (by_last.get(t, []) if len(toks) == 1 else by_surname.get(t, []))):
         if len(pool) == 1:
             return hit(pool[0])
         if len(pool) > 1:
-            return {"ok": False, "reason": "more than one answer fits - which one?",
-                    "suggestions": [a["name"] for a in sorted(pool, key=lambda a: -a["tier"])[:4]]}
+            return _which_one(pool)
     # typo tolerance (against names; aliases count too, once per answer)
     limit = 1 if len(t) < 6 else 2
     keyed = dict(by_full)
@@ -703,7 +714,17 @@ def check_answer(answers, typed, used=()):
             return {"ok": False, "reason": "close, but check the spelling", "suggestions": [a["name"]]}
         return hit(a)
     if len(near) > 1:
-        return {"ok": False, "reason": "more than one answer fits - which one?", "suggestions": [a["name"] for a in near[:4]]}
+        return _which_one(near)
+    if len(toks) == 1 and len(t) >= 6:
+        # a one-letter slip in a last name ("willams", "mahomse"): accepted only when it points at exactly one answer
+        # AND that answer is common (tiers 1-4). A rare one stays "not in the answer bank" with no hint, so a typo
+        # can't be used to fish the rare names out.
+        close = {a["id"]: a for k, pool in by_last.items() if abs(len(k) - len(t)) <= 1 and levenshtein(t, k) <= 1
+                 for a in pool}
+        if len(close) == 1:
+            a = next(iter(close.values()))
+            if a["tier"] <= 4:
+                return hit(a)
     return {"ok": False, "reason": "not in the answer bank", "suggestions": []}
 
 

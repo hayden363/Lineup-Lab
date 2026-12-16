@@ -276,7 +276,7 @@ class DailyPuzzleTests(unittest.TestCase):
 
     def test_public_view_has_no_answers(self):
         v = dd.public_view(_prompt("f:a:1", "a", "fantasy"))
-        self.assertEqual(set(v), {"id", "text", "category", "count"})
+        self.assertEqual(set(v), {"id", "text", "category"})
 
 
 def _bank(*rows):
@@ -284,6 +284,30 @@ def _bank(*rows):
 
 
 class MatchingTests(unittest.TestCase):
+    def test_which_one_hints_never_offer_rare_answers(self):          # a6
+        bank = _bank(("Zed Williams", 6), ("Ann Williams", 5), ("Bo Williams", 3), ("Cy Williams", 1), ("Di Williams", 2))
+        r = dd.check_answer(bank, "williams", ())
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["suggestions"], ["Cy Williams", "Di Williams", "Bo Williams"])   # common first, no tier 5-6
+        only_rare = _bank(("Zed Smith", 6), ("Ann Smith", 5))
+        self.assertEqual(dd.check_answer(only_rare, "smith", ())["suggestions"], [])
+
+    def test_near_typo_hints_follow_the_same_rule(self):               # a6
+        bank = _bank(("Jalen Hurtz", 6), ("Jalen Hurts", 5), ("Jalen Hurss", 2))
+        r = dd.check_answer(bank, "jalen hurtt", ())
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["suggestions"], ["Jalen Hurss"])
+
+    def test_last_name_typo_accepts_only_a_unique_common_answer(self):  # b8
+        bank = _bank(("Dak Prescott", 2), ("Jalen Hurts", 6), ("Josh Allen", 3), ("Jamal Allen", 1))
+        self.assertEqual(dd.check_answer(bank, "prescot", ())["answer"]["name"], "Dak Prescott")
+        rare = dd.check_answer(bank, "hurtz", ())                          # too short to guess, and rare anyway
+        self.assertFalse(rare["ok"])
+        rare = dd.check_answer(bank + _bank(("Zach Wilson", 6)), "wilsen", ())
+        self.assertEqual((rare["ok"], rare["suggestions"]), (False, []))   # no hint that a rare answer exists
+        self.assertFalse(dd.check_answer(bank, "allin", ())["ok"])          # two Allens: not a unique match
+
+
     BANK = _bank(("Josh Allen", 2), ("Jalen Hurts", 3), ("Kenneth Walker III", 1), ("Patrick Mahomes II", 6),
                  ("Allen Robinson II", 4), ("Marvin Harrison Jr.", 5), ("Justin Jefferson", 5))
 
@@ -479,7 +503,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(self.client.get(f"/api/play/reveal?date={self.today}&prompt_id=nope").status_code, 404)
         pr = self.client.get("/api/play/practice").json()
         self.assertLess(pr["date"], self.today)
-        self.assertEqual(set(pr["prompt"]), {"id", "text", "category", "count"})
+        self.assertEqual(set(pr["prompt"]), {"id", "text", "category"})
 
     def test_page_assets_are_served_and_csp_safe(self):
         page = self.client.get("/play")
