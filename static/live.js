@@ -720,10 +720,14 @@
 
   async function refreshGame() {
     if (!gcGame) return;
+    var gid = gcGame.game_id;           // a slow answer for game A must never paint into game B's panel
     try {
       var qs = scoringQS().replace(/^&/, "");
-      renderBody(await api("/api/live-scores/" + encodeURIComponent(gcGame.game_id) + "/center" + (qs ? "?" + qs : "")));
+      var d = await api("/api/live-scores/" + encodeURIComponent(gid) + "/center" + (qs ? "?" + qs : ""));
+      if (!gcGame || gcGame.game_id !== gid) return;
+      renderBody(d);
     } catch (e) {
+      if (e.sessionExpired || !gcGame || gcGame.game_id !== gid) return;
       var b = $("#gc-body");
       if (b && !b.querySelector(".gc-card")) b.innerHTML = '<div class="empty">Couldn\'t load this game. Try again in a moment.</div>';
     }

@@ -41,6 +41,22 @@ function esc(s) {
   }[c]));
 }
 
+// "2h ago" from a unix-seconds timestamp (news items carry one); falls back to the feed's own
+// text only when there is no usable timestamp, so a story never shows mixed-timezone raw dates.
+function timeAgo(ts, fallback, now) {
+  const t = Number(ts);
+  if (!t) return fallback || "";
+  const sec = Math.max(0, Math.floor(((now == null ? Date.now() : now) / 1000) - t));
+  if (sec < 90) return "just now";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day < 7) return `${day}d ago`;
+  return new Date(t * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
 // A same-tag fallback for a player headshot that fails to load (blocked by
 // an ad/privacy blocker, a dead CDN link, whatever) — swaps the <img>'s own
 // src to a generated initials avatar instead of leaving a blank/broken
@@ -79,6 +95,7 @@ document.addEventListener("error", (e) => {
   if (d.fb && img.src !== d.fb) { img.src = d.fb; return; }
   if (d.fbEmoji) { img.outerHTML = `<span class="team-emoji">${d.fbEmoji}</span>`; return; }
   if (d.fbHide != null) { img.style.display = "none"; return; }
+  if (d.fbInvisible != null) { img.style.visibility = "hidden"; return; }   // keeps the image's space (Stats logos)
   if (d.fbRemove != null) { img.remove(); return; }
   if (d.fbNoimageWrap != null) { img.closest(".news-img-wrap")?.classList.add("no-image"); return; }
 }, true);
@@ -230,6 +247,21 @@ function suggestEmailDomain(email) {
   }
   // 1-2 edits on a short domain string is almost always a typo, not intent
   if (best && bestDist > 0 && bestDist <= 2) return `${local}@${best}`;
+  return null;
+}
+
+// Mirror of engine/security.py COMMON_PASSWORDS (a test keeps the two in step), so the meter never calls a
+// password "Fair" that the server will reject after submit.
+const COMMON_PASSWORDS = new Set(["00000000", "11111111", "12345678", "123456789", "1234567890", "abc12345", "admin123", "dragon123", "fantasy1", "football", "football1", "iloveyou", "letmein1", "monkey123", "passw0rd", "password", "password1", "password123", "princess1", "qwerty123", "qwertyui", "sunshine1", "trustno1", "welcome1"]);
+
+// The server's own rule (engine/security.check_password) for passwords it will refuse; null when fine.
+function passwordRejection(pw, username, email) {
+  const low = String(pw || "").toLowerCase();
+  if (COMMON_PASSWORDS.has(low) || new Set(low).size < 3) return "That password is too easy to guess. Pick something less common.";
+  const ident = new Set([String(username || "").trim().toLowerCase(), String(email || "").trim().toLowerCase().split("@")[0]]);
+  ident.delete("");
+  if (ident.has(low)) return "Your password can't be the same as your username or email.";
+  if (typeof TextEncoder === "function" && new TextEncoder().encode(pw).length > 72) return "Password must be at most 72 bytes (about 72 characters).";
   return null;
 }
 
@@ -407,6 +439,12 @@ async function api(path, opts) {
     if (timer) clearTimeout(timer);
     const err = new Error(msg);
     err.status = res.status;
+    // One place for "your login ended": every tab, chat and live go through api(), so they all land on the same
+    // clean sign-in screen instead of each showing its own "connect a league" or raw "sign in required" text.
+    if (res.status === 401 && state.user && !String(path).startsWith("/api/auth/")) {
+      err.sessionExpired = true;
+      handleSessionExpired();
+    }
     throw err;
   }
   try {
@@ -498,9 +536,14 @@ function switchTab(tab) {
   document.querySelectorAll(".gate-card .primary-btn").forEach((b) => { b.textContent = state.user ? "Go to Settings" : "Sign in"; });
   // Signed in, "Sign in, then connect Sleeper…" is half wrong; keep the
   // markup's copy for signed-out visitors.
+  const draftGateTitle = $("#draft-gate .gate-title");
+  if (draftGateTitle) {
+    if (draftGateTitle.dataset.def == null) draftGateTitle.dataset.def = draftGateTitle.textContent;
+    draftGateTitle.textContent = state.user ? "Connect a league to use the draft board" : draftGateTitle.dataset.def;
+  }
   document.querySelectorAll("#myteam-gate .gate-sub, #startsit-gate .gate-sub, #trade-analyzer-gate .gate-sub").forEach((sub) => {
     if (sub.dataset.def == null) sub.dataset.def = sub.textContent;
-    sub.textContent = state.user ? "Connect your league in Settings." : sub.dataset.def;
+    sub.textContent = state.user ? "Connect your Sleeper or ESPN league in Settings." : sub.dataset.def;
   });
   if (tab !== "draft") stopDraftPolling();
   if (tab !== "myteam") stopMyTeamLive();
@@ -583,6 +626,8 @@ async function fetchLeagueScoring(team) {
 const platformLabel = (t) => (t.platform === "espn" ? "ESPN" : "Sleeper");
 
 function renderSidebarTeams() {
+  const draftNav = $("#nav-draft");      // the fantasy Draft Board has a menu item only when there is a league to read
+  if (draftNav) draftNav.style.display = state.user && state.teams.length ? "" : "none";
   const list = $("#sidebar-teams-list");
   if (!state.user) {
     list.innerHTML = `<div class="hint" style="padding:0 4px;">Sign in to connect a league.</div>`;
@@ -630,7 +675,7 @@ async function syncTeams(teams) {
   state.shopSelected = new Set();
   state.startsit = [];
   if (window.SSTeam) SSTeam.reset();
-  compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++;
+  compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++; myTeamVersion++;
   state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null;
   const boardUsedLeagueScoring = state.scoring === "league";
   state.leagueScoringDict = null;
@@ -858,11 +903,12 @@ function playerCellHtml(p) {
   const isTop = p.rank === 1;
   return `<div class="player-cell${isTop ? " player-cell-top" : ""}">
       <img ${headshotAttrs(p)} alt="">
-      <div><div class="player-name">${isTop ? '<span class="top-crown" title="Top of this board">👑</span>' : ""}${esc(p.player_display_name) || "—"}${statusFlagsHtml(p)}</div><div class="player-team">${esc(p.recent_team)}${p.position && state.pos === "ALL" ? ` · <span class="pos-chip pos-${esc(p.position)}">${esc(p.position)}</span>` : ""}</div>${p.stat_line ? `<div class="stat-line">${esc(p.stat_line)}</div>` : ""}</div>
+      <div><div class="player-name">${isTop ? '<span class="top-crown" title="Top of this board">👑</span>' : ""}<span class="pn-text">${esc(p.player_display_name) || "—"}</span>${statusFlagsHtml(p)}</div><div class="player-team">${esc(p.recent_team)}${p.position && state.pos === "ALL" ? ` · <span class="pos-chip pos-${esc(p.position)}">${esc(p.position)}</span>` : ""}</div>${p.stat_line ? `<div class="stat-line">${esc(p.stat_line)}</div>` : ""}</div>
     </div>`;
 }
 
 function renderBoardHead(cols, showProj) {
+  $("#board-table")?.classList.remove("board-overall");
   const head = $("#board-head");
   let html = `<th></th><th>Player</th><th title="Player Value Score: edge over a replacement player, comparable across positions">PVS</th><th title="Recent games vs. his season average.">FORM</th><th title="Fantasy points per game this season.">FPTS/G</th>`;
   cols.forEach((c) => {
@@ -1087,6 +1133,7 @@ function initCompareTray() {
 $("#board-hint")?.addEventListener("click", (e) => e.currentTarget.classList.toggle("open"));
 
 function renderOverallBoard(data) {
+  $("#board-table")?.classList.add("board-overall");     // the phone layout below is for these columns only
   const hasEcr = data.players.some((p) => p.ecr != null);   // no expert column when the consensus feed is down
   $("#board-head").innerHTML = `<th></th><th>Player</th><th title="Players in the same tier are close in value.">Tier</th><th title="Player Value Score: edge over a replacement player, comparable across positions">PVS</th><th title="Projected points per game.">PROJ</th><th title="Points per game above a free replacement player.">VOR</th>${hasEcr ? '<th class="hide-mobile" title="Expert consensus rank vs. our rank.">Experts</th>' : ""}`;
   const body = $("#board-body");
@@ -2449,7 +2496,7 @@ function playerNewsCardHtml(it) {
     ${img}
     <div class="pn-body">
       <div class="pn-title">${esc(it.title)}</div>
-      <div class="pn-meta">${esc(it.source)}${it.published ? " · " + esc(it.published) : ""}</div>
+      <div class="pn-meta">${esc(it.source)}${(it.ts || it.published) ? " · " + esc(timeAgo(it.ts, it.published)) : ""}</div>
     </div>
   </a>`;
 }
@@ -2602,7 +2649,9 @@ function injuryFlagHtml(status, factorDetail) {
   const title = factorDetail
     ? ` title="Historically ${factorDetail.median_pct_change >= 0 ? "+" : ""}${Math.round(factorDetail.median_pct_change * 100)}% for ${esc(factorDetail.body_part)} + ${esc(status)} (real median, n=${factorDetail.real_sample_size} games), already reflected in PROJ"`
     : ` title="Listed ${esc(status)}"`;
-  return ` <span class="injury-flag${status === "Questionable" ? " questionable" : ""}${out ? " unavailable" : ""}"${title}>${esc(status.toUpperCase())}</span>`;
+  // data-s is the short form ("Q", "OUT") the phone Big Board shows so a row stays on one line
+  const short = { Questionable: "Q", Doubtful: "D", Out: "OUT", "Injured Reserve": "IR", Suspended: "SUS" }[status] || status.toUpperCase().slice(0, 4);
+  return ` <span class="injury-flag${status === "Questionable" ? " questionable" : ""}${out ? " unavailable" : ""}" data-s="${esc(short)}"${title}>${esc(status.toUpperCase())}</span>`;
 }
 
 function statusFlagsHtml(p) {
@@ -2652,10 +2701,19 @@ function animateSSRings() {
   setTimeout(apply, 60);
 }
 
+// One range everywhere on Start/Sit: the 10th to 90th percentile of his week, the same numbers the outcome chart
+// (and the Floor / Ceiling in the verdict) show. The old 25th-75th "Low/High week" read 17.4 where the chart said 31.0.
+// Falls back to the stat-line floor/ceiling only when the decision layer sent no outcomes.
+function ssRange(p) {
+  const o = p.outcomes;
+  if (o && !o.out && o.p10 != null && o.p90 != null) return { lo: o.p10, hi: o.p90 };
+  return { lo: p.floor != null ? p.floor : p.PROJ, hi: p.ceiling != null ? p.ceiling : p.PROJ };
+}
+const SS_FLOOR_TIP = "Floor: 1 bad week in 10 is lower than this. Ceiling: 1 big week in 10 is higher.";
+
 function rangeBarHtml(p, scaleMin, scaleMax) {
   const span = Math.max(scaleMax - scaleMin, 0.1);
-  const floor = p.floor != null ? p.floor : p.PROJ;
-  const ceiling = p.ceiling != null ? p.ceiling : p.PROJ;
+  const { lo: floor, hi: ceiling } = ssRange(p);
   const left = ((floor - scaleMin) / span) * 100;
   const width = Math.max(((ceiling - floor) / span) * 100, 2);
   const markerLeft = Math.min(Math.max(((p.PROJ - scaleMin) / span) * 100, 0), 100);
@@ -2664,7 +2722,7 @@ function rangeBarHtml(p, scaleMin, scaleMax) {
       <div class="ss-range-fill" style="left:${left}%;width:${width}%"></div>
       <div class="ss-range-marker" style="left:${markerLeft}%" title="Projected: ${FMT.d1(p.PROJ)}"></div>
     </div>
-    <div class="ss-range-labels" title="25th and 75th percentile of his real game log; the dot is his projection"><span>Low week ${FMT.d1(floor)}</span><span>High week ${FMT.d1(ceiling)}</span></div>`;
+    <div class="ss-range-labels" title="${SS_FLOOR_TIP} The dot is his projection."><span>Floor ${FMT.d1(floor)}</span><span>Ceiling ${FMT.d1(ceiling)}</span></div>`;
 }
 
 // The hero card — one per compared player. The per-card "WHY" text this
@@ -2677,7 +2735,7 @@ function rangeBarHtml(p, scaleMin, scaleMax) {
 // it keeps reading as "this one" while you're looking at the group.
 function reasonsHtml(p) {
   if (!p.reasons || !p.reasons.length) return "";
-  return `<ul class="ss-reasons">${p.reasons.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`;
+  return `<ul class="ss-reasons">${ssReasonLines(p.reasons).slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`;
 }
 
 function startSitCardHtml(p, scaleMin, scaleMax, i, recommended, hideRing) {
@@ -2778,8 +2836,16 @@ function ssMatchupRowHtml(p) {
   </div>`;
 }
 
+// "Safe floor" and "Boom-or-bust" can't both describe one player, and the (x.x) the server prints there is the
+// narrower 25th/75th number: drop the clash and the number, the range above already shows the real floor/ceiling.
+function ssReasonLines(reasons) {
+  const list = reasons || [];
+  const swingy = list.some((r) => /^Boom-or-bust/.test(r));
+  return list.filter((r) => !(swingy && /^Safe floor/.test(r))).map((r) => r.replace(/^(Safe floor|High ceiling) \([\d.]+\)$/, "$1"));
+}
+
 function ssBreakdownPanelHtml(players) {
-  const maxProj = Math.max(...players.map((p) => p.ceiling != null ? p.ceiling : p.PROJ), 1);
+  const maxProj = Math.max(...players.map((p) => ssRange(p).hi), 1);
   const maxRz = Math.max(...players.map((p) => p.redzone_touches || 0), 1);
   const tabs = [
     { key: "overview", label: "Overview", icon: "⚡" },
@@ -2791,8 +2857,8 @@ function ssBreakdownPanelHtml(players) {
 
   const overview =
     ssMultiBarRowHtml("Projected Points", "", players, (p) => p.PROJ, (v) => FMT.d1(v), maxProj) +
-    ssMultiBarRowHtml("Low week", "25th percentile of his real game log", players, (p) => (p.floor != null ? p.floor : p.PROJ), (v) => FMT.d1(v), maxProj) +
-    ssMultiBarRowHtml("High week", "75th percentile of his real game log", players, (p) => (p.ceiling != null ? p.ceiling : p.PROJ), (v) => FMT.d1(v), maxProj);
+    ssMultiBarRowHtml("Floor", "1 bad week in 10 is lower", players, (p) => ssRange(p).lo, (v) => FMT.d1(v), maxProj) +
+    ssMultiBarRowHtml("Ceiling", "1 big week in 10 is higher", players, (p) => ssRange(p).hi, (v) => FMT.d1(v), maxProj);
 
   const volume =
     ssMultiBarRowHtml("Snap Share", "", players, (p) => (p.snap_pct || 0) * 100, (v) => Math.round(v) + "%", 100) +
@@ -2989,7 +3055,7 @@ function ssRangeChartHtml(chart, players, color) {
     <div class="ssd-explain">Each shape is every way his week could go: the taller it is at a score, the more likely that score. The ticks under each shape mark his <b>floor</b> (1 bad week in 10 is lower), <b>median</b> (half his weeks beat it) and <b>ceiling</b> (1 big week in 10 is higher).</div>
     <svg class="ssr-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Range of outcomes chart, fantasy points on the horizontal axis">${ticks.join("")}${paths}<line x1="${padL}" x2="${W - padR}" y1="${base}" y2="${base}" stroke="rgba(255,255,255,.18)"/></svg>
     <div class="ssr-legend">${rows}</div>
-    <div class="ssd-foot">Built from each player's projection and how much his scoring swings week to week. Checked on 662 player-games this season: 13% landed above the ceiling and 15% below the floor (10% each would be perfect).</div>
+    <div class="ssd-foot">Built from each player's projection and how much his scoring swings week to week. In a one-time past check of 662 player-games (not recalculated live), 13% landed above the ceiling and 15% below the floor; 10% each would be perfect.</div>
   </div>`;
 }
 
@@ -3109,8 +3175,8 @@ async function runStartSit() {
     if (request !== compareVersion) return;
     const sorted = data.players.slice().sort((a, b) => (b.rank_value ?? b.PROJ ?? -999) - (a.rank_value ?? a.PROJ ?? -999));
     const valid = sorted.filter((p) => !p.error);
-    const scaleMin = Math.min(0, ...valid.map((p) => (p.floor != null ? p.floor : p.PROJ)));
-    const scaleMax = Math.max(1, ...valid.map((p) => (p.ceiling != null ? p.ceiling : p.PROJ)));
+    const scaleMin = Math.min(0, ...valid.map((p) => ssRange(p).lo));
+    const scaleMax = Math.max(1, ...valid.map((p) => ssRange(p).hi));
 
     // When the decision layer is present its pick is THE recommendation:
     // the hero badge, the "why" bullets and the verdict card must agree (they
@@ -3850,7 +3916,7 @@ function wvCount(n) {
 function wvStatusHtml(st, week) {
   if (!st) {
     return `<div class="wv-stat"><span class="wv-k">Waivers for</span><span class="wv-v">Week ${esc(week)}</span></div>
-      <div class="wv-stat wv-stat-wide"><span class="wv-k">Your league</span><span class="wv-v small">Sign in and connect a Sleeper league in Settings to see your FAAB, waiver order and picks matched to your roster.</span></div>`;
+      <div class="wv-stat wv-stat-wide"><span class="wv-k">Your league</span><span class="wv-v small">${state.user ? "Connect your Sleeper or ESPN league in Settings to see your FAAB, waiver order and picks matched to your roster." : "Sign in and connect a Sleeper or ESPN league to see your FAAB, waiver order and picks matched to your roster."}</span></div>`;
   }
   const faab = st.is_faab
     ? `<div class="wv-stat"><span class="wv-k">FAAB budget left</span><span class="wv-v">$${fmtTotal(st.faab_remaining)}<span class="wv-sub">${fmtTotal(st.faab_remaining_pct, 0)}% of $${fmtTotal(st.faab_budget)}</span></span></div>`
@@ -4528,7 +4594,9 @@ function showGateRetry(gate, title) {
   gate.style.display = "";
 }
 
+let myTeamVersion = 0;      // latest request wins: a slow earlier week/league must not paint over the one you picked
 async function loadMyTeam(week, refresh) {
+  const request = ++myTeamVersion;
   const gate = $("#myteam-gate");
   const content = $("#myteam-content");
   resetGate(gate);
@@ -4549,6 +4617,7 @@ async function loadMyTeam(week, refresh) {
   try {
     const weekQS = (week ? `&week=${week}` : "") + (refresh ? "&refresh=1" : "");
     const data = await api(`/api/myteam?${(scoringQS() + weekQS).replace(/^&/, "")}`);
+    if (request !== myTeamVersion) return;
     renderMyTeamWeekSelector(data);
     state.notifications = computeInjuryNotifications(data.my_team);
     state.myTeamAbbrs = rosterTeamCounts(data.my_team);
@@ -4585,6 +4654,7 @@ async function loadMyTeam(week, refresh) {
       row.addEventListener("click", (e) => { if (!e.target.closest("[data-team-page]")) openPlayerModal(row.dataset.pid); });
     });
   } catch (e) {
+    if (request !== myTeamVersion) return;
     content.style.display = "none";
     if (isServerFailure(e)) { showGateRetry(gate, "Couldn't load your team"); return; }
     gate.style.display = "";
@@ -4722,7 +4792,9 @@ $("#myteam-gate-btn")?.addEventListener("click", (e) => (e.currentTarget.dataset
 let draftPollHandle = null;
 let draftTeamNames = {};   // roster_id -> team_name, for the active league
 
+let draftEpoch = 0;       // bumped on every stop, so a request still in flight can tell it was abandoned
 function stopDraftPolling() {
+  draftEpoch++;
   if (draftPollHandle) { clearInterval(draftPollHandle); draftPollHandle = null; }
 }
 
@@ -4814,18 +4886,30 @@ async function loadDraftBoard(draftId) {
   const content = $("#draft-content");
   content.style.display = "";
   content.innerHTML = `<div class="loading">Loading draft…</div>`;
+  stopDraftPolling();
+  const epoch = draftEpoch;
   try {
     const d = await api(`/api/draft/${draftId}?${scoringQS().replace(/^&/, "")}`);
+    if (epoch !== draftEpoch || state.tab !== "draft") return;      // left the tab or picked another draft while it loaded
     renderDraftBoard(d);
-    stopDraftPolling();
     if (!d.is_complete) {
+      let fails = 0;
       draftPollHandle = setInterval(async () => {
         if (document.hidden) return;                 // no point polling a background tab
-        try { renderDraftBoard(await api(`/api/draft/${draftId}?${scoringQS().replace(/^&/, "")}`)); }
-        catch (e) { stopDraftPolling(); }
+        if (state.tab !== "draft" || epoch !== draftEpoch) { stopDraftPolling(); return; }
+        try {
+          const fresh = await api(`/api/draft/${draftId}?${scoringQS().replace(/^&/, "")}`);
+          if (epoch !== draftEpoch || state.tab !== "draft") return;
+          fails = 0;
+          renderDraftBoard(fresh);
+        } catch (e) {
+          // One failed refresh (a deploy, a dropped signal) must not freeze a live draft: keep trying, give up after 5 in a row.
+          if (epoch === draftEpoch && (e.sessionExpired || ++fails >= 5)) stopDraftPolling();
+        }
       }, 6000);
     }
   } catch (e) {
+    if (epoch !== draftEpoch || e.sessionExpired) return;
     content.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
   }
 }
@@ -5316,7 +5400,7 @@ function newsCardHtml(it, featured, i) {
       ${featured ? `<span class="news-badge">FEATURED</span>` : ""}
     </div>
     <div class="news-body">
-      <div class="news-meta"><span>${esc(it.source)}</span><span>·</span><span>${esc(it.published)}</span></div>
+      <div class="news-meta"><span>${esc(it.source)}</span><span>·</span><span>${esc(timeAgo(it.ts, it.published))}</span></div>
       ${newsTagsHtml(it)}
       <div class="news-title">${esc(it.title)}</div>
       <div class="news-summary">${esc(it.summary)}</div>
@@ -5328,8 +5412,9 @@ function renderNews(data, scope) {
   const list = $("#news-list");
   const src = (data.sources || []).join(", ");
   if (data.requires_team) {
-    $("#news-hint").textContent = `Sign in and connect a Sleeper team to see ${scope === "opponent" ? "opponent" : "your team's"} news.`;
-    list.innerHTML = `<div class="empty">Connect a league in Settings to unlock this tab.</div>`;
+    $("#news-hint").textContent = `${state.user ? "Connect a league in Settings" : "Sign in and connect a league"} to see ${scope === "opponent" ? "opponent" : "your team's"} news.`;
+    list.innerHTML = `<div class="empty">${state.user ? `Connect a Sleeper or ESPN league in Settings to unlock this tab. <button type="button" class="pill" data-go-settings="1">Go to Settings</button>` : `Sign in and connect a league to unlock this tab. <button type="button" class="pill" data-go-settings="1">Sign in</button>`}</div>`;
+    list.querySelector("[data-go-settings]")?.addEventListener("click", () => switchTab("settings"));
     return;
   }
   if (scope === "favorite") {
@@ -5463,11 +5548,15 @@ function toggleAccountDropdown() {
   }), 0);
 }
 
-async function doSignOut() {
-  await api("/api/auth/logout", { method: "POST" });
+// Everything tied to the signed-in person, dropped in one place (sign out and "session expired" share it).
+function clearSignedInState() {
+  stopDraftPolling();
+  stopMyTeamLive();
+  if (typeof stopChatPolling === "function") stopChatPolling();
+  if (window.LiveTab && LiveTab.resetRoster) LiveTab.resetRoster();   // "My players" must not outlive the login
   state.user = null; state.settings = null; state.teams = []; state.leagueScoringDict = null;
   state.shopRoster = []; state.shopSelected = new Set(); state.startsit = [];
-  compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++;
+  compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++; myTeamVersion++;
   state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null;
   state.notifications = [];
   document.querySelector(".account-dropdown")?.remove();
@@ -5477,7 +5566,34 @@ async function doSignOut() {
   refreshScoringLeagueOption();
   renderSidebarTeams();
   switchTab(DEFAULT_TAB);
+}
+
+async function doSignOut() {
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+  } catch (e) {
+    // Offline (or the server hiccuped): the login cookie is still live, so say so instead of looking signed out.
+    if (e.status !== 401) {
+      showToast("Couldn't sign you out because Lineup Lab can't be reached. Check your connection and try again.", "error");
+      return;
+    }
+  }
+  clearSignedInState();
   await proceedPastGate(); // sign-in is mandatory — this brings the gate right back
+}
+
+// The server said this login is no longer valid (expired, or ended on another device).
+let sessionExpiredShown = false;
+function handleSessionExpired() {
+  if (sessionExpiredShown || !state.user) return;
+  sessionExpiredShown = true;
+  clearSignedInState();
+  renderGateAuth("login");
+  const msg = el("div", "form-msg error");
+  msg.setAttribute("role", "alert");
+  msg.style.margin = "0 0 12px";
+  msg.textContent = "Your session ended. Sign in again to keep going.";
+  $("#gate-panel .modal-header")?.after(msg);
 }
 
 function closeAuthModal() { $("#auth-modal-root").innerHTML = ""; syncModalScrollLock(); }
@@ -5675,6 +5791,11 @@ function wireAuthPanel(container, mode, onSuccess) {
         else if (v.length < 8) {
           setHint(pHint, pField, "At least 8 characters.", false);
           valid.password = false;
+        } else if (passwordRejection(v, uField.value, eField.value)) {
+          setHint(pHint, pField, passwordRejection(v, uField.value, eField.value), false);
+          pwBar.className = "pw-strength-bar s0";
+          pwBar.style.width = "20%";
+          valid.password = false;
         } else {
           const labels = ["Weak", "Weak", "Fair", "Good", "Strong"];
           setHint(pHint, pField, labels[score], true);
@@ -5693,8 +5814,8 @@ function wireAuthPanel(container, mode, onSuccess) {
         msg.textContent = filled && !termsBox.checked ? "Tick the box above to create your account." : "";
       };
 
-      uField.addEventListener("input", checkUsername);
-      eField.addEventListener("input", checkEmail);
+      uField.addEventListener("input", () => { checkUsername(); if (pField.value) checkPassword(); });
+      eField.addEventListener("input", () => { checkEmail(); if (pField.value) checkPassword(); });
       pField.addEventListener("input", checkPassword);
       termsBox.addEventListener("change", updateSubmit);
 
@@ -6244,6 +6365,7 @@ function renderGateAuth(mode) {
 }
 
 async function onGateAuthSuccess(user) {
+  sessionExpiredShown = false;
   state.user = user;
   renderAccountButton();
   await loadSettingsIntoState();

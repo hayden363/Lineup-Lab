@@ -83,7 +83,7 @@ async function loadChatTab() {
     chatState.role = res.role;
     showChat(panel, res.messages);
   } catch (e) {
-    if (state.tab !== "chat" || chatState.leagueId !== league) return;
+    if (e.sessionExpired || state.tab !== "chat" || chatState.leagueId !== league) return;   // an ended login is handled once, app-wide
     if (e.status === 403) showChatVerify(panel); else panel.append(mk("p", "hint", e.message));
   }
 }
@@ -122,7 +122,7 @@ function showChatVerify(panel) {
       codeLine.textContent = res.token;
       verifyBtn.style.display = "";
       getBtn.textContent = "Get a new code";
-    } catch (e) { showToast(e.message, "error"); }
+    } catch (e) { if (!e.sessionExpired) showToast(e.message, "error"); }
     getBtn.disabled = false;
   });
 
@@ -131,7 +131,7 @@ function showChatVerify(panel) {
     try {
       await chatSend("/api/chat/join", "POST", { platform: "sleeper", league_id: chatState.leagueId, token: codeLine.textContent });
       loadChatTab();
-    } catch (e) { showToast(e.message, "error"); }
+    } catch (e) { if (!e.sessionExpired) showToast(e.message, "error"); }
     verifyBtn.disabled = false;
   });
 }
@@ -165,7 +165,7 @@ function showChat(panel, messages) {
       await chatSend("/api/chat/messages", "POST", { platform: "sleeper", league_id: chatState.leagueId, body });
       input.value = "";
       pollChat(false);
-    } catch (e) { showToast(e.message, "error"); }
+    } catch (e) { if (!e.sessionExpired) showToast(e.message, "error"); }
     send.disabled = false;
     input.focus();
   });
@@ -246,7 +246,7 @@ function chatMessageNode(m) {
   };
   if (!mine) act("Report", async () => {
     try { await chatSend("/api/chat/report", "POST", { message_id: m.id }); showToast("Reported. Thanks.", "success"); }
-    catch (e) { showToast(e.message, "error"); }
+    catch (e) { if (!e.sessionExpired) showToast(e.message, "error"); }
   });
   if (mine || chatState.role === "moderator") act("Delete", async (ev) => {
     // two taps, in the page: the iOS web view can't be relied on to show confirm()
@@ -257,13 +257,13 @@ function chatMessageNode(m) {
       return;
     }
     try { await chatSend(`/api/chat/messages/${m.id}`, "DELETE"); row.remove(); }
-    catch (e) { showToast(e.message, "error"); }
+    catch (e) { if (!e.sessionExpired) showToast(e.message, "error"); }
   });
   if (!mine && chatState.role === "moderator") act("Mute 1h", async () => {
     try {
       await chatSend("/api/chat/mute", "POST", { platform: "sleeper", league_id: chatState.leagueId, user_id: m.user_id, minutes: 60 });
       showToast(`${m.username} is muted for an hour.`, "success");
-    } catch (e) { showToast(e.message, "error"); }
+    } catch (e) { if (!e.sessionExpired) showToast(e.message, "error"); }
   });
   row.append(actions);
   return row;
