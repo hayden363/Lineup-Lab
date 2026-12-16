@@ -5,6 +5,7 @@ waivers.target_week both follow it.
 """
 import datetime as dt
 import unittest
+from unittest import mock
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -162,6 +163,22 @@ class ByeBeforeNextGame(unittest.TestCase):
         self.assertIsNone(self.f(None, 10, 11))
         self.assertIsNone(self.f(11, None, 12))
         self.assertIsNone(self.f(11, 10, None))
+
+
+class MyTeamFollowsTheSameWeek(unittest.TestCase):
+    """The league site moves to the next week on Tuesdays; My Team waits for Wednesday like every other tab."""
+    def test_tuesday_reads_the_same_week_as_waivers(self):
+        s = make_schedule(scored_through=1)
+        for now, expected in ((at(2026, 9, 15, 12), 1), (at(2026, 9, 16, 1), 2)):
+            with mock.patch.object(waivers.profile, "active_week", lambda sched, n=None, t=now, f=profile.active_week: f(sched, t)):
+                state = {"season_type": "regular", "season": "2026", "week": 2}
+                self.assertEqual(tools.app_week({"schedule": s, "season": 2026}, state), expected, now)
+                self.assertEqual(waivers.target_week(s), expected, now)
+
+    def test_outside_the_season_or_with_another_seasons_schedule_the_league_site_wins(self):
+        s = make_schedule()
+        self.assertEqual(tools.app_week({"schedule": s, "season": 2025}, {"season_type": "regular", "season": "2026", "week": 2}), 2)
+        self.assertEqual(tools.app_week({"schedule": s, "season": 2026}, {"season_type": "pre", "season": "2026", "week": 0}), 0)
 
 
 class Real2026Schedule(unittest.TestCase):

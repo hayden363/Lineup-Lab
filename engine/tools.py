@@ -1303,6 +1303,17 @@ def team_player_roster(team, season=None):
             for pid, r in last.iterrows()]
 
 
+def app_week(bundle, nfl_state):
+    """The week every screen calls "this week": profile.active_week (changes on Wednesdays, as waivers, Start/Sit and
+    the bye tags do). The league site moves on a day earlier, on Tuesdays, so its number is only used outside the season
+    or when the schedule we hold is for a different season."""
+    theirs = nfl_state.get("week")
+    same_season = bundle.get("season") is not None and str(nfl_state.get("season")) == str(bundle.get("season"))
+    if nfl_state.get("season_type") in ("regular", "post") and same_season and bundle.get("schedule") is not None:
+        return waivers.target_week(bundle["schedule"]) or theirs
+    return theirs
+
+
 def news_rosters(league_id, roster_id, week=None, season=None):
     """My roster and this week's head-to-head opponent's, as just names and NFL teams: all the
     news filter needs. my_team() answers the same question but also projects every player and
@@ -1319,7 +1330,8 @@ def news_rosters(league_id, roster_id, week=None, season=None):
         raise ValueError(f"roster_id {roster_id} not found in league {league_id}")
     state = sleeper.get_nfl_state()
     if week is None:
-        week = state.get("week") if state.get("season_type") in ("regular", "post") and state.get("week") else 1
+        week = app_week(load_bundle(season), state) if state.get("season_type") in ("regular", "post") else None
+        week = week or 1
     opp = None
     try:
         for pair in sleeper.matchups_for_week(league_id, week):
@@ -1478,7 +1490,8 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_ro
 
     nfl_state = sleeper.get_nfl_state()
     season_type = nfl_state.get("season_type")
-    live_week = nfl_state.get("week")
+    bundle = load_bundle(season)
+    live_week = app_week(bundle, nfl_state)
 
     league = sleeper.get_league(league_id)
     playoff_start = (league.get("settings") or {}).get("playoff_week_start")
@@ -1509,7 +1522,6 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_ro
                 opp_entry = team_by_roster.get(others[0])
             break
 
-    bundle = load_bundle(season)
     get_board = _board_cache(season, scoring)
     weather.prefetch(bundle["schedule"], week)       # every game's forecast at once, so the per-player lookups are instant
 
@@ -1631,7 +1643,14 @@ def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=
     if my_t is None:
         raise ValueError(f"team_id {team_id} not found in ESPN league {league_id}")
 
-    week = week or league.current_week
+    bundle = load_bundle(season)
+    try:
+        nfl_state = sleeper.get_nfl_state()
+    except Exception:
+        nfl_state = {}
+    live_week = app_week(bundle, nfl_state) if nfl_state.get("season_type") in ("regular", "post") else None
+    live_week = live_week or league.current_week
+    week = week or live_week
     opp_t = None
     try:
         idx = week - 1
@@ -1640,7 +1659,6 @@ def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=
     except Exception:
         opp_t = None
 
-    bundle = load_bundle(season)
     get_board = _board_cache(season, scoring)
     weather.prefetch(bundle["schedule"], week)
     def_board = _defense_board(bundle)
@@ -1670,7 +1688,7 @@ def my_team_espn(league_id, team_id, season=None, scoring=None, week=None, year=
             p["inactive_roster"] = True
     result = {
         "season": bundle["season"], "league_id": str(league_id), "league_name": league.settings.name,
-        "nfl_week": week, "live_week": league.current_week, "season_type": None,
+        "nfl_week": week, "live_week": live_week, "season_type": None,
         "regular_season_weeks": league.settings.reg_season_count, "roster_positions": espn_layer.roster_positions(league),
         "my_team": my_card,
         "opponent": team_card(opp_t) if opp_t else None,
