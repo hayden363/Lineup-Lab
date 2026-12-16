@@ -5,6 +5,7 @@ const html=htm.bind(React.createElement);
 const L=window.LucideReact||{};
 const Ico=(name,props)=>{const C=L[name];return C?React.createElement(C,props):React.createElement('span',{style:{display:'inline-block',width:props&&props.size||16}})};
 const APP_URL='/?auth=login';
+const OPEN_APP_URL='/';           // signed in: a bare visit goes straight to the app
 const SIGNUP_URL='/?auth=signup';   // the "free" buttons are for new people: open Create Account, not Sign In
 /* where a visitor came from: ?src= or utm_source on the first visit, kept for sign-up (app.js sends it; the server checks it) */
 try{const q=new URLSearchParams(window.location.search);const v=(q.get('src')||q.get('utm_source')||'').trim().toLowerCase();
@@ -181,11 +182,8 @@ function Nav({user,onOpenAuth,onLogout}){
         </div>
         <div className="flex items-center gap-2">
           ${user?html`
-            <div className="flex items-center gap-2.5">
-              <div className="hidden sm:block text-right leading-tight"><div className="text-[13px] font-bold">${user.name}</div><div className="mono text-[10.5px] mint">${user.via} · ${user.leagues} sample leagues</div></div>
-              <div className="w-9 h-9 rounded-full grid place-items-center font-extrabold text-[#04140D]" style=${{background:'linear-gradient(180deg,#8CF7B2,#4ADE80)'}}>${user.name[0].toUpperCase()}</div>
-              <button className="btn btn-ghost btn-sm" onClick=${onLogout} aria-label="Log out">${Ico('LogOut',{size:15})}<span className="hidden sm:inline">Log out</span></button>
-            </div>`:html`
+            <a className="btn btn-mint btn-sm no-underline" href=${OPEN_APP_URL}>${Ico('ArrowRight',{size:14})}<span>Open app</span></a>
+            <${Magnetic} className="hidden sm:inline-flex btn btn-ghost btn-sm no-underline" href="/play">${Ico('Play',{size:14})}<span>Play today</span><//>`:html`
             <button className="hidden sm:inline-flex btn btn-ghost btn-sm" onClick=${()=>onOpenAuth('login')}>Log In</button>
             <button className="hidden lg:inline-flex btn btn-ghost btn-sm" onClick=${()=>onOpenAuth('signup')}>Start Free</button>
             <${Magnetic} className="btn btn-mint btn-sm no-underline" href="/play">${Ico('Play',{size:14})}<span>Play today</span><//>`}
@@ -195,6 +193,7 @@ function Nav({user,onOpenAuth,onLogout}){
       <${AnimatePresence}>${open&&html`<${motion.div} key="m" initial=${{opacity:0,y:-8}} animate=${{opacity:1,y:0}} exit=${{opacity:0,y:-8}} className="glass rounded-2xl mt-2 p-2 md:hidden">
         ${links.filter(([,h])=>h!=='/play').map(([t,h])=>html`<a key=${h} href=${h} onClick=${e=>{go(e,h);setOpen(false)}} className="block px-4 py-3 rounded-xl text-[15px] font-semibold no-underline text-white hover:bg-white/5">${t}</a>`)}
         <a href="/play" className="block px-4 py-3 rounded-xl text-[15px] font-semibold no-underline hover:bg-white/5" style=${{color:'#7CF2A6'}}>The Daily Drive</a>
+        ${user&&html`<a href=${OPEN_APP_URL} className="block px-4 py-3 rounded-xl text-[15px] font-semibold no-underline hover:bg-white/5" style=${{color:'#7CF2A6'}}>Open app</a>`}
         ${!user&&html`<button className="w-full text-left px-4 py-3 rounded-xl text-[15px] font-semibold hover:bg-white/5" onClick=${()=>{setOpen(false);onOpenAuth('login')}}>Log In</button>`}
         ${!user&&html`<button className="w-full text-left px-4 py-3 rounded-xl text-[15px] font-semibold hover:bg-white/5" style=${{color:'#7CF2A6'}} onClick=${()=>{setOpen(false);onOpenAuth('signup')}}>Create a free account</button>`}
       <//>`}<//>
@@ -203,7 +202,7 @@ function Nav({user,onOpenAuth,onLogout}){
 }
 
 /* ---------- HERO ---------- */
-function BrandHero(){
+function BrandHero({user}){
   const jump=(e,h)=>{e.preventDefault();const el=document.querySelector(h);if(el)el.scrollIntoView({behavior:'smooth',block:'start'})};
   return html`<section id="top" className="gutter pt-10 sm:pt-16 pb-6">
     <div className="wrap lab-hero">
@@ -215,6 +214,13 @@ function BrandHero(){
       <${motion.p} initial=${{opacity:0,y:14}} animate=${{opacity:1,y:0}} transition=${{delay:.5}} className="lab-lede">
         A free daily NFL game you'll want to play every morning, and a fantasy football lab that sets your lineup. Both run on the same real NFL data.
       <//>
+      <div className="lab-cta" data-signed-in=${user?'1':'0'}>
+        ${user?html`
+          <a className="btn btn-mint no-underline" href=${OPEN_APP_URL}>${Ico('ArrowRight',{size:16})}Open app</a>
+          <a className="btn btn-ghost no-underline" href="/play">${Ico('Play',{size:15})}Play today's drive</a>`:html`
+          <a className="btn btn-mint no-underline" href=${SIGNUP_URL}>${Ico('Zap',{size:16})}Sign up free</a>
+          <a className="btn btn-ghost no-underline" href=${SIGNUP_URL}>${Ico('Link',{size:15})}Connect your Sleeper or ESPN league</a>`}
+      </div>
       <div className="lab-doors">
         <${motion.div} initial=${{opacity:0,y:24}} animate=${{opacity:1,y:0}} transition=${{delay:.6}} className="card door door-drive">
           <a className="door-cover" href="/play" aria-label="Play The Daily Drive">
@@ -232,7 +238,7 @@ function BrandHero(){
         <${motion.div} initial=${{opacity:0,y:24}} animate=${{opacity:1,y:0}} transition=${{delay:.72}} className="card door">
           <div className="door-top"><span className="eyebrow">For your fantasy league</span><span className="tag">Sleeper · ESPN</span></div>
           <h2>Fantasy tools</h2>
-          <p>Sync your league in 30 seconds. Lineup Lab finds who to start, who to pick up, and which trades actually help your team, every week.</p>
+          <p>Connect your league and Lineup Lab finds who to start, who to pick up, and which trades actually help your team, every week.</p>
           <div className="door-list">${[['ArrowLeftRight','Start/Sit','Who to play this week, with the matchup and weather behind it'],
             ['TrendingUp','Waivers','The pickups that beat your bench, from real Sleeper trends'],
             ['Repeat','Trades','Offers built around what your roster is missing'],
@@ -247,7 +253,6 @@ function BrandHero(){
     </div>
   </section>`;
 }
-const WORDS=['Stop','losing','weeks','you','should','have','won.'];
 const HERO_LINEUP=[['QB','goff'],['RB','cook','hall'],['RB','kyren'],['WR','nico'],['WR','higgins','dkmet'],['WR','mclaurin'],['TE','kittle','kincaid'],['FLEX','tracy','laporta'],['W/R/T','flowers'],['K','mclaughlin','dicker'],['DST','dstbuf']]
  .map(([slot,id,from])=>({slot,id,name:SBID[id].name,base:SBID[id].proj,from:from?SBID[from].name:null,gain:from?SBID[id].proj-SBID[from].proj:0,pickup:SBID[id].fa}));
 function seededShuffle(seed){let s=seed;return()=>{s=(s*1664525+1013904223)%4294967296;return s/4294967296}}
@@ -352,13 +357,9 @@ function Hero(){
       <div className="min-w-0">
         <${motion.div} initial=${{opacity:0,y:10}} animate=${{opacity:1,y:0}} transition=${{delay:.1}} className="inline-flex items-center gap-2 rounded-full pl-2.5 pr-3.5 py-1.5 mb-6" style=${{border:'1px solid var(--line)',background:'rgba(124,242,166,.06)'}}>
           <span className="w-2 h-2 rounded-full" style=${{background:'var(--mint)',animation:'pulse 2s infinite'}}></span>
-          <span className="mono text-[11.5px] mint font-medium">Sleeper and ESPN leagues sync in 30 seconds</span>
+          <span className="mono text-[11.5px] mint font-medium">Sleeper connects with your username · ESPN is in beta (public leagues)</span>
         <//>
-        <h2 className="font-extrabold tracking-[-0.035em] leading-[.98] text-[clamp(42px,6.2vw,80px)]" aria-label="Stop losing weeks you should have won.">
-          ${WORDS.map((w,i)=>html`<${Fragment} key=${i}><span className="kinetic" aria-hidden="true"><${motion.span} style=${{display:'inline-block'}} className=${i>=4?'hl':''}
-            initial=${{y:'115%',rotate:4}} animate=${{y:0,rotate:0}} transition=${{delay:.15+i*.09,duration:.8,ease:[.16,1,.3,1]}}>${w}<//></span>${' '}<//>`)}
-        </h2>
-        <${motion.p} initial=${{opacity:0,y:14}} animate=${{opacity:1,y:0}} transition=${{delay:.85}} className="text-[18px] leading-[1.6] max-w-[520px] mt-6" style=${{color:'#B6CBBF'}}>
+        <${motion.p} initial=${{opacity:0,y:14}} animate=${{opacity:1,y:0}} transition=${{delay:.85}} className="text-[18px] leading-[1.6] max-w-[520px]" style=${{color:'#B6CBBF'}}>
           Somewhere on your roster or the waiver wire is a better lineup than the one you set. Lineup Lab finds it every week: who to start, who to pick up, and which trades actually help your team.
         <//>
         <${motion.div} initial=${{opacity:0,y:14}} animate=${{opacity:1,y:0}} transition=${{delay:1}} className="flex flex-wrap gap-3 mt-8">
@@ -771,16 +772,16 @@ function Pricing({onOpenAuth}){
 }
 
 /* ---------- FINAL CTA + FOOTER ---------- */
-function Final({onOpenAuth}){
+function Final({onOpenAuth,user}){
   return html`<section className="gutter pb-20"><${motion.div} ...${reveal} className="wrap relative rounded-[32px] overflow-hidden px-6 sm:px-14 py-16 sm:py-24 text-center" style=${{border:'1px solid rgba(124,242,166,.25)',background:'radial-gradient(70% 90% at 50% 120%,rgba(74,222,128,.42),rgba(28,94,73,.35) 40%,rgba(11,24,19,.95) 75%)'}}>
     <div className="absolute inset-0 pointer-events-none" style=${{background:'radial-gradient(40% 60% at 50% 0%,rgba(124,242,166,.14),transparent 70%)'}} aria-hidden="true"></div>
     <div className="relative">
       <div className="inline-flex mb-6"><${Logo} size=${64}/></div>
-      <h2 className="font-extrabold tracking-[-0.03em] leading-[1.02] text-[clamp(32px,5.4vw,64px)] max-w-[800px] mx-auto">Sync your league in 30 seconds. <span className="hl">Start winning Sunday.</span></h2>
-      <p className="text-[17px] mt-5 max-w-[520px] mx-auto" style=${{color:'#C3D8CC'}}>Connect Sleeper or ESPN, and Lineup Lab builds your first optimal lineup right away.</p>
+      <h2 className="font-extrabold tracking-[-0.03em] leading-[1.02] text-[clamp(32px,5.4vw,64px)] max-w-[800px] mx-auto">Connect your league. <span className="hl">Start winning Sunday.</span></h2>
+      <p className="text-[17px] mt-5 max-w-[520px] mx-auto" style=${{color:'#C3D8CC'}}>Connect Sleeper (or an ESPN public league, in beta) and Lineup Lab builds your first optimal lineup right away.</p>
       <div className="flex flex-wrap justify-center gap-3 mt-9">
         <${Magnetic} className="btn btn-mint" onClick=${()=>onOpenAuth('signup')}>Start Free ${Ico('ArrowRight',{size:16})}<//>
-        <a className="btn btn-ghost no-underline" href=${APP_URL}>Open the live app</a>
+        <a className="btn btn-ghost no-underline" href=${user?OPEN_APP_URL:APP_URL}>${user?'Open app':'Open the live app'}</a>
       </div>
     </div>
   <//></section>`;
@@ -795,12 +796,16 @@ function Footer(){
 
 /* ---------- APP ---------- */
 function App(){
-  const user=null;
+  // The page used to assume nobody is ever signed in. One quiet same-origin check; any failure means "not signed in".
+  const [user,setUser]=useState(null);
+  useEffect(()=>{let live=true;
+    fetch('/api/auth/me',{credentials:'same-origin'}).then(r=>r.ok?r.json():null).then(u=>{if(live&&u&&u.username)setUser({name:u.username})}).catch(()=>{});
+    return()=>{live=false}},[]);
   const open=m=>{window.location.href='/?auth='+(m==='signup'?'signup':'login')};
   return html`<${MotionConfig} reducedMotion="user">
     <${Nav} user=${user} onOpenAuth=${open} onLogout=${()=>{}}/>
     <main>
-      <${BrandHero}/><${Hero}/><${Ticker2}/><${Bento} onOpenAuth=${open}/><${Sandbox} onOpenAuth=${open}/><${Edges}/><${Pricing} onOpenAuth=${open}/><${Final} onOpenAuth=${open}/>
+      <${BrandHero} user=${user}/><${Hero}/><${Ticker2}/><${Bento} onOpenAuth=${open}/><${Sandbox} onOpenAuth=${open}/><${Edges}/><${Pricing} onOpenAuth=${open}/><${Final} onOpenAuth=${open} user=${user}/>
     </main>
     <${Footer}/>
   <//>`;
