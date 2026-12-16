@@ -59,6 +59,7 @@ from engine import dd_stadium
 from engine import dd_vault
 from engine import data as data_layer
 from engine import db
+from engine import stats_api
 from engine import espn as espn_layer
 from engine import external_projections as external_projections_layer
 from engine import league_trades as league_trades_layer
@@ -137,7 +138,7 @@ SESSION_COOKIE = "eb_session"
 # Read-only endpoints whose answer is the same for every signed-out visitor
 # (the Big Board, a player card, the app's config). Letting a CDN or the
 # browser hold them for a few minutes takes most read traffic off the app.
-_PUBLIC_CACHE_PATHS = ("/api/meta", "/api/board")
+_PUBLIC_CACHE_PATHS = ("/api/meta", "/api/board", "/api/v1/stats/teams", "/api/v1/stats/players", "/api/v1/stats/awards")
 _PUBLIC_CACHE_PLAYER = re.compile(r"^/api/player/[^/]+$")
 PUBLIC_CACHE_CONTROL = "public, max-age=60, s-maxage=300, stale-while-revalidate=600"
 
@@ -282,6 +283,9 @@ news_rate_limit = rate_limit("news", limit=30, window_seconds=60)
 projcompare_rate_limit = rate_limit("projcompare", limit=30, window_seconds=60)
 # My Team polls /api/myteam/live every 30s during games (2/min); 20/min leaves room for retries and a few tabs.
 myteam_live_rate_limit = rate_limit("myteam_live", limit=20, window_seconds=60)
+# Stats tab reads (engine/stats_api.py): served from a 30-minute in-process cache, so this only
+# bounds a client that loops; one hub load makes six calls.
+stats_rate_limit = rate_limit("stats", limit=60, window_seconds=60)
 
 OAUTH_STATE_COOKIE = "eb_oauth_state"
 _login_throttle = security.AccountThrottle(limit=8, window=15 * 60)
@@ -2279,6 +2283,11 @@ def api_img_proxy(url: str = Query(...)):
 # so these two take priority for their exact paths; everything else
 # (icons, images, manifest, sw.js) keeps the mount's default behavior,
 # which is fine for assets that don't change every deploy.
+@app.get("/stats.js", include_in_schema=False)
+def _stats_js():
+    return FileResponse("static/stats.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/app.js", include_in_schema=False)
 def _app_js():
     return FileResponse("static/app.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
@@ -2961,6 +2970,8 @@ def _legal(page: str):
     from fastapi.responses import HTMLResponse
     return HTMLResponse(page_html, headers={"Cache-Control": "no-cache"})
 
+
+app.include_router(stats_api.router, dependencies=[Depends(stats_rate_limit)])
 
 # ---- static frontend (must be mounted last so /api/* above takes priority) ----
 app.mount("/", StaticFiles(directory="static", html=True), name="static")
