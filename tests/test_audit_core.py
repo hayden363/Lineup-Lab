@@ -174,3 +174,21 @@ class StartSitDetailTests(unittest.TestCase):
                 'console.log(JSON.stringify([S.candidates(me,"s").map(c=>c.player.player_id), S.candidates([Object.assign({},me[0],{kickoff:past}),me[2]],"s").length]));')
         out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
         self.assertEqual(out, [["ok"], 0])
+
+
+class RefreshClearsLiveCacheTests(unittest.TestCase):
+    def test_refresh_roster_drops_that_users_cached_live_base(self):
+        from unittest import mock
+        from fastapi.testclient import TestClient
+        import server
+        server.app.dependency_overrides[server.require_user] = lambda: {"id": 7, "username": "t"}
+        self.addCleanup(server.app.dependency_overrides.clear)
+        server._LIVE_BASE_CACHE[(7, "sleeper", "L1", "1", None, "{}")] = (1e12, {"stale": True})
+        server._LIVE_BASE_CACHE[(8, "sleeper", "L1", "1", None, "{}")] = (1e12, {"other": True})
+        self.addCleanup(server._LIVE_BASE_CACHE.clear)
+        with mock.patch.object(server.db, "get_active_team", return_value={"platform": "sleeper", "league_id": "L1", "roster_id": 1}), \
+                mock.patch.object(server.tools, "my_team", return_value={"my_team": {"players": []}}), \
+                mock.patch.object(server, "_effective_scoring", return_value=None), \
+                mock.patch.object(server.sleeper_layer, "clear_league_caches"):
+            self.assertEqual(TestClient(server.app).get("/api/myteam?refresh=1").status_code, 200)
+        self.assertEqual([k[0] for k in server._LIVE_BASE_CACHE], [8])        # his is gone, someone else's is untouched

@@ -1703,6 +1703,8 @@ def _load_my_team(user, week, scoring, refresh=False):
         raise HTTPException(400, "connect a league in Settings first")
     if refresh:
         tools._NEWS_ROSTER_CACHE.clear()
+        for k in [k for k in _LIVE_BASE_CACHE if k[0] == user["id"]]:     # live points must follow the roster just fetched
+            _LIVE_BASE_CACHE.pop(k, None)
         if active.get("platform") == "espn":
             espn_layer.clear_league_cache()
         else:
