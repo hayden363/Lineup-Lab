@@ -19,6 +19,7 @@ import random
 import re
 import unicodedata
 
+import numpy as np
 import pandas as pd
 
 from engine.daily_drive_nicknames import NICKNAMES
@@ -407,10 +408,26 @@ def career_points(history, current_weekly=None):
 ECR_FAME_SCALE = 300.0
 
 
+def recognition_by_id(picks):
+    """{gsis_id: name-recognition value} from the draft table, the fame signal defenders otherwise lack (they score no
+    fantasy points and aren't in the consensus rankings). Career Approximate Value (car_av, else w_av: car_av is empty
+    for recent drafts) + 4 per Pro Bowl + 8 per All-Pro + draft pedigree (a top pick is known before he plays:
+    12 * e^(-pick/24), so #2 adds ~11, #30 ~3, #100 ~0). Owner 2026-12-16: rarity = how obscure the name is, not how
+    big his stat line is (DJ Wonnum, 9 sacks, is a deep cut; T.J. Watt and Aidan Hutchinson are checkdowns)."""
+    av = picks["car_av"].where(picks["car_av"].notna(), picks["w_av"]).fillna(0.0).astype(float)
+    pb = picks["probowls"].fillna(0).astype(float)
+    ap = picks["allpro"].fillna(0).astype(float)
+    pedigree = 12.0 * np.exp(-picks["pick"].fillna(260).astype(float) / 24.0)
+    val = av + 4.0 * pb + 8.0 * ap + pedigree
+    return {g: float(v) for g, v in zip(picks["gsis_id"], val) if isinstance(g, str) and pd.notna(v)}
+
+
 def _pct_desc(values):
     """Within-set position on a 0-1 scale: 0 = the smallest value, 1.0 = the biggest (ties share). A set of one gets 1.0."""
     s = pd.Series([float(v) for v in values], dtype=float)
     n = len(s)
+    if n > 1 and s.max() == s.min():
+        return [0.0] * n            # every value the same (e.g. defenders' fantasy points, all 0): no information, no fame
     return [1.0] * n if n <= 1 else list((s.rank(method="average") - 1) / (n - 1))
 
 
@@ -836,7 +853,7 @@ def live_candidates(date_str):
         try:                                               # career signals for fame; consensus-only if they can't load
             history = data.load_season_history(season - 1)
             picks = data.load_draft_picks()
-            av_by_id = {g: float(v) for g, v in zip(picks["gsis_id"], picks["car_av"]) if isinstance(g, str) and pd.notna(v)}
+            av_by_id = recognition_by_id(picks)
             fame = (career_points(history, wk), av_by_id)
         except Exception as e:
             print(f"[daily_drive] career data unavailable, rarity from consensus only: {e}")
@@ -875,7 +892,7 @@ def live_candidates(date_str):
         cur = cur[cur["season_type"] == "REG"] if "season_type" in cur.columns else cur
         career = career_points(history, cur)
         picks = data.load_draft_picks()
-        av_by_id = {g: float(v) for g, v in zip(picks["gsis_id"], picks["car_av"]) if isinstance(g, str) and pd.notna(v)}
+        av_by_id = recognition_by_id(picks)
         for tpl in HISTORY_TEMPLATES:
             p = build_history_prompt(tpl, history, career, av_by_id, ecr_rank)
             if p:
