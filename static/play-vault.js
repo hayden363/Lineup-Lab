@@ -115,7 +115,6 @@
 
   // ------------------------------------------------------------------ the retro scene
   function makeScene(m, cv, uni) {
-    if (window.DDVaultHD) { var hs = window.DDVaultHD.makeScene(m, cv, uni, { cast: cast, plan: plan, PACE: PACE, COLOR: COLOR, hash: hash }); if (hs) return hs; }   // the high-res scene (play-vault-hd.js)
     var W = LOW_W, H = Math.max(260, Math.round(W * (cv.clientHeight || 700) / (cv.clientWidth || 380)));
     cv.width = W; cv.height = H;
     var g = cv.getContext("2d"), team = cast(m), pl = plan(m, team.target), T = pl.T, cam = 0, home = uni[m.team], away = uni[m.opp], tier = m.tier, cfg = PACE[tier];
@@ -286,7 +285,7 @@
             if (phase === "play") {
               sim += dt * rate(sim); scene.draw(Math.min(sim, T.end));
               if (!buzzed && sim >= T.hit) { buzzed = true; if (opts.haptic) opts.haptic(); }
-              if (sim >= T.end) { if (m.tier === 6) { phase = "replay"; sim = T.hit - 0.62; badge.style.display = scene.hd ? "none" : "block"; } else phase = "hold"; }
+              if (sim >= T.end) { if (m.tier === 6) { phase = "replay"; sim = T.hit - 0.62; badge.style.display = "block"; } else phase = "hold"; }
             } else if (phase === "replay") {
               sim += dt * 0.58; scene.draw(sim, { zoom: true });
               if (sim >= T.hit + 0.36) { phase = "hold"; sim = T.end; badge.style.display = "none"; }
@@ -321,8 +320,6 @@
     host.appendChild(box);
   }
   function still(m, cv, at) { var sc = makeScene(m, cv, data.uniforms); sc.draw(at === "end" ? sc.T.end : m.kind === "run" ? sc.T.end * 0.62 : sc.T.hit - 0.06); }
-
-  if (typeof document !== "undefined" && !window.DDVaultHD) { var hdS = document.createElement("script"); hdS.src = "/play-vault-hd.js"; document.head.appendChild(hdS); }   // the high-res look; the pixel scene stays as the fallback
 
   var DDVault = window.DDVault = {
     load: function (url) {

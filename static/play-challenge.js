@@ -81,16 +81,10 @@
     return true;
   }
 
-  function roll(b, to) {              // broadcast score count-up (skipped with reduced motion)
-    if (!to || (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches)) return;
-    var t0 = 0; b.textContent = "0";
-    (function tick(now) { t0 = t0 || now; var u = Math.min(1, (now - t0 - 350) / 1000); if (u > 0) b.textContent = String(Math.round(to * (1 - Math.pow(1 - u, 3)))); if (u < 1) requestAnimationFrame(tick); })(performance.now());
-  }
-
   function compare(o, send) {
     var mine = o.rec.yards, theirs = cur.yards, diff = mine - theirs, card = el("div", "ch-card");
     var line = !diff ? [["Dead even"]] : diff > 0 ? [["You win by " + diff]] : [[cur.name, true], [" wins by " + -diff]];
-    function side(label, yards, cls) { var b = el("b", "", String(yards)); roll(b, yards); return add(el("div", cls + (yards > (cls ? mine : theirs) ? " lead" : "")), el("span", "", label), b); }
+    function side(label, yards, cls) { return add(el("div", cls), el("span", "", label), el("b", "", String(yards))); }
     var table = add(el("div", "ch-box ch-table"), add(el("div", "ch-row head"), el("span", "", "You"), el("span", "", "Play by play"), el("span", "", cur.name)));
     o.puzzle.prompts.forEach(function (p, i) {
       var a = o.rec.tiers[i] || 0, b = cur.tiers[i] || 0;
@@ -104,7 +98,7 @@
     var other = button("dd-btn alt", "Challenge someone", function (btn) { send(btn); });
     back.disabled = other.disabled = true;
     add(card, add(el("div", "ch-box"), el("p", "ch-kick", "The Daily Drive · " + day(o.puzzle.date) + " · Challenge"), headline(line),
-        add(el("div", "ch-scores" + (diff > 0 ? " you-win" : diff < 0 ? " they-win" : "")), side("You", mine, ""), el("i", "", "vs"), side(cur.name, theirs, "them"))),
+        add(el("div", "ch-scores"), side("You", mine, ""), el("i", "", "yds"), side(cur.name, theirs, "them"))),
       table, add(el("div", "ch-acts"), back, other));
     return { card: card, ready: function () { back.disabled = other.disabled = false; }, gone: function () { back.parentNode.remove(); } };
   }
