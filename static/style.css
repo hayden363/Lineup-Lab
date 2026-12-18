@@ -6525,3 +6525,111 @@ tbody tr:hover { box-shadow: inset 2px 0 0 var(--accent); }
 
 .secondary-btn, button.ghost, #refresh-roster-btn, .mt-refresh, button[id*="refresh"] { white-space: nowrap; }
 @media (max-width: 480px) { button[id*="refresh"], #refresh-roster-btn { letter-spacing: .03em; font-size: 11px; } }
+
+/* ==========================================================================
+   SPACING + SIZING SYSTEM — one scale for the whole app (loaded last, so it
+   wins over the older one-off values above). Look and colors are unchanged.
+   Spacing: --space-1..12 (4/8/12/16/20/24/32/40/48), already defined in :root.
+   Type:    --fs-xs 11 / sm 12.5 / base 14 / md 16 / lg 18 / xl 24 / 2xl 28.
+   Buttons: primary + secondary 44px; small (pills, chips, tabs) 36px on desktop,
+            44px tap target on phones. Labels never wrap.
+   ========================================================================== */
+:root {
+  --fs-xs: 11px; --fs-sm: 12.5px; --fs-base: 14px; --fs-md: 16px; --fs-lg: 18px; --fs-xl: 24px; --fs-2xl: 28px;
+  --btn-h: 44px;       /* primary + secondary */
+  --btn-h-sm: 36px;    /* pills, chips, segmented tabs, small buttons (desktop) */
+  --tap: 44px;         /* minimum touch target */
+  --card-pad: var(--space-4);
+  --section-gap: var(--space-8);
+  --page-max: 1320px;
+}
+@media (max-width: 900px) { :root { --btn-h-sm: 44px; } }
+
+/* ---- page frame: even gutters, content never stretches awkwardly wide ---- */
+#app > section { max-width: var(--page-max); margin-inline: auto; }
+@media (max-width: 900px) {
+  #app { padding-left: var(--space-4); padding-right: var(--space-4); }
+}
+.page-header { margin: 0 0 var(--space-5); }
+.page-header h1 { font-size: var(--fs-2xl); line-height: 1.15; margin: 0 0 var(--space-1); }
+.page-header p { font-size: var(--fs-base); line-height: 1.45; }
+@media (max-width: 640px) { .page-header h1 { font-size: var(--fs-xl); } .page-header p { font-size: 13.5px; } }
+
+/* ---- section rhythm: headings, labels, stacked cards ---- */
+.wv-head, .sec-head { margin: var(--section-gap) 0 var(--space-3); gap: var(--space-3); }
+.wv-head:first-of-type, .sec-head.first, .page-header + .sec-head, .page-header + .wv-head { margin-top: 0; }
+.wv-head h2, .sec-head h2 { font-size: var(--fs-lg); }
+.wv-head p, .sec-head p { margin: 2px 0 0; font-size: var(--fs-sm); line-height: 1.4; }
+.wv-head-icon, .sec-head-icon { flex-basis: 36px; height: 36px; }
+.wv-head-right, .sec-head-right { gap: var(--space-2); }
+.section-label { margin: var(--space-6) 0 var(--space-3); }
+.myteam-card .section-label { margin-top: var(--space-4); }
+.controls { gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
+.tr-card { margin-bottom: var(--space-3); padding: var(--space-3) var(--space-4); }
+.settings-block { margin-bottom: var(--space-4); }
+.wv-needs { gap: var(--space-2); margin-bottom: var(--space-3); }
+.news-card .news-body { padding: var(--space-3) var(--space-4); }
+.wv-card { padding: var(--space-4); gap: var(--space-3); }
+@media (max-width: 640px) {
+  :root { --section-gap: var(--space-6); }
+  .tr-card { padding: var(--space-3); }
+}
+
+/* ---- buttons: primary + secondary = 44px, never wrap ---- */
+.primary-btn, .secondary-btn, button.ghost, .link-btn.boxed {
+  min-height: var(--btn-h); padding-block: 0; padding-inline: var(--space-6);
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+  white-space: nowrap; line-height: 1.1; font-size: var(--fs-base);
+}
+.secondary-btn, button.ghost, .link-btn.boxed { padding-inline: var(--space-5); font-size: var(--fs-sm); }
+.primary-btn { margin-bottom: var(--space-4); }
+.primary-btn:only-child, .controls .primary-btn, .sec-head-right .primary-btn, .compare-tray-actions .primary-btn { margin-bottom: 0; }
+.link-btn { min-height: var(--btn-h-sm); display: inline-flex; align-items: center; white-space: nowrap; }
+
+/* small controls: refresh, chips, pills, tabs, week arrows, "more" buttons */
+.mt-refresh, #refresh-roster-btn, button[id*="refresh"], .lg-refresh, .wv-compare, .wv-more, .lv-chip,
+.pill, .auth-tab-btn, .lg-tab, .week-arrow, .chip-x, .wv-tab {
+  min-height: var(--btn-h-sm); white-space: nowrap; display: inline-flex; align-items: center; justify-content: center;
+}
+.mt-refresh, #refresh-roster-btn, button[id*="refresh"], .wv-compare, .wv-more { padding-block: 0; padding-inline: var(--space-4); font-size: var(--fs-sm); }
+.pill { padding-block: 0; padding-inline: var(--space-4); line-height: 1; }
+.pill-group { padding: var(--space-1); gap: var(--space-1); }
+.lv-chip { padding-block: 0; padding-inline: var(--space-4); }
+.week-arrow { min-width: var(--btn-h-sm); }
+.chip-x { min-width: var(--btn-h-sm); }
+.wv-more { display: flex; margin-top: var(--space-3); }
+.auth-tab-btn, .lg-tab { padding-block: 0; }
+.sec-head-right .primary-btn, .sec-head-right .secondary-btn { min-height: var(--btn-h); }
+
+/* player names that open a card are tap targets too */
+.wv-name.kbd-click { min-height: 24px; display: flex; align-items: center; }
+
+/* ---- inputs ---- */
+select, input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="search"] {
+  min-height: var(--btn-h); padding-block: 0; padding-inline: var(--space-3); font-size: var(--fs-base); line-height: 1.2;
+}
+#ss-position { min-width: 72px; }
+.search-box input { min-height: var(--btn-h); }
+@media (max-width: 640px) {
+  select, input[type="text"], input[type="number"], input[type="password"], input[type="email"], input[type="search"] { font-size: var(--fs-md); }
+  .controls > select, .controls > .pill-group, .controls > .search-box { flex: 1 1 100%; width: 100%; }
+}
+
+/* ---- phone: tap targets and the bottom nav ---- */
+@media (max-width: 900px) {
+  .week-arrow, .chip-x, .lg-refresh { min-width: var(--tap); min-height: var(--tap); }
+  .pill-group { max-width: 100%; }
+  .pill-group:not(.fill) { flex-wrap: wrap; }
+  .pill-group:not(.fill) .pill { flex: 1 1 auto; }
+  #bottom-nav { padding: var(--space-1) var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom)); }
+  #bottom-nav button { min-height: 52px; padding: var(--space-1) 0; gap: 3px; font-size: 10.5px; letter-spacing: 0; line-height: 1.1; }
+  #bottom-nav button span { max-width: 100%; overflow: hidden; text-overflow: clip; }
+  #bottom-nav svg { width: 22px; height: 22px; }
+  #app { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (max-width: 360px) { #bottom-nav button { font-size: 10px; } }
+.lg-tab, .lg-refresh { height: auto; }
+@media (max-width: 900px) {
+  .lg-tab { min-height: var(--tap); }
+  .wv-name.kbd-click { min-height: var(--tap); margin-block: -10px; }
+}
