@@ -79,8 +79,11 @@ def build_sleeper(league_id, my_roster_id, which="winners", force=False):
         wk = week_of(r)
         if cur_week and wk > cur_week:
             continue
+        # live feed (30 s) for the current week and the week before it (a finished round can still be settling);
+        # the long cache only for older weeks, which can no longer change
+        recent = bool(cur_week) and wk >= cur_week - 1
         try:
-            rows = sleeper.live_matchups(league_id, wk) if wk == cur_week else sleeper.get_matchups(league_id, wk, ttl=3600)
+            rows = sleeper.live_matchups(league_id, wk) if recent else sleeper.get_matchups(league_id, wk, ttl=3600)
         except Exception:
             rows = []
         points[wk] = {e.get("roster_id"): e.get("points") for e in (rows or [])}
@@ -137,8 +140,14 @@ def build_sleeper(league_id, my_roster_id, which="winners", force=False):
     path = [m["id"] for rd in rounds for m in rd["matchups"] if m["is_mine"]]
     alive = None
     if mine is not None and path:
-        last = by_id[path[-1]]
-        alive = last.get("w") is None or last.get("w") == mine
+        # alive/next come from title-path matches only: the 3rd-place game (p=3) is a loser's game, not a run
+        # still alive. The losers (consolation) bracket has no title, so every one of its matches counts.
+        run = [i for i in path if which != "winners" or by_id[i].get("p") in (None, 1)]
+        if run:
+            last = by_id[run[-1]]
+            alive = last.get("w") is None or last.get("w") == mine
+        else:
+            alive = False
     return {"available": True, "which": which, "league_name": league.get("name"), "season": league.get("season"),
             "my_roster_id": mine, "in_bracket": bool(path), "my_path": path, "alive": alive,
             "has_live": any(rd["status"] == "live" for rd in rounds), "champion": champ,

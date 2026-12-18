@@ -54,7 +54,7 @@
     if (d.champion && d.champion.roster_id === d.my_roster_id) return "You are the league champion.";
     if (!d.in_bracket) return d.champion ? `${esc(d.champion.name)} won the title.` : "Your team is not in this bracket.";
     if (d.alive === false) return "Your run is over. Your path stays lit below.";
-    const mine = d.rounds.flatMap((r) => r.matchups.map((m) => [r, m])).filter(([, m]) => m.is_mine).pop();
+    const mine = d.rounds.flatMap((r) => r.matchups.map((m) => [r, m])).filter(([, m]) => m.is_mine && (d.which !== "winners" || m.place == null || m.place === 1)).pop();
     if (!mine) return "";
     const [r, m] = mine;
     const opp = m.teams.find((t) => !t.is_mine);
@@ -128,12 +128,24 @@
     return (next || mine || d.rounds[d.rounds.length - 1]).round;
   }
 
+  // an identifying selector for the focused control, so a repaint can put focus back on its replacement
+  function focusSelector(el) {
+    if (el.id) return "#" + CSS.escape(el.id);
+    if (el.dataset && el.dataset.jump != null) return `[data-jump="${CSS.escape(el.dataset.jump)}"]`;
+    if (el.dataset && el.dataset.which != null) return `[data-which="${CSS.escape(el.dataset.which)}"]`;
+    if (el.classList && el.classList.contains("pb-scroll")) return ".pb-scroll";
+    return null;
+  }
+
   function paint(first) {
     const host = document.getElementById("pb-root");
     if (!host || !PB.data) return;
     const keep = host.querySelector(".pb-scroll");
     const left = keep ? keep.scrollLeft : null;
+    const ae = document.activeElement;
+    const focusSel = ae && host.contains(ae) ? focusSelector(ae) : null;
     host.innerHTML = sheetHtml(PB.data);
+    if (focusSel) { const again = host.querySelector(focusSel); if (again) again.focus({ preventScroll: true }); }
     host.classList.toggle("pb-still", !first || reduced());
     const root = host;
     root.querySelector("#pb-close").addEventListener("click", closeSheet);
@@ -148,7 +160,18 @@
       updateChips(root);
     });
     if (PB.ro) PB.ro.disconnect();
-    if (typeof ResizeObserver === "function") { PB.ro = new ResizeObserver(() => drawWires(root, false)); PB.ro.observe(root.querySelector(".pb-board")); }
+    if (typeof ResizeObserver === "function") {
+      // the first callback just reports the initial size; redrawing then would cancel the draw-in. Redraw only on a real size change.
+      let lw = -1, lh = -1;
+      PB.ro = new ResizeObserver((entries) => {
+        const r = entries && entries[0] && entries[0].contentRect;
+        const w = r ? Math.round(r.width) : -1, h = r ? Math.round(r.height) : -1;
+        if (lw === -1 && lh === -1) { lw = w; lh = h; return; }
+        if (w === lw && h === lh) return;
+        lw = w; lh = h; drawWires(root, false);
+      });
+      PB.ro.observe(root.querySelector(".pb-board"));
+    }
   }
 
   async function fetchBracket(which) {
@@ -170,11 +193,12 @@
 
   async function switchWhich(which) {
     if (which === PB.which) return;
-    const epoch = ++PB.epoch;
+    const epoch = PB.epoch;
     let d = PB.cache[which];
     try { d = d || await fetchBracket(which); } catch (e) { return showToast("Couldn't load that bracket. Try again in a minute."); }
     if (epoch !== PB.epoch || !PB.open) return;
     if (!d || !d.available) return showToast(d && d.reason ? d.reason : "That bracket isn't available.");
+    PB.epoch++;        // bump only on success: a failed switch leaves the pending live poll alive
     PB.cache[which] = d; PB.which = which; PB.data = d;
     paint(true);
     schedule();
@@ -201,6 +225,13 @@
     if (!PB.open) return;
     if (e.key === "Escape") { e.preventDefault(); closeSheet(); }
     if (e.key === "Tab") {
+      const overlay = document.getElementById("pb-overlay");
+      if (overlay && !overlay.contains(document.activeElement)) {
+        e.preventDefault();
+        const f = overlay.querySelector("button, [tabindex='0']");
+        if (f) f.focus();
+        return;
+      }
       const nodes = [...document.querySelectorAll("#pb-overlay button, #pb-overlay [tabindex='0']")].filter((n) => n.offsetParent !== null);
       if (!nodes.length) return;
       const first = nodes[0], last = nodes[nodes.length - 1];
@@ -236,7 +267,7 @@
     try { d = await fetchBracket("winners"); } catch (e) { if (!d) { if (PB.open && epoch === PB.epoch) showMessage("Couldn't load the bracket. Try again in a minute."); return; } }
     if (!PB.open || epoch !== PB.epoch) return;
     if (!d || !d.available) return showMessage(d && d.reason ? d.reason : "Bracket unavailable for this league.");
-    PB.cache.winners = PB.data = d;
+    PB.cache.winners = PB.data = d; PB.at = Date.now();
     paint(true);
     const sheet = document.querySelector("#pb-root .pb-sheet");
     if (sheet) sheet.focus({ preventScroll: true });
@@ -254,15 +285,23 @@
     const slot = document.createElement("div");
     slot.className = "pb-entry-slot";
     hint.insertAdjacentElement("afterend", slot);
-    PB.cache = {};
+    // keep the cache across mounts for the same league + week; never reset it while the sheet is open
+    const key = String((team && (team.league_id || team.roster_id)) || data.league_name || "") + ":" + wk;
+    if (!PB.open && PB.key !== key) { PB.cache = {}; PB.at = 0; PB.key = key; }
+    PB.key = key;
+    // a re-render within a minute reuses the cached bracket instead of asking the server again
+    if (PB.cache.winners && PB.at && Date.now() - PB.at < 60000) { draw(PB.cache.winners); return; }
     fetchBracket("winners").then((d) => {
+      if (d && d.available) { PB.cache.winners = d; PB.at = Date.now(); }
+      draw(d);
+    }).catch(() => { /* no bracket card rather than a broken one */ });
+    function draw(d) {
       if (!d || !d.available || !document.body.contains(slot)) return;
-      PB.cache.winners = d;
       const status = d.champion ? `${esc(d.champion.name)} took the title` : d.has_live ? "Live scores inside" : d.in_bracket ? "See your road to the title" : "See who is playing for the title";
       slot.innerHTML = `<button type="button" class="pb-entry${d.has_live ? " live" : ""}" id="pb-open"><span class="pb-entry-ico">${TROPHY}</span>
         <span class="pb-entry-t"><b>Playoff Bracket${d.has_live ? '<i class="pb-live"><i></i>LIVE</i>' : ""}</b><small>${status}</small></span><span class="pb-entry-go" aria-hidden="true">›</span></button>`;
       slot.querySelector("#pb-open").addEventListener("click", openSheet);
-    }).catch(() => { /* no bracket card rather than a broken one */ });
+    }
   }
 
   window.PlayoffBracket = { mount, open: openSheet, close: closeSheet, _state: PB };

@@ -112,6 +112,7 @@ async def lifespan(app: FastAPI):
         db.purge_expired()      # expired sessions and one-time links are not kept around
     except Exception as e:
         print(f"[db] housekeeping skipped: {e}")
+    threading.Thread(target=dd_names.all_names, daemon=True, name="dd-names-warm").start()   # build the typeahead list once, off the startup path
     news_layer.warm()   # fill the news cache in the background so the first visitor isn't the one waiting
     push_layer.start_reminder_loop(db, daily_drive.today_et)   # iOS app: daily Daily Drive reminder (off unless APNs is set)
     try:
@@ -287,6 +288,7 @@ news_rate_limit = rate_limit("news", limit=30, window_seconds=60)
 projcompare_rate_limit = rate_limit("projcompare", limit=30, window_seconds=60)
 # My Team polls /api/myteam/live every 30s during games (2/min); 20/min leaves room for retries and a few tabs.
 myteam_live_rate_limit = rate_limit("myteam_live", limit=20, window_seconds=60)
+myteam_bracket_rate_limit = rate_limit("myteam_bracket", limit=20, window_seconds=60)
 # Stats tab reads (engine/stats_api.py): served from a 30-minute in-process cache, so this only
 # bounds a client that loops; one hub load makes six calls.
 stats_rate_limit = rate_limit("stats", limit=60, window_seconds=60)
@@ -1933,7 +1935,7 @@ def api_my_team_live(week: Optional[int] = Query(None, ge=1, le=25),
     return _clean(myteam_live_layer.compose(base, games, _live_points(user, active, base), stats=_game_stat_lines(base, games)))
 
 
-@app.get("/api/myteam/bracket", dependencies=[Depends(myteam_live_rate_limit)])
+@app.get("/api/myteam/bracket", dependencies=[Depends(myteam_bracket_rate_limit)])
 def api_my_team_bracket(which: str = Query("winners", pattern="^(winners|losers)$"), user=Depends(require_user)):
     """The league's real playoff bracket (Sleeper winners/losers bracket) with the signed-in user's path marked.
     {available: false, reason} when there is nothing true to draw: not in playoffs yet, or a league site (ESPN) whose
@@ -2441,7 +2443,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)

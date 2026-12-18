@@ -7,12 +7,14 @@ a tie in the browser's matcher falls to the better known player. Built once, the
 import gzip
 import json
 import os
+import threading
 
 from engine import daily_drive as dd
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 _CACHE = {}
+_LOCK = threading.Lock()
 
 
 def _counts(root=_ROOT):
@@ -68,5 +70,7 @@ def build(root=_ROOT):
 
 def all_names():
     if "names" not in _CACHE:
-        _CACHE["names"] = build()
+        with _LOCK:
+            if "names" not in _CACHE:      # double-checked: a cold burst of requests builds the list once
+                _CACHE["names"] = build()
     return _CACHE["names"]

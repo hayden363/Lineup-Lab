@@ -104,14 +104,21 @@ document.addEventListener("error", (e) => {
 // 1.3 and 2.2) and not a known placeholder/logo; anything else is swapped for the player headshot / team logo
 // (data-news-fallback) or, with none, the card drops to text-only. An image fades in only once fully loaded, so nothing half-paints.
 const NEWS_IMG_MIN_W = 600, NEWS_IMG_MIN_RATIO = 1.3, NEWS_IMG_MAX_RATIO = 2.2;
-const NEWS_IMG_JUNK = /(^|[\/_.-])(logo|logos|placeholder|default|favicon|sprite|avatar|blank|spacer|pixel|noimage|no-image|missing|generic|brand|icon)s?([\/_.-]|$)|[?&=/](\d{1,2}x\d{1,2})[?&./]/i;
+// Only the FILENAME is judged (the last path segment, no query/hash): a real photo can sit under /default/, /brand/, /icon/
+// or /generic/ folders (Brightspot's dims4/default/...), so folders never count against it.
+const NEWS_IMG_JUNK = /logo|placeholder|favicon|sprite|avatar|blank|spacer|noimage/i;
+function newsImgFilename(u) {
+  let path = String(u || "");
+  try { path = new URL(path, "https://x.invalid").pathname; } catch (e) { path = path.split(/[?#]/)[0]; }
+  return path.split("/").filter(Boolean).pop() || "";
+}
 function newsImageOk(w, h, url) {
   if (!(w >= NEWS_IMG_MIN_W) || !(h > 0)) return false;
   const r = w / h;
   if (!(r >= NEWS_IMG_MIN_RATIO && r <= NEWS_IMG_MAX_RATIO)) return false;
   let u = String(url || "");
   try { const q = new URL(u, window.location.origin).searchParams.get("url"); if (q) u = q; } catch (e) { /* keep raw */ }
-  return !NEWS_IMG_JUNK.test(u);
+  return !NEWS_IMG_JUNK.test(newsImgFilename(u));
 }
 function newsImgGiveUp(img) {
   const wrap = img.closest(".news-img-wrap");
@@ -556,6 +563,7 @@ function switchTab(tab) {
   document.querySelectorAll(".nav-item[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   positionNavIndicator(tab);
   state.tab = tab;
+  document.documentElement.classList.toggle("tab-myteam", tab === "myteam");   // in the iOS app the team chip shows on My Team only
   try { if (RESUMABLE_TABS.includes(tab)) localStorage.setItem(LAST_TAB_KEY, tab); } catch (e) { /* storage off */ }
   renderCompareTray();
   TAB_IDS.forEach((t) => { $(`#tab-${t}`).style.display = t === tab ? "" : "none"; });
@@ -4386,7 +4394,10 @@ function gameKickoffLabel(iso) {
 function weatherEmoji(w) {
   if (!w || typeof w !== "object") return null;
   const num = (v) => (v == null || v === "" || !isFinite(Number(v)) ? null : Number(v));
-  const temp = num(w.temp), wind = num(w.wind), precip = num(w.precip_mm != null ? w.precip_mm : w.precip), snow = num(w.snow_cm);
+  // precip_mm (the forecast) is millimetres; the scoreboard's `precip` is a PERCENT chance, so it only means rain at 60%+
+  const temp = num(w.temp), wind = num(w.wind), snow = num(w.snow_cm);
+  const mm = num(w.precip_mm), pct = mm == null ? num(w.precip) : null;
+  const precip = mm != null ? mm : (pct != null ? (pct >= 60 ? 1 : null) : null);
   const sum = String(w.summary || "").toLowerCase();
   const facts = [temp != null ? `${Math.round(temp)}°F` : "", wind != null ? `wind ${Math.round(wind)} mph` : "", w.summary || ""].filter(Boolean).join(", ");
   if (w.indoor === true) return { emoji: "🏟️", title: "Indoors: dome or closed roof" };
