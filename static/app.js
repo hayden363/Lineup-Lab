@@ -4715,6 +4715,7 @@ async function loadMyTeam(week, refresh) {
     if (onLiveWeek) content.dataset.lw = "1"; else delete content.dataset.lw;   // holds a line per row so the list doesn't jump when games arrive
     content.innerHTML = html;
     loadTradesPanel();     // first, before any other post-render work: nothing after this line may stop the trades section from loading
+    if (window.PlayoffBracket) window.PlayoffBracket.mount(content, data, activeTeam());   // card appears only if the league has a real bracket
     if (refresh) state.wvCache = null;
     mountWaiverAdd();      // after the roster is on screen: fetched in the background, shown only when the engine has a real pickup
     if (data.opponent) initRosterPicker(content);

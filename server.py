@@ -90,6 +90,7 @@ from engine import projection_blend
 from engine import push as push_layer
 from engine import refresh_scheduler
 from engine import sleeper as sleeper_layer
+from engine import bracket as bracket_layer
 from engine import tools
 from engine.advanced import ADVANCED_COLS
 from engine.profile import upcoming_week
@@ -1932,6 +1933,22 @@ def api_my_team_live(week: Optional[int] = Query(None, ge=1, le=25),
     return _clean(myteam_live_layer.compose(base, games, _live_points(user, active, base), stats=_game_stat_lines(base, games)))
 
 
+@app.get("/api/myteam/bracket", dependencies=[Depends(myteam_live_rate_limit)])
+def api_my_team_bracket(which: str = Query("winners", pattern="^(winners|losers)$"), user=Depends(require_user)):
+    """The league's real playoff bracket (Sleeper winners/losers bracket) with the signed-in user's path marked.
+    {available: false, reason} when there is nothing true to draw: not in playoffs yet, or a league site (ESPN) whose
+    bracket we don't read. Never a half-built bracket."""
+    active = db.get_active_team(user["id"])
+    if not active:
+        raise HTTPException(400, "connect a league in Settings first")
+    if active.get("platform") == "espn":
+        return {"available": False, "reason": "Bracket unavailable for this league."}
+    try:
+        return _clean(bracket_layer.build_sleeper(active["league_id"], active.get("roster_id"), which=which))
+    except Exception as e:
+        raise _league_http_error(e, "load your playoff bracket")
+
+
 # --------------------------------------------------- lineup inputs (Start/Sit lineup advisor) ----
 def _lineup_inputs(result):
     """(slots, starter_ids, players_by_id) from a my_team() result."""
@@ -2424,7 +2441,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)
