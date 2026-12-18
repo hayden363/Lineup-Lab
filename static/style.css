@@ -6370,3 +6370,158 @@ html.in-app #team-hero .th-crest { position: static; width: 24px; height: 24px; 
 html.in-app #team-hero .th-logo, html.in-app #team-hero .th-abbr { width: 24px; height: 24px; }
 html.in-app #team-hero .th-title { flex: 1 1 auto; min-width: 0; }
 html.in-app #team-hero .th-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ==========================================================================
+   HIGH-TECH LAYER ("the lab") — evolves the navy + teal look, same layout and
+   variables (team themes still remap --accent/--panel), more instrument-panel:
+   Chakra Petch for labels/headings/chips, JetBrains Mono for every readout
+   number, hairline corner brackets, faint grid on hero cards, tick dividers,
+   beveled buttons with an edge glow. Motion is transform/opacity only and is
+   switched off under prefers-reduced-motion. Daily Drive (play.css) is untouched.
+   ========================================================================== */
+:root {
+  --tech: "Chakra Petch", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --num: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --hud: color-mix(in srgb, var(--accent) 62%, transparent);
+  --hud-dim: color-mix(in srgb, var(--accent) 24%, transparent);
+  --grid-line: rgba(255, 255, 255, 0.028);
+  --bevel: 9px;
+  --edge: linear-gradient(135deg, color-mix(in srgb, var(--accent) 55%, transparent), rgba(255,255,255,.06) 38%, rgba(255,255,255,.05) 62%, color-mix(in srgb, var(--accent) 30%, transparent));
+}
+
+/* ---- type: headings, eyebrows, labels in the tech face; readouts in mono ---- */
+.page-header h1, .sec-head h2, .settings-block h3, .pb-head h2, .lc-head b, .wv-head h2 { font-family: var(--tech); font-weight: 700; letter-spacing: 0; }
+.page-header h1 { font-size: 27px; text-transform: uppercase; letter-spacing: .02em; }
+.page-header p { font-family: var(--sans); }
+.section-label, .mt-label, .mt-total-lbl, .lc-kicker, .lc-sub, .lc-bugk, .pb-kicker, .sec-head-sub {
+  font-family: var(--tech); font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+}
+.section-label { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 10px; }
+.section-label::before { content: ""; width: 14px; height: 2px; background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); flex: none; }
+.section-label::after { content: ""; flex: 1; height: 7px; min-width: 18px; background: repeating-linear-gradient(90deg, var(--hud-dim) 0 1px, transparent 1px 7px) center / 100% 5px no-repeat; opacity: .8; }
+.section-label .muted, .section-label .hint-inline { font-family: var(--sans); letter-spacing: 0; text-transform: none; }
+.nav-label, #bottom-nav button span, .pill, .chip, .tab-btn, button.pb-x ~ * { font-family: var(--tech); }
+.nav-label { font-size: 13.5px; font-weight: 600; letter-spacing: .03em; }
+.pill { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+[data-pos], .pos-chip, .lc-slot, .pos-badge { font-family: var(--tech); font-weight: 700; letter-spacing: .06em; }
+.proj-num, .mt-total, .mt-total-sub, .lc-num, .tvc-net-num, .lc-delta, .wp-read b, .sb-score, .mg-stat, .mt-who .rec,
+tbody td:not(:first-child):not(:nth-child(2)), .score-num, .stat-num, .num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.mt-total { letter-spacing: -.04em; font-weight: 700; }
+.myteam-roster-row .proj-num { font-weight: 700; font-size: 16px; letter-spacing: -.02em; }
+.mt-game, .mg-top { font-variant-numeric: tabular-nums; }
+
+/* ---- HUD frame: hairline corner brackets + gradient hairline edge ---- */
+.myteam-card, .lab-card, .tr-card, .board-wrap, .settings-block, .lc, .pb-entry, .gc-card {
+  --b: var(--hud);
+  background-image:
+    linear-gradient(var(--b), var(--b)), linear-gradient(var(--b), var(--b)),
+    linear-gradient(var(--b), var(--b)), linear-gradient(var(--b), var(--b)),
+    linear-gradient(var(--b), var(--b)), linear-gradient(var(--b), var(--b)),
+    linear-gradient(var(--b), var(--b)), linear-gradient(var(--b), var(--b));
+  background-position: 7px 7px, 7px 7px, calc(100% - 7px) 7px, calc(100% - 7px) 7px, 7px calc(100% - 7px), 7px calc(100% - 7px), calc(100% - 7px) calc(100% - 7px), calc(100% - 7px) calc(100% - 7px);
+  background-size: 13px 1.5px, 1.5px 13px, 13px 1.5px, 1.5px 13px, 13px 1.5px, 1.5px 13px, 13px 1.5px, 1.5px 13px;
+  background-repeat: no-repeat;
+  border-color: color-mix(in srgb, var(--accent) 16%, rgba(255,255,255,.07));
+}
+.myteam-card {
+  background-image:
+    linear-gradient(var(--b), var(--b)), linear-gradient(var(--b), var(--b)),
+    linear-gradient(var(--b), var(--b)), linear-gradient(var(--b), var(--b)),
+    linear-gradient(var(--b), var(--b)), linear-gradient(var(--b), var(--b)),
+    linear-gradient(var(--b), var(--b)), linear-gradient(var(--b), var(--b)),
+    repeating-linear-gradient(0deg, var(--grid-line) 0 1px, transparent 1px 28px),
+    repeating-linear-gradient(90deg, var(--grid-line) 0 1px, transparent 1px 28px);
+  background-position: 7px 7px, 7px 7px, calc(100% - 7px) 7px, calc(100% - 7px) 7px, 7px calc(100% - 7px), 7px calc(100% - 7px), calc(100% - 7px) calc(100% - 7px), calc(100% - 7px) calc(100% - 7px), 0 0, 0 0;
+  background-size: 13px 1.5px, 1.5px 13px, 13px 1.5px, 1.5px 13px, 13px 1.5px, 1.5px 13px, 13px 1.5px, 1.5px 13px, auto, auto;
+}
+.myteam-card.opponent { --b: rgba(255,255,255,.22); }
+.myteam-card::before { height: 2px; background: linear-gradient(90deg, transparent, var(--accent) 18%, var(--accent) 82%, transparent); box-shadow: 0 0 14px var(--accent-glow); }
+.myteam-card .mt-total { text-shadow: 0 0 22px var(--accent-glow); }
+.myteam-card .mt-label::before { content: "// "; color: var(--accent); opacity: .85; }
+.myteam-roster-row { box-shadow: inset 2px 0 0 transparent; transition: box-shadow .18s, background-color .18s, transform .18s var(--ease); }
+.myteam-roster-row:hover { box-shadow: inset 2px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--panel-2)); }
+
+/* ---- sidebar: instrument rail ---- */
+#sidebar { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, var(--panel)), var(--panel) 42%); border-right: 1px solid color-mix(in srgb, var(--accent) 14%, var(--border)); }
+.nav-item { border-radius: 4px 10px 4px 10px; }
+.nav-item .nav-icon svg, #bottom-nav svg, .sec-head-icon svg { stroke-width: 1.75; }
+.nav-item.active {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 4%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent), inset 12px 0 18px -14px var(--accent-glow);
+  color: var(--accent);
+}
+.nav-item.active .nav-icon svg { filter: drop-shadow(0 0 5px var(--accent-glow)); }
+.nav-item:hover:not(.active) .nav-icon svg { transform: translateX(1px); }
+.nav-icon svg { transition: transform .18s var(--ease); }
+.sidebar-section-label, #sidebar .section-label { font-family: var(--tech); letter-spacing: .16em; }
+
+/* ---- bottom nav (phones; hidden by html.in-app so the iOS bar is never doubled) ---- */
+@media (max-width: 900px) {
+  #bottom-nav { background: linear-gradient(180deg, rgba(16,21,32,.92), rgba(12,16,26,.98)); border-top: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border)); box-shadow: 0 -10px 24px -14px var(--accent-glow); }
+  #bottom-nav button { font-size: 10px; letter-spacing: .02em; text-transform: uppercase; font-weight: 600; border-radius: 4px 10px 4px 10px; transition: color .16s, background-color .16s, transform .12s var(--ease); }
+  #bottom-nav button:active { transform: scale(.94); }
+  #bottom-nav button.on { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 5%, transparent)); box-shadow: inset 0 1px 0 var(--hud), inset 0 0 14px -6px var(--accent-glow); }
+  #bottom-nav button.on::after { content: ""; position: absolute; top: -7px; left: 50%; width: 18px; height: 2px; margin-left: -9px; background: var(--accent); box-shadow: 0 0 8px var(--accent); border-radius: 2px; }
+  #bottom-nav button.on svg { filter: drop-shadow(0 0 5px var(--accent-glow)); }
+}
+html.in-app #bottom-nav { display: none !important; }
+
+/* ---- buttons: beveled corners + edge glow ---- */
+.primary-btn {
+  font-family: var(--tech); font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  border-radius: 0; clip-path: polygon(var(--bevel) 0, 100% 0, 100% calc(100% - var(--bevel)), calc(100% - var(--bevel)) 100%, 0 100%, 0 var(--bevel));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 100%, #fff 14%), var(--accent) 55%, var(--accent-dim));
+  box-shadow: none; border: 0;
+  transition: transform .14s var(--ease), filter .14s, opacity .14s;
+}
+.primary-btn:hover:not(:disabled) { filter: brightness(1.1) saturate(1.05); transform: translateY(-1px); box-shadow: none; }
+.primary-btn:active:not(:disabled) { transform: translateY(1px) scale(.985); filter: brightness(.95); }
+.secondary-btn, button.ghost, .link-btn.boxed, #refresh-roster-btn, .mt-refresh, button[id*="refresh"] {
+  font-family: var(--tech); font-weight: 600; letter-spacing: .06em; text-transform: uppercase; font-size: 12px;
+  border-radius: 3px 10px 3px 10px; border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent);
+  transition: transform .14s var(--ease), border-color .14s, box-shadow .14s;
+}
+.secondary-btn:hover, button.ghost:hover, #refresh-roster-btn:hover, .mt-refresh:hover, button[id*="refresh"]:hover { border-color: var(--accent); box-shadow: 0 0 0 1px var(--hud-dim), 0 0 14px -4px var(--accent-glow); transform: translateY(-1px); }
+.secondary-btn:active, button.ghost:active, button[id*="refresh"]:active { transform: translateY(1px) scale(.985); }
+.pill-group { border-radius: 4px 12px 4px 12px; border-color: color-mix(in srgb, var(--accent) 18%, var(--border)); background: color-mix(in srgb, var(--accent) 3%, var(--panel)); }
+.pill { border-radius: 3px 9px 3px 9px; }
+.pill.active { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 100%, #fff 12%), var(--accent-dim)); color: var(--on-accent, #04201c); box-shadow: 0 0 0 1px var(--hud-dim), 0 0 16px -4px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,.28); animation: none; }
+.pill:active { transform: scale(.96); }
+
+/* LIVE / chips: readout tags */
+.sb-card:hover { transform: translateY(-2px); }
+.sb-top, .sb-status { font-family: var(--tech); letter-spacing: .02em; }
+.mg-opp { font-family: var(--tech); letter-spacing: .04em; }
+.chip, .lc-chip { font-family: var(--tech); letter-spacing: .04em; border-radius: 3px 8px 3px 8px; }
+
+/* section icon tiles to match the custom set (chamfered tile) */
+.sec-head-icon, .wv-head-icon { border-radius: 3px 11px 3px 11px; box-shadow: inset 0 0 0 1px var(--hud-dim), 0 0 16px -8px var(--accent-glow); }
+
+/* Lab's Choice + bracket: same dialect */
+.lc-head { background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 28%, transparent), transparent 70%),
+    repeating-linear-gradient(0deg, rgba(255,255,255,.03) 0 1px, transparent 1px 22px),
+    repeating-linear-gradient(90deg, rgba(255,255,255,.03) 0 1px, transparent 1px 22px); }
+.lc-head::after { content: "LAB // CALL"; position: absolute; right: 26px; top: 12px; font: 600 9.5px var(--tech); letter-spacing: .22em; color: var(--hud); }
+.lc-gaugecard, .lc-spot { border-radius: 4px 16px 4px 16px; }
+.lc-row, .pb-match { border-radius: 4px 12px 4px 12px; }
+.pb-sheet { background: radial-gradient(120% 60% at 50% 0, color-mix(in srgb, var(--accent) 12%, transparent), transparent 60%), repeating-linear-gradient(0deg, var(--grid-line) 0 1px, transparent 1px 30px), repeating-linear-gradient(90deg, var(--grid-line) 0 1px, transparent 1px 30px), #0b0f16; }
+.pb-score, .pb-seed { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.pb-tabs button, .pb-chips button { font-family: var(--tech); letter-spacing: .06em; text-transform: uppercase; }
+.pb-entry { border-radius: 4px 16px 4px 16px; }
+
+/* tables: readout header row */
+thead th { font-family: var(--tech); letter-spacing: .1em; text-transform: uppercase; font-weight: 600; font-size: 10.5px; }
+tbody tr:hover { box-shadow: inset 2px 0 0 var(--accent); }
+
+/* focus: crisp lab ring */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .primary-btn, .secondary-btn, .pill, .nav-item, .nav-icon svg, #bottom-nav button, .sb-card, .myteam-roster-row { transition: none !important; }
+  .primary-btn:hover, .primary-btn:active, .pill:active, .sb-card:hover, #bottom-nav button:active { transform: none !important; }
+}
+
+.secondary-btn, button.ghost, #refresh-roster-btn, .mt-refresh, button[id*="refresh"] { white-space: nowrap; }
+@media (max-width: 480px) { button[id*="refresh"], #refresh-roster-btn { letter-spacing: .03em; font-size: 11px; } }
