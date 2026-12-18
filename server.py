@@ -55,6 +55,7 @@ from engine import daily_drive
 from engine import daily_drive_history_snapshot as dd_history_snapshot
 from engine import daily_drive_pool
 from engine import daily_drive_scores as dd_scores
+from engine import dd_names
 from engine import dd_stadium
 from engine import dd_vault
 from engine import data as data_layer
@@ -2572,6 +2573,14 @@ def play_daily(request: Request, date: Optional[str] = None):
                    "prompts": [daily_drive.public_view(p) for p in puzzle["prompts"]]})
 
 
+@app.get("/api/play/names", dependencies=[Depends(play_rate_limit)])
+def play_names(response: Response):
+    """Every player name the game can accept (not this prompt's answers), for the typing helper. Names only, most
+    known first. It is the same for everyone and changes only on a deploy, so browsers hold it for a day."""
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return {"names": dd_names.all_names()}
+
+
 @app.post("/api/play/check", dependencies=[Depends(play_rate_limit)])
 def play_check(body: PlayCheck):
     key, puzzle = _play_puzzle(body.date)
@@ -3006,6 +3015,11 @@ def _play_js():
 @app.get("/play-field.js", include_in_schema=False)
 def _play_field_js():
     return FileResponse("static/play-field.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/play-typeahead.js", include_in_schema=False)
+def _play_typeahead_js():
+    return FileResponse("static/play-typeahead.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/play-title.js", include_in_schema=False)
