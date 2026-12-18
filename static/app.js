@@ -97,7 +97,40 @@ document.addEventListener("error", (e) => {
   if (d.fbHide != null) { img.style.display = "none"; return; }
   if (d.fbInvisible != null) { img.style.visibility = "hidden"; return; }   // keeps the image's space (Stats logos)
   if (d.fbRemove != null) { img.remove(); return; }
-  if (d.fbNoimageWrap != null) { img.closest(".news-img-wrap")?.classList.add("no-image"); return; }
+  if (d.fbNoimageWrap != null) { newsImgGiveUp(img); return; }
+}, true);
+
+// News photos: only a GOOD picture is shown. A story image must be at least 600px wide, landscape (width/height between
+// 1.3 and 2.2) and not a known placeholder/logo; anything else is swapped for the player headshot / team logo
+// (data-news-fallback) or, with none, the card drops to text-only. An image fades in only once fully loaded, so nothing half-paints.
+const NEWS_IMG_MIN_W = 600, NEWS_IMG_MIN_RATIO = 1.3, NEWS_IMG_MAX_RATIO = 2.2;
+const NEWS_IMG_JUNK = /(^|[\/_.-])(logo|logos|placeholder|default|favicon|sprite|avatar|blank|spacer|pixel|noimage|no-image|missing|generic|brand|icon)s?([\/_.-]|$)|[?&=/](\d{1,2}x\d{1,2})[?&./]/i;
+function newsImageOk(w, h, url) {
+  if (!(w >= NEWS_IMG_MIN_W) || !(h > 0)) return false;
+  const r = w / h;
+  if (!(r >= NEWS_IMG_MIN_RATIO && r <= NEWS_IMG_MAX_RATIO)) return false;
+  let u = String(url || "");
+  try { const q = new URL(u, window.location.origin).searchParams.get("url"); if (q) u = q; } catch (e) { /* keep raw */ }
+  return !NEWS_IMG_JUNK.test(u);
+}
+function newsImgGiveUp(img) {
+  const wrap = img.closest(".news-img-wrap");
+  if (!wrap) return;
+  const fb = img.dataset.newsFallback;
+  if (fb && img.dataset.newsIsFallback !== "1") {   // swap the rejected story photo for the headshot / logo
+    img.dataset.newsIsFallback = "1";
+    wrap.classList.add("is-fallback");
+    img.classList.remove("loaded");
+    img.src = fb;
+    return;
+  }
+  wrap.classList.add("no-image");
+}
+document.addEventListener("load", (e) => {
+  const img = e.target;
+  if (img?.tagName !== "IMG" || img.dataset.newsImg == null) return;
+  if (img.dataset.newsIsFallback !== "1" && !newsImageOk(img.naturalWidth, img.naturalHeight, img.currentSrc || img.src)) { newsImgGiveUp(img); return; }
+  img.classList.add("loaded");
 }, true);
 
 // One delegated listener, real tactile feedback everywhere a button gets
@@ -5443,7 +5476,7 @@ function newsCardHtml(it, featured, i) {
   const isFallback = !it.image && !!it.fallback_image;
   return `<a class="news-card${featured ? " featured" : ""}" href="${safeUrl(it.link)}" target="_blank" rel="noopener noreferrer" style="animation-delay:${Math.min(i, 8) * 50}ms">
     <div class="news-img-wrap${src ? "" : " no-image"}${isFallback ? " is-fallback" : ""}">
-      ${src ? `<img src="${proxyImg(src)}" alt="" loading="lazy" decoding="async" data-fb-noimage-wrap="1">` : ""}
+      ${src ? `<img src="${proxyImg(src)}" alt="" loading="lazy" decoding="async" data-news-img="1" data-fb-noimage-wrap="1"${isFallback ? ` data-news-is-fallback="1"` : (it.fallback_image ? ` data-news-fallback="${proxyImg(it.fallback_image)}"` : "")}>` : ""}
       ${featured ? `<span class="news-badge">FEATURED</span>` : ""}
     </div>
     <div class="news-body">

@@ -1994,10 +1994,14 @@ body.auth-pending .boot-veil { display: flex; }
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: 50% 20%;   /* top-biased so a crop trims the legs and background, not the face */
   display: block;
-  transition: transform 400ms var(--ease);
+  opacity: 0;                  /* fades in only once it has fully loaded and passed the quality check (app.js) */
+  transition: transform 400ms var(--ease), opacity 320ms var(--ease);
 }
-.news-card:hover .news-img-wrap img { transform: scale(1.06); }
+.news-card .news-img-wrap img.loaded { opacity: 1; }
+.news-card:hover .news-img-wrap img { transform: scale(1.04); }
+@media (prefers-reduced-motion: reduce) { .news-card .news-img-wrap img { transition: none; } }
 .news-card .news-img-wrap.no-image { display: none; }
 
 .news-card .news-body { padding: 14px 16px; }
@@ -4891,7 +4895,7 @@ tr.kbd-click:focus-visible { outline-offset: -2px; }
 /* A stand-in picture (player headshot or team logo) rather than the story's own photo: show the whole face / logo
    instead of cropping it like a 16:9 article photo. */
 .news-card .news-img-wrap.is-fallback { background: radial-gradient(circle at 50% 30%, var(--panel-2), var(--panel)); }
-.news-card .news-img-wrap.is-fallback img { object-fit: contain; object-position: center bottom; padding: 6px 0 0; }
+.news-card .news-img-wrap.is-fallback img { object-fit: contain; object-position: center bottom; transform: none; padding: 6px 0 0; }
 
 
 /* ---- favorite-team picker (Settings) ---- */
@@ -5678,6 +5682,16 @@ a.nav-item { text-decoration: none; box-sizing: border-box; }
 /* Inside the Lineup Lab iOS app the native tab bar is the navigation: no sidebar, drawer button or backdrop */
 html.in-app #sidebar, html.in-app #sidebar-backdrop, html.in-app #mobile-menu-btn { display: none !important; }
 html.in-app #app { margin-left: auto !important; }
+/* The same goes for the phone bottom menu (#bottom-nav): the native app (SwiftUI TabView, user agent "LineupLabApp/") already draws
+   its own tab bar below the web view, so the site's would be a second one stacked on top. Only html.in-app (that user agent) hides
+   it; the older Capacitor 1.0 shell has no native bar, so it keeps the web one. The native bar owns the bottom safe area, so the
+   page drops the room it reserved for #bottom-nav; toasts and the compare tray sit just above the native bar. */
+html.in-app #bottom-nav { display: none !important; }
+@media (max-width: 900px) {
+  html.in-app #app, html.in-app main { padding-bottom: 16px; }
+  html.in-app .toast-root, html.in-app #toast-root { bottom: 16px; }
+  html.in-app .compare-tray { bottom: 8px; }
+}
 
 /* Keep the live score nodes in their original team containers so polling
    updates the same elements regardless of the roster being viewed. */
