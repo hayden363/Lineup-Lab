@@ -307,10 +307,10 @@ class WiringTests(unittest.TestCase):
         with open(os.path.join(ROOT, rel)) as f:
             return f.read()
 
-    def test_the_tab_is_called_nfl_games_with_a_live_marker_in_the_nav(self):
+    def test_the_tab_is_called_live_with_a_live_marker_in_the_nav(self):
         html = self.read("static/index.html")
-        self.assertIn('<span class="nav-label">NFL Games</span>', html)
-        self.assertIn("<h1>NFL Games</h1>", html)
+        self.assertIn('<span class="nav-label">LIVE</span>', html)
+        self.assertIn("<h1>LIVE</h1>", html)
         self.assertNotIn("Live Games", html)
         self.assertIn('id="nav-live-dot"', html)
         css = self.read("static/style.css")
