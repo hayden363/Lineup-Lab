@@ -55,6 +55,7 @@ from engine import daily_drive
 from engine import daily_drive_history_snapshot as dd_history_snapshot
 from engine import daily_drive_pool
 from engine import daily_drive_scores as dd_scores
+from engine import dd_names
 from engine import dd_stadium
 from engine import dd_vault
 from engine import data as data_layer
@@ -63,6 +64,8 @@ from engine import stats_api
 from engine import espn as espn_layer
 from engine import external_projections as external_projections_layer
 from engine import league_trades as league_trades_layer
+from engine import trade_alerts as trade_alerts_layer
+from engine import my_league as my_league_layer
 from engine import boxscore as boxscore_layer
 from engine import mock_draft
 from engine import campaigns as campaigns_layer
@@ -88,6 +91,7 @@ from engine import projection_blend
 from engine import push as push_layer
 from engine import refresh_scheduler
 from engine import sleeper as sleeper_layer
+from engine import bracket as bracket_layer
 from engine import tools
 from engine.advanced import ADVANCED_COLS
 from engine.profile import upcoming_week
@@ -109,6 +113,7 @@ async def lifespan(app: FastAPI):
         db.purge_expired()      # expired sessions and one-time links are not kept around
     except Exception as e:
         print(f"[db] housekeeping skipped: {e}")
+    threading.Thread(target=dd_names.all_names, daemon=True, name="dd-names-warm").start()   # build the typeahead list once, off the startup path
     news_layer.warm()   # fill the news cache in the background so the first visitor isn't the one waiting
     push_layer.start_reminder_loop(db, daily_drive.today_et)   # iOS app: daily Daily Drive reminder (off unless APNs is set)
     try:
@@ -284,6 +289,7 @@ news_rate_limit = rate_limit("news", limit=30, window_seconds=60)
 projcompare_rate_limit = rate_limit("projcompare", limit=30, window_seconds=60)
 # My Team polls /api/myteam/live every 30s during games (2/min); 20/min leaves room for retries and a few tabs.
 myteam_live_rate_limit = rate_limit("myteam_live", limit=20, window_seconds=60)
+myteam_bracket_rate_limit = rate_limit("myteam_bracket", limit=20, window_seconds=60)
 # Stats tab reads (engine/stats_api.py): served from a 30-minute in-process cache, so this only
 # bounds a client that loops; one hub load makes six calls.
 stats_rate_limit = rate_limit("stats", limit=60, window_seconds=60)
@@ -1936,6 +1942,22 @@ def api_my_team_live(week: Optional[int] = Query(None, ge=1, le=25),
     return _clean(myteam_live_layer.compose(base, games, _live_points(user, active, base), stats=_game_stat_lines(base, games)))
 
 
+@app.get("/api/myteam/bracket", dependencies=[Depends(myteam_bracket_rate_limit)])
+def api_my_team_bracket(which: str = Query("winners", pattern="^(winners|losers)$"), user=Depends(require_user)):
+    """The league's real playoff bracket (Sleeper winners/losers bracket) with the signed-in user's path marked.
+    {available: false, reason} when there is nothing true to draw: not in playoffs yet, or a league site (ESPN) whose
+    bracket we don't read. Never a half-built bracket."""
+    active = db.get_active_team(user["id"])
+    if not active:
+        raise HTTPException(400, "connect a league in Settings first")
+    if active.get("platform") == "espn":
+        return {"available": False, "reason": "Bracket unavailable for this league."}
+    try:
+        return _clean(bracket_layer.build_sleeper(active["league_id"], active.get("roster_id"), which=which))
+    except Exception as e:
+        raise _league_http_error(e, "load your playoff bracket")
+
+
 # --------------------------------------------------- lineup inputs (Start/Sit lineup advisor) ----
 def _lineup_inputs(result):
     """(slots, starter_ids, players_by_id) from a my_team() result."""
@@ -1982,6 +2004,26 @@ def api_league_trades(seen: str = Query("", description="comma-separated trade i
     for t in trades:
         t["is_new"] = t["id"] in new_ids
     return _clean({"trades": trades})
+
+
+@app.get("/api/league/overview")
+def api_league_overview(refresh: bool = Query(False, description="skip the 5-minute cache"), user=Depends(require_user)):
+    """Everything the My League tab shows for the user's active league (standings, playoff picture, power
+    rankings, teams, activity, weekly recap, trade look-back), built by engine/my_league.py. Sections the league's
+    platform can't supply come back as {available: false, reason}."""
+    active = db.get_active_team(user["id"])
+    if not active:
+        raise HTTPException(400, "connect a league in Settings first")
+    try:
+        if active.get("platform") == "espn":
+            espn_s2, swid = db.get_espn_secrets(user["id"])
+            league = espn_layer.get_league(active["league_id"], espn_layer.resolve_year(), espn_s2, swid)
+            data = my_league_layer.build_espn(active["league_id"], active.get("roster_id"), league, espn_s2, swid, force=refresh)
+        else:
+            data = my_league_layer.build_sleeper(active["league_id"], active.get("roster_id"), force=refresh)
+    except Exception as e:
+        raise _league_http_error(e, "load your league")
+    return _clean(data)
 
 
 # --------------------------------------------------------------------- draft ----
@@ -2095,6 +2137,71 @@ def api_trade_roster(roster_id: int = Query(...), scoring: Optional[dict] = Depe
     except Exception as e:
         raise _league_http_error(e, "load that roster")
     return _clean(result)
+
+
+# ------------------------------------------------------------ trade hub alerts ----
+trade_alerts_rate_limit = rate_limit("trade_alerts", limit=60, window_seconds=60)
+_TRADE_ALERT_NOTE = {
+    "sleeper": "Sleeper only shares trades once they are complete (proposed offers stay behind your Sleeper login, which "
+               "Lineup Lab never asks for). Alerts cover trades that went through in your league.",
+    "espn": "ESPN lists pending trades publicly, so offers that involve your team show up here as soon as they are proposed.",
+}
+
+
+def _is_missing_table(e):
+    """True only for 'the table does not exist' (Postgres 42P01; SQLite's wording in the in-memory test stand-in)."""
+    if getattr(e, "sqlstate", None) == "42P01":
+        return True
+    try:
+        from psycopg import errors as _pg_errors
+        if isinstance(e, _pg_errors.UndefinedTable):
+            return True
+    except ImportError:
+        pass
+    return type(e).__module__.startswith("sqlite3") and "no such table" in str(e)
+
+
+@app.get("/api/trade/alerts", dependencies=[Depends(trade_alerts_rate_limit)])
+def api_trade_alerts(user=Depends(require_user)):
+    """New trade events in the account's leagues, as Lineup Lab notifications. Polls the league feeds at most once
+    every SYNC_MIN_GAP seconds per account (the feeds are cached too); everything else reads the stored rows."""
+    try:
+        teams = db.list_connected_teams(user["id"])
+        if not teams:
+            return {"available": True, "unread": 0, "items": [], "note": None}
+        active = db.get_active_team(user["id"]) or teams[0]
+        ordered = [active] + [t for t in teams if t["id"] != active["id"]]
+        sync = trade_alerts_layer.sync_user(user["id"], ordered)
+        items = [trade_alerts_layer.public_item(r) for r in db.list_trade_notifications(user["id"])]
+        unread = db.count_unread_trade_notifications(user["id"])
+    except Exception as e:
+        if _is_missing_table(e):
+            # the trade_notifications migration is not applied yet: the app keeps working without alerts
+            print("[trade-alerts] unavailable: table missing")
+            return {"available": False, "unread": 0, "items": [], "note": None}
+        # anything else is a real failure: say so, and the client keeps what it last showed
+        print(f"[trade-alerts] failed: {type(e).__name__}: {e}")
+        raise HTTPException(503, "Couldn't load trade alerts right now.")
+    return _clean({"available": True, "unread": unread, "items": items,
+                   "active_league_id": str(active["league_id"]), "synced": sync["synced"], "new": sync["new"],
+                   "note": _TRADE_ALERT_NOTE.get(active.get("platform") or "sleeper")})
+
+
+class TradeAlertsReadRequest(BaseModel):
+    ids: Optional[List[int]] = None
+    all: bool = False
+
+
+@app.post("/api/trade/alerts/read", dependencies=[Depends(trade_alerts_rate_limit)])
+def api_trade_alerts_read(req: TradeAlertsReadRequest, user=Depends(require_user)):
+    if not req.all and not req.ids:
+        raise HTTPException(400, "say which alerts to mark read")
+    try:
+        changed = db.mark_trade_notifications_read(user["id"], None if req.all else req.ids)
+    except Exception as e:
+        print(f"[trade-alerts] couldn't mark read: {type(e).__name__}")
+        raise HTTPException(503, "Couldn't update alerts right now.")
+    return {"status": "ok", "changed": changed}
 
 
 # --------------------------------------------------------------------- news ----
@@ -2408,7 +2515,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "live-fx.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)
@@ -2417,6 +2524,11 @@ for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "
 @app.get("/style.css", include_in_schema=False)
 def _style_css():
     return FileResponse("static/style.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/league.css", include_in_schema=False)
+def _league_css():
+    return FileResponse("static/league.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/game-center.css", include_in_schema=False)
@@ -2550,6 +2662,14 @@ def play_daily(request: Request, date: Optional[str] = None):
     return _clean({"date": key, "today": daily_drive.today_et().isoformat(), "number": daily_drive.drive_number(key),
                    "share_url": f"{security.public_base_url(request.base_url)}/play?src={daily_drive.SHARE_SRC}",
                    "prompts": [daily_drive.public_view(p) for p in puzzle["prompts"]]})
+
+
+@app.get("/api/play/names", dependencies=[Depends(play_rate_limit)])
+def play_names(response: Response):
+    """Every player name the game can accept (not this prompt's answers), for the typing helper. Names only, most
+    known first. It is the same for everyone and changes only on a deploy, so browsers hold it for a day."""
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return {"names": dd_names.all_names()}
 
 
 @app.post("/api/play/check", dependencies=[Depends(play_rate_limit)])
@@ -2988,14 +3108,14 @@ def _play_field_js():
     return FileResponse("static/play-field.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/play-typeahead.js", include_in_schema=False)
+def _play_typeahead_js():
+    return FileResponse("static/play-typeahead.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/play-title.js", include_in_schema=False)
 def play_title_js():
     return FileResponse("static/play-title.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
-
-
-@app.get("/play-title-hd.js", include_in_schema=False)
-def play_title_hd_js():
-    return FileResponse("static/play-title-hd.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/play-vault.js", include_in_schema=False)

@@ -253,6 +253,17 @@ def get_users(league_id, force=False):
     return _cached_get(f"{SLEEPER_BASE}/league/{league_id}/users", f"users_{league_id}", JSON_TTL, force)
 
 
+BRACKET_TTL = 120   # a finished round settles within minutes; live scores come from the matchups feed instead
+
+
+def get_bracket(league_id, which="winners", force=False):
+    """Sleeper's own playoff bracket for a league: a list of {r, m, t1, t2, w, l, t1_from, t2_from, p}.
+    `which` is "winners" (the title bracket) or "losers" (the consolation bracket)."""
+    if which not in ("winners", "losers"):
+        raise ValueError("which must be winners or losers")
+    return _cached_get(f"{SLEEPER_BASE}/league/{league_id}/{which}_bracket", f"bracket_{which}_{league_id}", BRACKET_TTL, force)
+
+
 def get_nfl_state(force=False):
     """Sleeper's live 'what week is it' — the real NFL calendar, independent
     of which season our own stats engine has data for."""

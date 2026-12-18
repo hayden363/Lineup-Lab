@@ -21,16 +21,20 @@ class EaseOfUseMarkup(unittest.TestCase):
         self.html = read("static/index.html")
         self.js = read("static/app.js")
 
-    def test_bottom_nav_has_waivers_not_nfl_games(self):
+    def test_bottom_nav_has_live_and_waivers(self):
         nav = block(self.html, 'id="bottom-nav"', "</nav>")
         self.assertIn('data-go="waivers"', nav)
         self.assertIn("<span>Waivers</span>", nav)
-        self.assertNotIn('data-go="live"', nav)
-        self.assertNotIn("NFL Games</span>", nav)
-        # still reachable from the More drawer (the sidebar nav it opens)
+        # LIVE (the old "NFL Games") is a main tab on phones, carrying the red live dot
+        self.assertIn('data-go="live"', nav)
+        self.assertIn("<span>LIVE</span>", nav)
+        self.assertIn('id="bn-live-dot"', nav)
+        self.assertNotIn("NFL Games", nav)
+        # and at the top of the sidebar on desktop (right under the Daily Drive link)
         side = block(self.html, 'class="sidebar-nav"', '<div class="sidebar-middle">')
         self.assertIn('data-tab="live"', side)
-        self.assertIn('<span class="nav-label">NFL Games</span>', side)
+        self.assertIn('<span class="nav-label">LIVE</span>', side)
+        self.assertLess(side.index('data-tab="live"'), side.index('data-tab="myteam"'))
 
     def test_big_board_sits_below_the_decision_tabs(self):
         side = block(self.html, 'class="sidebar-nav"', '<div class="sidebar-middle">')

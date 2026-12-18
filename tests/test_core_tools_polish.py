@@ -105,7 +105,7 @@ class FailureCardsHaveTryAgain(unittest.TestCase):
 
     def test_every_weekly_tool_retries_in_place(self):
         self.assertIn("retryBox(e.message, runStartSit)", self.js)
-        self.assertIn("retryBox(e.message, runTrade)", self.js)
+        self.assertIn("retryBox(e.message, () => openTradeVerdict(ctx))", self.js)   # Analyze trade lands on the shared verdict screen
         self.assertIn("retryBox(e.message, () => loadWaivers())", self.js)
         self.assertIn("retryBox(e.message, () => loadTradeFinder(giveIds))", self.js)
         self.assertIn("retryBox(why, loadStartSitTab)", self.js)

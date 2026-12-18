@@ -154,10 +154,55 @@
     helmetGrads([["#2fd88f", "#0d8a54", "#06462b"], ["#f3f6fc", "#b4bfd6", "#5f6c8c"]]);
     function shell(hex) { return [mix(hex, "#ffffff", 0.45), hex, mix(hex, "#000000", 0.6)]; }
     var TU = null;     // the favorite-team skin, derived once by setTeam (null = the Lineup Lab default look)
-    // Players are drawn by play-field-hd.js (clean rounded athletes at the real pixel size) when it is loaded; drawSprite below is the plain-shape fallback.
-    var HD = window.DDFieldHD || null, HEN = { TU: null, HG: HG, font: FONT }, HA = null;
-    var rnd = rng(7), A = { S: S, L: L, XS: XS, pj: pj, font: FONT, size: function () { return [W, H, dpr]; } }, grainP = null;
-    function hdEv(n, o) { if (HD) HD.ev(n, o || {}, A); }
+    // Pixel-art players in a modern scene: each player is drawn small on its own sprite canvas, outlined 1px, then
+    // blitted up with smoothing off so the pixels stay crisp. The field, lights, ball and effects stay smooth.
+    var PIX = false, PXC = null, PXX = null, OLC = null, OLX = null, PXN = 112, PXO = [56, 94], PXCOLS = 6, PXCELL = 114;
+    var GLY = ["111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001010010010", "111101111101111", "111101111001111"];
+    function pixNum(str, cx, cy, fg, bg) {      // 3x5 pixel digits, with a 1px drop outline
+      var m = ctx.getTransform(), ax = m.a * cx + m.c * cy + m.e, ay = m.b * cx + m.d * cy + m.f;     // snap to whole sprite pixels, upright
+      var n = str.length, x0 = Math.round(ax - (n * 4 - 1) / 2), y0 = Math.round(ay - 2.5), pass, i, j, g;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (pass = 0; pass < 2; pass++) {
+        ctx.fillStyle = pass ? fg : bg;
+        for (i = 0; i < n; i++) { g = GLY[str.charCodeAt(i) - 48]; if (!g) continue; for (j = 0; j < 15; j++) if (g[j] === "1") ctx.fillRect(x0 + i * 4 + (j % 3) + (pass ? 0 : 1), y0 + ((j / 3) | 0) + (pass ? 0 : 1), 1, 1); }
+      }
+      ctx.restore();
+    }
+    // Every player is drawn once per frame into one shared sheet, outlined in one pass, then stamped onto the field. (Building
+    // each player on his own scratch canvas made the browser copy that canvas about 20 times a frame, the main cause of lag.)
+    function bakeSprites() {
+      var i, e, k, kp, cx, cy, ox = PXO[0], oy = PXO[1], main = ctx, rows = Math.ceil(E.length / PXCOLS), sw = PXCOLS * PXCELL, sh = rows * PXCELL;
+      if (!PXC) {
+        PXC = document.createElement("canvas"); PXC.width = sw; PXC.height = sh; PXX = PXC.getContext("2d");
+        OLC = document.createElement("canvas"); OLC.width = sw; OLC.height = sh; OLX = OLC.getContext("2d");
+      }
+      PXX.setTransform(1, 0, 0, 1, 0, 0); PXX.clearRect(0, 0, sw, sh);
+      ctx = PXX; PIX = true;
+      try {
+        for (i = 0; i < E.length; i++) {
+          e = E[i]; pj(e.wx, e.wy);
+          if (!(PR.y > -80 && PR.y < H + 120)) continue;
+          k = ksz(PR.s); kp = Math.min(0.8, k); cx = (i % PXCOLS) * PXCELL + 1; cy = ((i / PXCOLS) | 0) * PXCELL + 1; e.cx = cx; e.cy = cy;
+          ctx.save(); ctx.beginPath(); ctx.rect(cx, cy, PXN, PXN); ctx.clip(); ctx.translate(cx, cy);
+          drawSprite(e, ox, oy, kp);
+          ctx.restore();
+        }
+      } finally { ctx = main; PIX = false; }
+      OLX.globalCompositeOperation = "source-over"; OLX.clearRect(0, 0, sw, sh);
+      OLX.drawImage(PXC, -1, 0); OLX.drawImage(PXC, 1, 0); OLX.drawImage(PXC, 0, -1); OLX.drawImage(PXC, 0, 1);
+      OLX.globalCompositeOperation = "source-in"; OLX.fillStyle = "#05080f"; OLX.fillRect(0, 0, sw, sh);
+      OLX.globalCompositeOperation = "source-over"; OLX.drawImage(PXC, 0, 0);
+    }
+    function drawPix(e, sx, sy, k) {
+      var kp = Math.min(0.8, k), sc = k / kp, ox = PXO[0], oy = PXO[1];
+      e.hsx = sx + (e.hsx - ox) * sc; e.hsy = sy + (e.hsy - oy) * sc;          // the ball is pinned to the hand on screen
+      var wb = e.t === "ol" || e.t === "dl" ? 1.1 : 1, shs = 1 - Math.min(0.5, e.z / 36);                 // ground shadow, snapped to whole pixels
+      ctx.fillStyle = "rgba(0,0,0,0.38)"; ctx.fillRect(Math.round(sx - 7 * k * wb * shs), Math.round(sy - 1.6 * k * shs), Math.round(14 * k * wb * shs), Math.max(2, Math.round(3.4 * k * shs)));
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(OLC, e.cx, e.cy, PXN, PXN, Math.round(sx - ox * sc), Math.round(sy - oy * sc), PXN * sc, PXN * sc);
+      ctx.imageSmoothingEnabled = true;
+    }
+    var rnd = rng(7);
 
     FORM.forEach(function (f, i) {
       var e = { k: f.k, t: f.t, team: f.o ? "o" : "d", n: f.n, ix: f.x, iy: f.y, wx: f.x, wy: f.y, rx: f.x, ry: f.y, px: f.x, py: f.y, z: 0, rot: 0, sxs: 1, sys: 1, arms: "idle", aq: 0, cq: 0, ov: 0, cr: 0, amp: 1, tapL: 0, tapR: 0, lvl: 1, hsx: 0, hsy: 0, run: false, back: !!f.o, vy: 0, phase: i * 1.7, skin: SKINS[i % SKINS.length], bob: i * 0.9 };
@@ -333,12 +378,12 @@
         catchFx(ti, cx, cy, p.color);
         if (ti >= 5) shake(ti === 5 ? 7 : 6, 0.55);
         if (ti >= 5) flash(p.color, 0.3, 0.45); else if (ti >= 3) flash(p.color, 0.14, 0.3);
-        if (ti >= 4) { S.cboost = 1; S.cb0 = S.time; hdEv("flare", { color: p.color }); if (ti >= 5) hdEv("sweep", {}); }
+        if (ti >= 4) { S.cboost = 1; S.cb0 = S.time; }
       });
       ev(t, ty, "tackle", function () {
         S.losLine = p.L1;
         if (!p.score) { dust(p.end.x, L0 + p.end.y, 6 + ti * 2); turf(p.end.x, L0 + p.end.y, 4 + ti * 2); if (ti >= 5) shake(3, 0.2); flash("#ffffff", 0.08, 0.2); addRing(p.end.x, L0 + p.end.y, "#ffffff", 0.55); }
-        else { burst(p.end.x, L0 + p.end.y, "#ffd36a", 36); flash("#ffab1a", 0.35, 0.6); S.cboost = 1; S.cb0 = S.time; confetti(110); hdEv("pyro"); hdEv("flare", { color: "#ffd36a" }); }
+        else { burst(p.end.x, L0 + p.end.y, "#ffd36a", 36); flash("#ffab1a", 0.35, 0.6); S.cboost = 1; S.cb0 = S.time; confetti(110); }
       });
       if (ti === 6) {
         ev(t, ty + 0.12, "fw1", function () { firework(0.28, 0.2, "#ffd36a"); });
@@ -478,9 +523,8 @@
         for (x = rr() * step; x < W; x += step * (0.85 + rr() * 0.4)) {
           var q = rr(); c = TU ? (q < 0.42 ? TU.crowd[0] : q < 0.6 ? TU.crowd[1] : q < 0.7 ? "120,130,150" : q < 0.8 ? TU.crowd[2] : q < 0.9 ? "255,205,140" : "235,240,255")
             : q < 0.3 ? "70,92,140" : q < 0.5 ? "120,130,150" : q < 0.66 ? "25,224,138" : q < 0.8 ? "255,205,140" : "235,240,255";
-          var ca = (0.22 + rr() * 0.4).toFixed(2), ha = (0.25 + rr() * 0.3).toFixed(2);
-          if (HD) HD.fan(b, x, y, ds, "rgba(" + c + "," + ca + ")", "rgba(255,226,196," + ha + ")");
-          else { b.fillStyle = "rgba(" + c + "," + ca + ")"; b.fillRect(x, y, ds, ds * 1.05); b.fillStyle = "rgba(255,226,196," + ha + ")"; b.fillRect(x + ds * 0.18, y - ds * 0.62, ds * 0.64, ds * 0.6); }
+          b.fillStyle = "rgba(" + c + "," + (0.22 + rr() * 0.4).toFixed(2) + ")"; b.fillRect(x, y, ds, ds * 1.05);
+          b.fillStyle = "rgba(255,226,196," + (0.25 + rr() * 0.3).toFixed(2) + ")"; b.fillRect(x + ds * 0.18, y - ds * 0.62, ds * 0.64, ds * 0.6);
         }
       }
       for (i = 1; i < 6; i++) { b.fillStyle = "rgba(0,0,0,0.3)"; b.fillRect(W * i / 6, 0, 1.4 * u, bandH - wallH); }             // aisle gaps
@@ -521,10 +565,10 @@
       litCv = Lq.c;
       // soft pool of light and a flare sprite (white, tinted by use)
       var G = mk(128, 128), gx = G.x, gg = gx.createRadialGradient(64, 64, 0, 64, 64, 64); gg.addColorStop(0, "rgba(255,255,255,1)"); gg.addColorStop(0.25, "rgba(255,255,255,0.35)"); gg.addColorStop(1, "rgba(255,255,255,0)"); gx.fillStyle = gg; gx.fillRect(0, 0, 128, 128); glowCv = G.c;
-      var Sn = mk(4, 4); Sn.x.fillStyle = "rgba(0,0,0,0.5)"; Sn.x.fillRect(0, 0, 4, 1); scanPat = ctx.createPattern(Sn.c, "repeat"); if (HD) { grainP = ctx.createPattern(HD.grain(dpr), "repeat"); if (grainP.setTransform) grainP.setTransform(new DOMMatrix().scale(1 / dpr)); }
+      var Sn = mk(4, 4); Sn.x.fillStyle = "rgba(0,0,0,0.5)"; Sn.x.fillRect(0, 0, 4, 1); scanPat = ctx.createPattern(Sn.c, "repeat");
       vignette = ctx.createRadialGradient(W / 2, H * 0.5, Math.min(W, H) * 0.34, W / 2, H * 0.5, Math.max(W, H) * 0.8); vignette.addColorStop(0, "rgba(0,0,0,0)"); vignette.addColorStop(1, "rgba(0,0,0,0.66)");
       fogG = ctx.createLinearGradient(0, 0, 0, H * 0.5); fogG.addColorStop(0, "rgba(6,12,24,0.78)"); fogG.addColorStop(0.55, "rgba(8,18,34,0.3)"); fogG.addColorStop(1, "rgba(8,18,34,0)");
-      var n = HD ? 1 : Math.max(2, Math.round(dpr * 1.5)), sc = document.createElement("canvas"); LR = dpr / n; sc.width = Math.round(W * LR); sc.height = Math.round(H * LR); sceneC = { c: sc, x: sc.getContext("2d") }; SK[8] = 0;
+      var n = Math.max(2, Math.round(dpr * 1.5)), sc = document.createElement("canvas"); LR = dpr / n; sc.width = Math.round(W * LR); sc.height = Math.round(H * LR); sceneC = { c: sc, x: sc.getContext("2d") }; SK[8] = 0;
     }
 
     // ---------------------------------------------------------------- the field
@@ -637,7 +681,6 @@
       ctx.lineCap = "butt"; ctx.strokeStyle = "rgba(255,255,255," + (TU && !TU.grass ? 0.02 : 0.05) + ")"; ctx.lineWidth = 2.6 * L.u; ctx.beginPath();
       for (i = -XS + 1.1; i < XS; i += 2.2) wline(i, 0, i, 100);
       ctx.stroke();
-      if (grainP) { ctx.save(); quad(-10, 110, -XS, XS); ctx.clip(); ctx.globalAlpha = 0.9; ctx.fillStyle = grainP; ctx.fillRect(-W, -H, 3 * W, 3 * H); ctx.restore(); }
       if (TU) { endZone(-10, 0, TU.ez, TU.ezBand); endZone(100, 110, TU.ez, TU.ezBand); }
       else { endZone(-10, 0, "#0a3d4c", "#19e08a"); endZone(100, 110, "#5a4511", "#ffcf6b"); }
       // light pools (world anchored)
@@ -691,7 +734,6 @@
       drawMarker(S.losLine, "#3da5ff", 1, false);
       var pa = 1 + 0.8 * Math.max(0, 1 - (S.time - S.fdPulse) / 0.7);
       drawMarker(S.fd, S.fdGreen ? "#2cf29a" : "#ffd60a", pa, true);
-      if (HD) HD.after(ctx, A);
     }
     function drawMarker(wy, col, pw, dashed) {
       if (wy < -10 || wy > 110) return;
@@ -754,7 +796,7 @@
       if (TU) { var u = off ? TU.o : TU.d; jersey = u.jersey; trim = u.trim; pants = u.pants; sock = u.sock; num = u.num; glove = u.glove; nstroke = u.nstroke; stripe = u.stripe; }
       var ph = e.phase, sw = e.run ? Math.sin(ph) * e.amp : 0, bob = e.run ? -Math.abs(Math.sin(ph)) * 1.1 * k * e.amp : 0, cr = e.cr * 2.6, hipY = -10 + cr;
       // ground shadow
-      { ctx.fillStyle = "rgba(0,0,0,0.4)"; var shs = 1 - Math.min(0.5, e.z / 36); ctx.fillRect(sx - 7.6 * k * wb * shs, sy - 1.6 * k * shs, 15.2 * k * wb * shs, 3.6 * k * shs); }
+      if (!PIX) { ctx.fillStyle = "rgba(0,0,0,0.4)"; var shs = 1 - Math.min(0.5, e.z / 36); ctx.fillRect(sx - 7.6 * k * wb * shs, sy - 1.6 * k * shs, 15.2 * k * wb * shs, 3.6 * k * shs); }
       ctx.save(); ctx.translate(sx, sy - e.z * k); if (e.rot) ctx.rotate(e.rot); if (e.sxs !== 1 || e.sys !== 1) ctx.scale(e.sxs, e.sys);
       // legs (run cycle: alternating lift, knee drive) + stance spread
       var lL = Math.max(0, sw) * 3.6 + e.tapL * 3, lR = Math.max(0, -sw) * 3.6 + e.tapR * 3, spr = e.cr * 1.9;
@@ -771,7 +813,8 @@
       ctx.fillStyle = "rgba(0,0,0,0.16)"; ctx.fillRect(2.2 * wb * k, -18 * k, 3.4 * wb * k, 7.2 * k);
       ctx.fillStyle = trim; ctx.fillRect(-5.6 * wb * k, -11.6 * k, 11.2 * wb * k, 1.1 * k);
       var label = String(e.n), nsz = (qb ? 9.8 : ty0 === "ol" || ty0 === "dl" ? 7.2 : 8) * k, ny = -14.4 * k;
-      { ctx.font = "800 " + nsz.toFixed(1) + "px " + FONT; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 1.8 * k; ctx.strokeStyle = nstroke; ctx.strokeText(label, 0, ny); ctx.fillStyle = num; ctx.fillText(label, 0, ny); }
+      if (PIX) pixNum(label, 0, ny, num, nstroke);
+      else { ctx.font = "800 " + nsz.toFixed(1) + "px " + FONT; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.lineJoin = "round"; ctx.lineWidth = 1.8 * k; ctx.strokeStyle = nstroke; ctx.strokeText(label, 0, ny); ctx.fillStyle = num; ctx.fillText(label, 0, ny); }
       if (!back) { limb(-ax, ay, HDS[0] * k, HDS[1] * k, -1, k, jersey, skin, glove, wb); limb(ax, ay, HDS[2] * k, HDS[3] * k, 1, k, jersey, skin, glove, wb); }
       // hand position on screen (the ball is pinned to it)
       var hxl = HDS[2] * k * e.sxs, hyl = HDS[3] * k * e.sys + (bob + cr * k) * e.sys, cs = e.rot ? Math.cos(e.rot) : 1, sn = e.rot ? Math.sin(e.rot) : 0;
@@ -854,10 +897,10 @@
       for (i = 0; i < E.length; i++) { IT[n].y = E[i].wy; IT[n].e = E[i]; n++; }
       if (!air) { IT[n].y = (owner ? owner.wy : g.y) - 0.02; IT[n].e = null; n++; }
       for (i = 1; i < n; i++) { var it = IT[i], j = i - 1; while (j >= 0 && IT[j].y < it.y) { IT[j + 1] = IT[j]; j--; } IT[j + 1] = it; }
-      HEN.TU = TU;
+      bakeSprites();
       for (i = 0; i < n; i++) {
         e = IT[i].e;
-        if (e) { pj(e.wx, e.wy); if (PR.y > -80 && PR.y < H + 120) { if (HD) { hands(e); HD.draw(ctx, e, PR.x, PR.y, ksz(PR.s), HDS, HEN); } else drawSprite(e, PR.x, PR.y, ksz(PR.s)); } }
+        if (e) { pj(e.wx, e.wy); if (PR.y > -80 && PR.y < H + 120) drawPix(e, PR.x, PR.y, ksz(PR.s)); }
         else drawBall(owner);
       }
       drawTrail();
@@ -931,7 +974,7 @@
       var b = S.bars; if (b < 0.01) return;
       var bh = H * 0.085 * b, u = L.u;
       ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh);
-      if (!HD) { ctx.globalAlpha = 0.4 * b; ctx.fillStyle = scanPat; ctx.fillRect(0, 0, W, H); } ctx.globalAlpha = 0.5 * b; ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
+      ctx.globalAlpha = 0.4 * b; ctx.fillStyle = scanPat; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 0.5 * b; ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
       if (b > 0.5 && P && P.color) {
         var by = H - bh, x = 14 * u, a = (b - 0.5) * 2, hgt = 22 * u, yy = by - hgt - 10 * u, lab = P.label || "";
         ctx.font = "800 " + (13 * u).toFixed(1) + "px " + FONT; var w1 = ctx.measureText("INSTANT REPLAY").width, w2 = ctx.measureText(lab).width, bw = 28 * u + w1 + 14 * u + w2 + 14 * u;
@@ -956,14 +999,14 @@
         // broadcast camera: follow the ball (or the receiver's feet), push in toward screen centre as the zoom grows
         pj(g.x, g.y); var kk = ksz(PR.s), fx = PR.x, fy = PR.y - g.h * kk * (1 - S.fLow), bl = z > 1 ? clamp((z - 1) / 0.5, 0, 1) * 0.9 : 0;
         var tx = fx + (W / 2 - fx) * bl + ox, ty = fy + (H * 0.47 - fy) * bl + oy;
-        S.fcx = tx; S.fcy = ty; lowScene(tx, ty, z, fx, fy); SK[8] = 0; blitScene();
+        lowScene(tx, ty, z, fx, fy); SK[8] = 0; blitScene();
         ctx.translate(tx, ty); ctx.scale(z, z); ctx.translate(-fx, -fy);
       } else { if (sceneStale()) lowScene(); blitScene(); }
       drawCrowdFlashes(); drawEntities(); drawFx();
       ctx.restore();
       ctx.fillStyle = vignette; ctx.fillRect(0, 0, W, H);
       if (S.sackF > 0.01) { ctx.globalAlpha = 0.7 * S.sackF; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
-      drawBars(); drawScreenFx(); if (HD) HD.fx(ctx, A, dpr); drawRuler();
+      drawBars(); drawScreenFx(); drawRuler();
       var f = S.flash;
       if (f) { var fa = (t - f.t0) / f.dur; if (fa >= 1) S.flash = null; else { ctx.globalAlpha = f.a * (1 - fa) * (1 - fa); ctx.fillStyle = f.c; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; } }
       if (S.fade > 0.003) { ctx.globalAlpha = S.fade; ctx.fillStyle = "#03050a"; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
@@ -975,7 +1018,7 @@
       if (z) { ctx.translate(tx, ty); ctx.scale(z, z); ctx.translate(-fx, -fy); }
       drawScene(); ctx = main;
     }
-    function blitScene() { if (HD) { ctx.drawImage(sceneC.c, 0, 0, W, H); return; } ctx.imageSmoothingEnabled = false; ctx.drawImage(sceneC.c, 0, 0, W, H); ctx.imageSmoothingEnabled = true; }
+    function blitScene() { ctx.imageSmoothingEnabled = false; ctx.drawImage(sceneC.c, 0, 0, W, H); ctx.imageSmoothingEnabled = true; }
     function sceneStale() {
       var K = SK, pulse = S.time - S.fdPulse < 0.8;
       if (!pulse && K[0] === S.cam && K[1] === S.los && K[2] === S.losLine && K[3] === S.fd && K[4] === (S.fdGreen ? 1 : 0) && K[5] === W && K[6] === H && K[7] === L.ay && K[8] === 1) return false;
@@ -983,7 +1026,7 @@
       return true;
     }
     // ---------------------------------------------------------------- the loop
-    function movingNow() { return !!((HD && HD.live()) || P || R || S.anyFx || S.flash || S.shake || S.bars > 0.01 || S.fade > 0.003 || S.fade !== S.fadeTarget); }
+    function movingNow() { return !!(P || R || S.anyFx || S.flash || S.shake || S.bars > 0.01 || S.fade > 0.003 || S.fade !== S.fadeTarget); }
     function playRate(p, dt) {          // slow motion around the big catch, plus a brief freeze frame
       var r = 1;
       if (p.slowAmt) { r = 1 - p.slowAmt * sstep((p.t - (p.tc - 0.35)) / 0.15) * (1 - sstep((p.t - (p.tc + 0.15)) / 0.15)); }

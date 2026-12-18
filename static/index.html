@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/game-center.css">
   <link rel="stylesheet" href="/mockdraft.css">
+  <link rel="stylesheet" href="/league.css">
 </head>
 <body class="auth-pending">
   <div class="bg-grid"></div>
@@ -94,52 +95,57 @@
       <!-- The Daily Drive is its own page (/play), not a tab: a plain link, so the tab router ignores it. First in the list (owner
            2026-11-17); app.js adds .fresh (a soft halo) until today's drive is played. -->
       <a class="nav-item nav-play" id="nav-play" href="/play">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="10" cy="10" rx="7" ry="4.2" transform="rotate(-35 10 10)"/><path d="M7.4 12.6l5.2-5.2M9 8.6l1 1M10.6 10.2l1 1"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="5.2" transform="rotate(-35 12 12)"/><path d="M8.8 15.2l6.4-6.4M10.6 11l1.2 1.2M12.6 13l-1.2-1.2"/></svg></span>
         <span class="nav-label">The Daily Drive</span>
       </a>
+      <!-- LIVE (the NFL games tab) is a main, top-level item, right under the Daily Drive. -->
+      <button class="nav-item" data-tab="live">
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M12 8v5M7 9.5h2.5M7 12.5h2.5M14.5 9.5H17M14.5 12.5H17M9 20.5h6M12 16.5v4"/></svg></span>
+        <span class="nav-label">LIVE</span><span class="nav-live-dot" id="nav-live-dot" hidden></span>
+      </button>
       <button class="nav-item active" data-tab="myteam">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5l6 2.2v4.4c0 4-2.6 6.6-6 8.4-3.4-1.8-6-4.4-6-8.4V4.7z"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 2.8v5.6c0 4.4-3.1 7.6-7.5 9.6-4.4-2-7.5-5.2-7.5-9.6V5.8z"/><path d="M8.8 12.6L12 9.4l3.2 3.2"/></svg></span>
         <span class="nav-label">My Team</span>
       </button>
-      <button class="nav-item" data-tab="live">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="4.5" width="15" height="11" rx="2"/><path d="M2.5 10h15M10 4.5v11"/><circle cx="10" cy="10" r="1.6"/></svg></span>
-        <span class="nav-label">NFL Games</span><span class="nav-live-dot" id="nav-live-dot" hidden></span>
+      <button class="nav-item" data-tab="league">
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 4h9v5a4.5 4.5 0 0 1-9 0z"/><path d="M7.5 6H4.5c0 2.6 1.2 4 3.4 4.4M16.5 6h3c0 2.6-1.2 4-3.4 4.4M12 13.5V17M10 17h4M8.5 20.5h7"/></svg></span>
+        <span class="nav-label">My League</span>
       </button>
       <button class="nav-item" data-tab="startsit">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5l-3 3 3 3M3 8h9M14 12l3 3-3 3M17 15H8"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13M13.5 4.5L17 8l-3.5 3.5M20 16H7M10.5 12.5L7 16l3.5 3.5"/></svg></span>
         <span class="nav-label">Start/Sit</span>
       </button>
       <button class="nav-item" data-tab="trade">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3l3 3-3 3M16 6H4M7 17l-3-3 3-3M4 14h12"/></svg></span>
-        <span class="nav-label">Trade</span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V6M3.5 9.5L7 6l3.5 3.5M17 4v14M13.5 14.5L17 18l3.5-3.5"/></svg></span>
+        <span class="nav-label">Trade</span><span class="nav-badge" id="nav-trade-badge" hidden></span>
       </button>
       <button class="nav-item" data-tab="waivers">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14l5-5 3 3 6-6M12 6h5v5"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 18.5L9 12.8l3.4 3L20 7.5M15 7.5h5v5"/><path d="M3.5 21h17" opacity=".45"/></svg></span>
         <span class="nav-label">Waivers</span>
       </button>
       <button class="nav-item" data-tab="board">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9M10 16V4M16 16v-6"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"/><circle cx="19" cy="14.5" r="1.3" fill="currentColor" stroke="none"/></svg></span>
         <span class="nav-label">Big Board</span>
       </button>
       <!-- Shown by app.js once a league is connected (the live draft board reads that league's draft). -->
       <button class="nav-item" data-tab="draft" id="nav-draft" style="display:none">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3.5" width="14" height="13" rx="1.5"/><path d="M3 8h14M8 8v8.5M12.5 8v8.5"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9.5h18M9 9.5V20M15 9.5V20"/></svg></span>
         <span class="nav-label">Draft Board</span>
       </button>
       <button class="nav-item" data-tab="mockdraft">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3.5" width="12" height="14" rx="1.5"/><path d="M8 2.5h4v2H8zM7 9h6M7 12h6M7 15h3"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 3h6v3H9zM8.5 11h7M8.5 14.5h7M8.5 18h4"/></svg></span>
         <span class="nav-label">NFL Mock Draft</span>
       </button>
       <button class="nav-item" data-tab="news">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M6 7.5h8M6 10.5h8M6 13.5h5"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="13" height="16" rx="2"/><path d="M17 8h3v9.5a2.5 2.5 0 0 1-5 0M7.5 8.5h6M7.5 12h6M7.5 15.5h3"/></svg></span>
         <span class="nav-label">News</span>
       </button>
       <button class="nav-item" data-tab="stats">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16V9M10 16V4M16 16v-5"/><path d="M2.5 16.5h15"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4v16h16"/><path d="M8 15l3-4 3 2 5-6"/><circle cx="19" cy="7" r="1.2" fill="currentColor" stroke="none"/></svg></span>
         <span class="nav-label">Stats</span>
       </button>
       <button class="nav-item" data-tab="chat">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H9l-4 3v-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5h14a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 19 17h-7l-4.5 3.5V17H5a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 5 5z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" stroke-width="2.4"/></svg></span>
         <span class="nav-label">League Chat</span>
       </button>
     </div>
@@ -155,8 +161,12 @@
     </div>
 
     <div class="sidebar-bottom">
+      <a class="nav-item nav-yt" href="https://www.youtube.com/@Lineup_Lab_App" target="_blank" rel="noopener" aria-label="Lineup Lab on YouTube">
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3.5"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg></span>
+        <span class="nav-label">Watch on YouTube</span>
+      </a>
       <button class="nav-item" data-tab="settings">
-        <span class="nav-icon"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.8v2M10 15.2v2M4.2 5.2l1.4 1.4M14.4 13.4l1.4 1.4M2.8 10h2M15.2 10h2M4.2 14.8l1.4-1.4M14.4 6.6l1.4-1.4"/></svg></span>
+        <span class="nav-icon"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></span>
         <span class="nav-label">Settings</span>
       </button>
       <button class="sidebar-profile" id="account-btn">
@@ -202,6 +212,7 @@
         <h1>My Team</h1>
         <p>Your synced roster, this week's real opponent, and the full league schedule.</p>
       </div>
+      <div class="trade-banner" data-trade-banner hidden></div>
       <div id="myteam-gate" class="gate-card" style="display:none">
         <div class="gate-icon">⬢</div>
         <div class="gate-title">Sync your league to see your team</div>
@@ -236,7 +247,7 @@
 
     <section id="tab-live" style="display:none">
       <div class="page-header">
-        <h1>NFL Games</h1>
+        <h1>LIVE</h1>
         <p id="live-hint">Every game this week. Tap one for the full stadium view.</p>
       </div>
       <div id="live-filters" class="lv-filters" role="group" aria-label="Filter games"></div>
@@ -304,10 +315,30 @@
       <div class="page-header">
         <h1>Trade</h1>
       </div>
-      <div id="trade-tabs" class="ll-segments" role="group" aria-label="Trade tool" hidden>
-        <button type="button" aria-controls="trade-finder-block" aria-pressed="true" data-tool="finder">Trade Finder</button>
-        <button type="button" aria-controls="trade-analyzer-body" aria-pressed="false" data-tool="builder">Build a Trade</button>
+      <!-- TRADE HUB: three entry points, one shared verdict screen (#trade-verdict) -->
+      <div id="trade-tabs" class="th-entries" role="group" aria-label="Trade tool" hidden>
+        <button type="button" class="th-entry" aria-controls="trade-analyzer-body" aria-pressed="false" data-tool="builder">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h6"/><path d="M17 14l2 2 3-4"/></svg>
+          <span class="th-entry-t">Analyze a trade</span><span class="th-entry-s">Build both sides, or enter one you were sent</span></button>
+        <button type="button" class="th-entry" aria-controls="trade-finder-block" aria-pressed="true" data-tool="finder">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5M8 10.5h5M10.5 8v5"/></svg>
+          <span class="th-entry-t">Find a trade</span><span class="th-entry-s">Offers that help both lineups</span></button>
+        <button type="button" class="th-entry" aria-controls="trade-activity-block" aria-pressed="false" data-tool="activity">
+          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
+          <span class="th-entry-t">Trade activity</span><span class="th-entry-s">League trades and offers involving you</span>
+          <span class="th-badge" id="trade-activity-badge" hidden></span></button>
       </div>
+      <div id="trade-activity-block" style="display:none">
+        <div class="th-activity-head">
+          <div><h2>Trade activity</h2><p class="muted" id="trade-activity-note"></p></div>
+          <div class="th-activity-actions">
+            <button type="button" class="secondary-btn" id="trade-enter-sent">Enter a trade you were sent</button>
+            <button type="button" class="secondary-btn" id="trade-mark-read" hidden>Mark all read</button>
+          </div>
+        </div>
+        <div id="trade-activity-list"></div>
+      </div>
+      <div id="trade-verdict" hidden aria-live="polite"></div>
       <div id="trade-finder-block" style="display:none">
         <details class="tf-choose"><summary>Choose players to offer <span id="shop-count"></span></summary>
         <div class="hint">Pick one or two players to include in every offer. Leave blank to search your whole roster.</div>
@@ -327,11 +358,22 @@
       </div>
       <div id="trade-analyzer-body" style="display:none">
         <label class="ll-filter">Trade partner <select id="trade-opponent-select" aria-label="Trade partner"></select></label>
+        <div class="th-quick" id="trade-quick">
+          <div class="th-quick-t">Got an offer from a friend? Type the players.</div>
+          <div class="th-quick-row">
+            <label>They want from you<input id="trade-quick-a" list="trade-quick-a-list" autocomplete="off" placeholder="Your player" aria-label="Player you would send"></label>
+            <label>They are offering<input id="trade-quick-b" list="trade-quick-b-list" autocomplete="off" placeholder="Their player" aria-label="Player you would receive"></label>
+          </div>
+          <datalist id="trade-quick-a-list"></datalist><datalist id="trade-quick-b-list"></datalist>
+        </div>
         <div class="trade-package" aria-live="polite">
           <div><h3>You send</h3><div class="chip-row" id="trade-a-chips"></div></div>
           <div><h3>You receive</h3><div class="chip-row" id="trade-b-chips"></div></div>
         </div>
-        <button class="primary-btn" id="trade-analyze" disabled>Analyze trade</button>
+        <div class="th-actions">
+          <button class="primary-btn" id="trade-analyze" disabled>Analyze trade</button>
+          <button type="button" class="secondary-btn" id="trade-find-match" disabled title="Lock the players you want to give or get (up to two each) and the finder completes the deal">Find a match</button>
+        </div>
         <div class="ll-segments" id="trade-sides" role="group" aria-label="Choose roster">
           <button type="button" data-side="a" aria-controls="trade-a-roster" aria-pressed="true">Your roster</button>
           <button type="button" data-side="b" aria-controls="trade-b-roster" aria-pressed="false">Partner roster</button>
@@ -422,6 +464,15 @@
         <p>Talk with the other people in your Sleeper league who joined Lineup Lab.</p>
       </div>
       <div id="chat-body"></div>
+    </section>
+
+    <section id="tab-league" style="display:none">
+      <div class="page-header">
+        <h1>My League</h1>
+        <p>Standings, the playoff picture, power rankings and every trade in your league.</p>
+      </div>
+      <div class="trade-banner" data-trade-banner hidden></div>
+      <div id="league-root"></div>
     </section>
 
     <section id="tab-stats" style="display:none">
@@ -548,16 +599,17 @@
       </div>
     </section>
 
-    <div class="footer-note">Data: nflverse / nfl_data_py · Next Gen Stats · ESPN &amp; CBS RSS · Not affiliated with the NFL, PFF, or WalterFootball. · <a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="mailto:lineuplabfootball@gmail.com">Contact</a></div>
+    <div class="footer-note">Data: nflverse / nfl_data_py · Next Gen Stats · ESPN &amp; CBS RSS · Not affiliated with the NFL, PFF, or WalterFootball. · <a href="/legal/terms">Terms</a> · <a href="/legal/privacy">Privacy</a> · <a href="mailto:lineuplabfootball@gmail.com">Contact</a> · <a href="https://www.youtube.com/@Lineup_Lab_App" target="_blank" rel="noopener">YouTube</a></div>
   </div>
 
   <nav id="bottom-nav" aria-label="Main tabs">
-    <button type="button" data-go="myteam"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5l6 2.2v4.6c0 3.6-2.4 6.3-6 8.2-3.6-1.9-6-4.6-6-8.2V4.7z"/></svg><span>My Team</span></button>
-    <button type="button" data-go="waivers"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14l5-5 3 3 6-6M12 6h5v5"/></svg><span>Waivers</span></button>
-    <button type="button" data-go="startsit"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5l-3 3 3 3M3 8h9M14 12l3 3-3 3M17 15H8"/></svg><span>Start/Sit</span></button>
-    <button type="button" data-go="trade"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 4l3 3-3 3M16 7H4M7 16l-3-3 3-3M4 13h12"/></svg><span>Trade</span></button>
-    <!-- NFL Games lives in the More drawer (the sidebar); its live dot rides on More. -->
-    <button type="button" id="bn-more"><svg viewBox="0 0 20 20" fill="currentColor"><circle cx="4.5" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="15.5" cy="10" r="1.6"/></svg><span>More</span><i class="bn-live-dot" id="bn-live-dot" hidden></i></button>
+    <button type="button" data-go="myteam"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7.5 2.8v5.6c0 4.4-3.1 7.6-7.5 9.6-4.4-2-7.5-5.2-7.5-9.6V5.8z"/><path d="M8.8 12.6L12 9.4l3.2 3.2"/></svg><span>My Team</span></button>
+    <!-- LIVE is a main tab (it carries the red live dot when games are on); More holds the rest of the sidebar. -->
+    <button type="button" data-go="live"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M12 8v5M7 9.5h2.5M7 12.5h2.5M14.5 9.5H17M14.5 12.5H17M9 20.5h6M12 16.5v4"/></svg><span>LIVE</span><i class="bn-live-dot" id="bn-live-dot" hidden></i></button>
+    <button type="button" data-go="waivers"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 18.5L9 12.8l3.4 3L20 7.5M15 7.5h5v5"/><path d="M3.5 21h17" opacity=".45"/></svg><span>Waivers</span></button>
+    <button type="button" data-go="startsit"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13M13.5 4.5L17 8l-3.5 3.5M20 16H7M10.5 12.5L7 16l3.5 3.5"/></svg><span>Start/Sit</span></button>
+    <button type="button" data-go="trade"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V6M3.5 9.5L7 6l3.5 3.5M17 4v14M13.5 14.5L17 18l3.5-3.5"/></svg><span>Trade</span><i class="bn-badge" id="bn-trade-badge" hidden></i></button>
+    <button type="button" id="bn-more"><svg class="ic" viewBox="0 0 24 24" fill="currentColor"><rect x="3.5" y="10.5" width="3.4" height="3.4" rx=".8"/><rect x="10.3" y="10.5" width="3.4" height="3.4" rx=".8"/><rect x="17.1" y="10.5" width="3.4" height="3.4" rx=".8"/></svg><span>More</span></button>
   </nav>
   <div id="modal-root"></div>
   <div id="gc-root"></div>
@@ -579,10 +631,13 @@
   <script src="/ss-team.js"></script>
   <script src="/team-page.js"></script>
   <script src="/live.js"></script>
+  <script src="/live-fx.js"></script>
   <script src="/mockdraft.js"></script>
   <script src="/app.js"></script>
   <script src="/labs-choice.js"></script>
   <script src="/chat.js"></script>
   <script src="/stats.js"></script>
+  <script src="/league.js"></script>
+  <script src="/bracket.js"></script>
 </body>
 </html>

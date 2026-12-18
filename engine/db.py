@@ -21,6 +21,7 @@ There's still no password-reset-via-email flow; change-password requires
 the current password.
 """
 
+import json
 import os
 import re
 import secrets
@@ -1053,3 +1054,84 @@ def users_who_played(game_date):
     with _conn() as c:
         c.execute("SELECT user_id FROM daily_drive_scores WHERE game_date = %s AND user_id IS NOT NULL", (game_date,))
         return {r["user_id"] for r in c.fetchall()}
+
+
+# ---------------------------------------------------------------- trade alerts ----
+# One row per (account, league, trade); the UNIQUE key is what makes "the same trade is never notified twice" true
+# even when two requests sync at once. Needs migrations/20261218000000_trade_notifications.sql.
+def league_has_trade_alerts(user_id, league_id):
+    """True once this account's first sync of the league FINISHED (the 'baseline' row, written last, exists)."""
+    with _conn() as c:
+        c.execute("SELECT 1 FROM trade_notifications WHERE user_id = %s AND league_id = %s AND kind = 'baseline' LIMIT 1",
+                  (user_id, str(league_id)))
+        return c.fetchone() is not None
+
+
+def add_trade_notification(user_id, ev, read=False, now=None):
+    """Record one event. Returns True only when it is NEW for this account (a repeat is a silent no-op)."""
+    now = now if now is not None else time.time()
+    with _conn() as c:
+        c.execute(
+            "INSERT INTO trade_notifications (user_id, league_id, platform, trade_id, kind, involves_me, title, body, "
+            "payload, trade_at, created_at, read_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+            "ON CONFLICT (user_id, league_id, trade_id) DO NOTHING",
+            (user_id, str(ev["league_id"]), ev.get("platform") or "sleeper", str(ev["trade_id"]), ev["kind"],
+             bool(ev.get("involves_me")), ev.get("title") or "", ev.get("body") or "",
+             json.dumps(ev.get("payload") or {}), ev.get("trade_at"), now, now if read else None),
+        )
+        return c.rowcount == 1
+
+
+def list_trade_notifications(user_id, limit=30):
+    with _conn() as c:
+        c.execute("SELECT id, league_id, platform, trade_id, kind, involves_me, title, body, payload, trade_at, created_at, read_at "
+                  "FROM trade_notifications WHERE user_id = %s AND kind <> 'baseline' "
+                  "ORDER BY (read_at IS NULL) DESC, created_at DESC, id DESC LIMIT %s", (user_id, int(limit)))
+        rows = [dict(r) for r in c.fetchall()]
+    for r in rows:
+        try:
+            r["payload"] = json.loads(r["payload"] or "{}")
+        except ValueError:
+            r["payload"] = {}
+        r["involves_me"] = bool(r["involves_me"])
+    return rows
+
+
+def count_unread_trade_notifications(user_id):
+    """Every unread alert, not just the ones inside the newest-N list."""
+    with _conn() as c:
+        c.execute("SELECT count(*) AS n FROM trade_notifications WHERE user_id = %s AND kind <> 'baseline' AND read_at IS NULL",
+                  (user_id,))
+        row = c.fetchone()
+        return int((row["n"] if isinstance(row, dict) else row[0]) or 0)
+
+
+def expire_trade_offers(user_id, league_id, pending_ids, now=None):
+    """Mark a league's unread 'offer' rows read once their trade is no longer in the pending feed. Returns how many."""
+    now = now if now is not None else time.time()
+    ids = [str(i) for i in (pending_ids or [])]
+    sql = ("UPDATE trade_notifications SET read_at = %s WHERE user_id = %s AND league_id = %s AND kind = 'offer' "
+           "AND read_at IS NULL")
+    params = [now, user_id, str(league_id)]
+    if ids:
+        sql += " AND trade_id NOT IN (" + ",".join(["%s"] * len(ids)) + ")"
+        params += ids
+    with _conn() as c:
+        c.execute(sql, tuple(params))
+        return c.rowcount
+
+
+def mark_trade_notifications_read(user_id, ids=None, now=None):
+    """Mark the given notification ids (or every unread one when ids is None) read. Returns how many changed."""
+    now = now if now is not None else time.time()
+    with _conn() as c:
+        if ids is None:
+            c.execute("UPDATE trade_notifications SET read_at = %s WHERE user_id = %s AND read_at IS NULL", (now, user_id))
+        else:
+            ids = [int(i) for i in ids][:200]
+            if not ids:
+                return 0
+            marks = ",".join(["%s"] * len(ids))
+            c.execute(f"UPDATE trade_notifications SET read_at = %s WHERE user_id = %s AND read_at IS NULL AND id IN ({marks})",
+                      (now, user_id, *ids))
+        return c.rowcount

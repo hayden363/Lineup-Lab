@@ -157,7 +157,8 @@ class MarkupTests(unittest.TestCase):
     def test_motion_respects_reduced_motion(self):
         css, js = read("static/style.css"), read("static/labs-choice.js")
         self.assertIn("prefers-reduced-motion: reduce", css)
-        self.assertIn("|| reduced()", js)
+        self.assertIn("reduced()", js)
+        self.assertIn("shouldAnimate(lab.intro, key, reduced())", js)
         self.assertIn("IntersectionObserver", js)
 
     def test_waiver_add_is_wired_from_the_bench_to_the_waivers_tab(self):
@@ -198,6 +199,62 @@ class JsHelperTests(unittest.TestCase):
         self.assertEqual(by["Matchup"]["b"], "@ PHI")
         self.assertNotIn("Weather", by)
         self.assertNotIn("Expert rank", by)
+
+    def test_gate_waits_for_every_image_then_reveals(self):
+        code = """
+          const L = require(%s);
+          const mk = (complete, w) => { const l = {}; return { complete, naturalWidth: w, src: 'a', dataset: { fb: 'fb' }, l, addEventListener(t, f) { l[t] = f; } }; };
+          const ok = mk(true, 10), slow = mk(false, 0), bad = mk(false, 0);
+          let resolved = false;
+          const p = L.waitForImages([ok, slow, bad], 5000).then(() => { resolved = true; });
+          (async () => {
+            await null; const before = resolved;
+            slow.l.load(); bad.l.error(); await null;
+            const swapped = bad.src, mid = resolved;
+            bad.l.load(); await p;
+            console.log(JSON.stringify({ before, swapped, mid, after: resolved }));
+          })();""" % json.dumps(os.path.join(ROOT, "static/labs-choice.js"))
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr[-800:])
+        self.assertEqual(json.loads(r.stdout), {"before": False, "swapped": "fb", "mid": False, "after": True})
+
+    def test_gate_never_hangs_on_a_dead_image(self):
+        out = run_js("""return 1;""")
+        code = """
+          const L = require(%s);
+          const dead = { complete: false, naturalWidth: 0, src: 'a', dataset: { fb: 'fb' }, addEventListener() {} };
+          L.waitForImages([dead], 30).then(() => console.log(JSON.stringify({ src: dead.src })));""" % json.dumps(os.path.join(ROOT, "static/labs-choice.js"))
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=10)
+        self.assertEqual(json.loads(r.stdout), {"src": "fb"})
+        self.assertEqual(out, 1)
+
+    def test_no_images_reveals_at_once(self):
+        code = 'const L = require(%s); L.waitForImages([], 50).then(() => console.log("1"));' % json.dumps(os.path.join(ROOT, "static/labs-choice.js"))
+        self.assertEqual(subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=10).stdout.strip(), "1")
+
+    def test_entrance_plays_once_per_pick_and_never_when_reduced(self):
+        self.assertTrue(run_js("return L.shouldAnimate({}, 'k', false);"))
+        self.assertFalse(run_js("return L.shouldAnimate({k: true}, 'k', false);"))
+        self.assertFalse(run_js("return L.shouldAnimate({}, 'k', true);"))
+
+    def test_only_the_newest_render_may_reveal(self):
+        self.assertEqual(run_js("const g = L.makeGate(); const a = g.begin(), b = g.begin(); return [g.valid(a), g.valid(b)];"), [False, True])
+
+    def test_spotlight_uses_real_swap_else_top_projection(self):
+        res = "{lineup: [{player_id: 'a', PROJ: 10}, {player_id: 'b', PROJ: 20}], changes: %s}"
+        self.assertEqual(run_js("return L.spotlightOf(%s).row.player_id;" % (res % "[{in: 'a', out_name: 'X', delta_mean: 1.5}]")), "a")
+        self.assertEqual(run_js("const s = L.spotlightOf(%s); return [s.row.player_id, s.kind];" % (res % "[]")), ["b", "top"])
+        self.assertIsNone(run_js("return L.spotlightOf({lineup: [{player_id: null}]});"))
+
+    def test_gauge_angle_maps_real_percent_only(self):
+        self.assertEqual(run_js("return [L.gaugeAngle(0), L.gaugeAngle(50), L.gaugeAngle(100), L.gaugeAngle(null)];"), [-180, -90, 0, None])
+
+    def test_card_is_built_off_screen_and_errors_hide_it(self):
+        js = read("static/labs-choice.js")
+        self.assertIn("function buildCard", js)
+        self.assertIn("waitForImages(el.querySelectorAll(\"img\")", js)
+        self.assertIn("hideHost(host)", js)
+        self.assertIn('loading="eager"', js)
 
 
 if __name__ == "__main__":

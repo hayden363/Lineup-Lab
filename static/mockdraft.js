@@ -102,8 +102,14 @@
     const src = p.photo ? proxyImg(p.photo) : fallback;
     return `<img class="${cls}" src="${src}" data-fb="${fallback}" alt="" loading="lazy" decoding="async">`;
   }
-  function logo(abbr) {
-    return `<img class="md-logo" src="${proxyImg(`https://a.espncdn.com/i/teamlogos/nfl/500/${abbr.toLowerCase()}.png`)}" data-fb-hide alt="" loading="lazy" decoding="async">`;
+  function logo(abbr, cls) {
+    return `<img class="${cls || "md-logo"}" src="${proxyImg(`https://a.espncdn.com/i/teamlogos/nfl/500/${abbr.toLowerCase()}.png`)}" data-fb-hide alt="" loading="lazy" decoding="async">`;
+  }
+
+  // College logo from the ESPN team id stored with the prospect; nothing at all when the id is unknown or the image fails.
+  function schoolLogo(p, cls) {
+    if (!p.school_espn_id) return "";
+    return `<img class="${cls}" src="${proxyImg(`https://a.espncdn.com/i/teamlogos/ncaa/500/${p.school_espn_id}.png`)}" data-fb-hide alt="" loading="lazy" decoding="async">`;
   }
 
   async function load() {
@@ -217,11 +223,14 @@
     const rows = available(view.draft, view.data.prospects)
       .filter((p) => (view.pos === "ALL" || p.position === view.pos) && (!q || `${p.name} ${p.school}`.toLowerCase().includes(q)))
       .sort((a, b) => sortKey(a) - sortKey(b));
+    const mine = isUsersTurn(view.draft);
     list.innerHTML = rows.map((p) => {
       const ll = llAdp(p);
-      return `<button type="button" class="md-row" data-md="card" data-id="${esc(p.id)}">${face(p, "md-face")}
-        <span class="md-who"><strong>${esc(p.name)}</strong><em>${esc(p.position)} · ${esc(p.school)}</em></span>
-        <span class="md-adp"><strong>${p.avg_rank.toFixed(1)}</strong><em>ADP${ll ? ` · LL ${ll.adp.toFixed(1)}` : ""}</em></span></button>`;
+      // A div, not a button: the Draft button inside it must not be a button within a button.
+      return `<div class="md-row" role="button" tabindex="0" data-md="card" data-id="${esc(p.id)}">${face(p, "md-face")}
+        <span class="md-who"><strong>${esc(p.name)}</strong><em>${esc(p.position)} · ${schoolLogo(p, "md-school")}${esc(p.school)}</em></span>
+        <span class="md-adp"><strong>${p.avg_rank.toFixed(1)}</strong><em>ADP${ll ? ` · LL ${ll.adp.toFixed(1)}` : ""}</em></span>
+        ${mine ? `<button type="button" class="md-draft-btn" data-md="draft" data-id="${esc(p.id)}" aria-label="Draft ${esc(p.name)}">Draft</button>` : ""}</div>`;
     }).join("") || `<p class="muted">No available player matches.</p>`;
   }
 
@@ -279,7 +288,7 @@
       : `<em>${d.lineup_lab.available ? "not enough drafts yet" : na}</em>`;
     return `<div class="md-card" role="dialog" aria-modal="true" aria-label="${esc(p.name)}">
       <div class="md-card-head">${face(p, "md-face lg")}<div><h2>${esc(p.name)}</h2>
-        <p>${esc(p.position)} · ${esc(p.school)}</p>
+        <p class="md-card-school">${esc(p.position)} · ${schoolLogo(p, "md-school lg")}${esc(p.school)}</p>
         <p class="muted">Class: ${esc(p.class || na)} · Height: ${esc(p.height || na)} · Weight: ${esc(p.weight || na)}</p></div>
         <button type="button" class="md-close" data-md="close" aria-label="Close">×</button></div>
       <div class="md-card-body">
@@ -317,6 +326,36 @@
     if (!keepFocus && view.opener && view.opener.isConnected) view.opener.focus({ preventScroll: true });
   }
 
+  // ---- pick-is-in animation. One at a time: a new pick replaces the one on screen. Tap to skip; ~1.5 s otherwise.
+  let fxTimer = 0;
+  function pickFx(p, n) {
+    const old = document.getElementById("md-fx");
+    if (old) old.remove();
+    clearTimeout(fxTimer);
+    const k = pickInfo(n);
+    const fx = document.createElement("div");
+    fx.id = "md-fx";
+    fx.setAttribute("role", "status");
+    fx.innerHTML = `<div class="md-fx-sweep"></div><div class="md-fx-card">
+      <div class="md-fx-pick">${logo(k.team, "md-logo md-fx-team")}<span>PICK #${n}</span></div>
+      ${face(p, "md-face md-fx-face")}<strong class="md-fx-name">${esc(p.name)}</strong>
+      <span class="md-fx-sub">${esc(p.position)} · ${schoolLogo(p, "md-school lg")}${esc(p.school)}</span>
+      <span class="md-fx-brand"><img src="/icons/icon-192.png" alt="">LINEUP LAB</span></div>`;
+    const done = () => { clearTimeout(fxTimer); fx.remove(); };
+    fx.addEventListener("click", done);
+    document.body.appendChild(fx);
+    fxTimer = setTimeout(done, 1500);
+  }
+
+  // The one place a pick is made: the Draft button on a row and the one in the player card both come here.
+  function draftPlayer(id) {
+    const n = view.draft.picks.length + 1;
+    if (!userPick(view.draft, id, view.data.prospects)) return;
+    closeCard(true); view.q = ""; store(); render(); maybeSubmit();
+    window.scrollTo({ top: 0 });
+    pickFx(byId(id), n);
+  }
+
   // ---- actions
   function onClick(e) {
     const t = e.target.closest("[data-md]");
@@ -343,11 +382,7 @@
     if (act === "pane") { view.pane = t.dataset.pane; return render(); }
     if (act === "card") return openCard(t.dataset.id);
     if (act === "close") return closeCard();
-    if (act === "draft") {
-      if (!userPick(view.draft, t.dataset.id, view.data.prospects)) return;
-      closeCard(true); view.q = ""; store(); render(); maybeSubmit();
-      return window.scrollTo({ top: 0 });
-    }
+    if (act === "draft") { e.stopPropagation(); return draftPlayer(t.dataset.id); }
     if (act === "undo") { if (undo(view.draft)) { store(); render(); } return; }
     if (act === "resend") { view.draft.submit = null; return maybeSubmit(); }
     if (act === "restart") {
@@ -364,7 +399,11 @@
 
   const host = root();
   if (host) host.addEventListener("click", onClick);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCard(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeCard(); const fx = document.getElementById("md-fx"); if (fx) fx.click(); }
+    const row = e.target.closest && e.target.closest(".md-row");
+    if (row && e.target === row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openCard(row.dataset.id); }
+  });
 
   window.MockDraft = Object.assign({ load }, core);
 })();

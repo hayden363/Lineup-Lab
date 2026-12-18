@@ -289,7 +289,19 @@
   var gameCache = {};
   var live = { games: null, slate: null, roster: null, scores: {}, data: null };
 
-  function heroEl() { return document.getElementById ? document.getElementById("team-hero") : null; }
+  // The favorite-team strip no longer sits above every page: the first time it is looked up, #team-hero moves into the
+  // side menu as a small chip (Settings keeps the full picker). On a page with no sidebar it stays where the HTML put it.
+  function heroEl() {
+    var el = document.getElementById ? document.getElementById("team-hero") : null;
+    // in the iOS app (html.in-app) the sidebar is hidden, so docking there would make the chip vanish: leave it in
+    // place and let CSS show it as a compact one-line chip on My Team only
+    var inApp = !!(document.documentElement && document.documentElement.classList && document.documentElement.classList.contains("in-app"));
+    if (el && !inApp && !el._docked && el.parentNode && document.querySelector) {
+      var dock = document.querySelector("#sidebar .sidebar-bottom");
+      if (dock && dock.insertBefore) { el._docked = true; dock.insertBefore(el, dock.firstChild); }
+    }
+    return el;
+  }
   function bandEl() { var el = heroEl(); return el && el.querySelector ? el.querySelector(".th-band") : null; }
   function slot(sel) { var el = heroEl(); return el && el.querySelector ? el.querySelector(sel) : null; }
 

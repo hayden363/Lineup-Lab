@@ -1044,3 +1044,40 @@ class LeaderboardEndpointTest(unittest.TestCase):
         s._PLAY_STATS_CACHE.clear()
         with mock.patch.object(s.db, "drive_leaderboard", side_effect=RuntimeError("db down")):
             self.assertEqual(self.client.get("/api/play/leaderboard").json(), {"available": False})
+
+
+class ObscurityNotStatTotalTest(unittest.TestCase):
+    """Owner 2026-12-16: a defender's tier follows how obscure his name is, not how many sacks he has."""
+
+    def _picks(self):
+        return pd.DataFrame([
+            # gsis_id, pick, car_av, w_av, probowls, allpro
+            {"gsis_id": "star", "pick": 30, "car_av": None, "w_av": 96.0, "probowls": 8, "allpro": 4},
+            {"gsis_id": "topyoung", "pick": 2, "car_av": None, "w_av": 31.0, "probowls": 2, "allpro": 0},
+            {"gsis_id": "deepcut", "pick": 117, "car_av": None, "w_av": 15.0, "probowls": 0, "allpro": 0},
+            {"gsis_id": "nobody", "pick": None, "car_av": None, "w_av": None, "probowls": None, "allpro": None},
+        ])
+
+    def test_recognition_uses_w_av_honors_and_pedigree(self):
+        r = dd.recognition_by_id(self._picks())
+        self.assertGreater(r["star"], r["topyoung"])
+        self.assertGreater(r["topyoung"], r["deepcut"])
+        self.assertGreater(r["deepcut"], r["nobody"])
+
+    def test_all_zero_signal_gives_no_fame(self):
+        self.assertEqual(dd._pct_desc([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0])
+
+    def test_big_sack_total_by_an_obscure_name_is_a_deep_cut(self):
+        rec = dd.recognition_by_id(self._picks())
+        per = pd.DataFrame([
+            {"player_id": "star", "name": "Star Rusher", "pos": "OLB", "team": "PIT", "headshot": None, "val": 8.5, "ppr": 8.5},
+            {"player_id": "topyoung", "name": "Top Pick", "pos": "DE", "team": "DET", "headshot": None, "val": 6.0, "ppr": 6.0},
+            {"player_id": "deepcut", "name": "Deep Cut", "pos": "DE", "team": "DET", "headshot": None, "val": 12.0, "ppr": 12.0},
+            {"player_id": "nobody", "name": "Nobody Known", "pos": "DE", "team": "TEN", "headshot": None, "val": 9.0, "ppr": 9.0},
+        ])
+        ans = dd._answers_at(per, 6, {}, "sacks", ({}, rec))
+        order = [a["name"] for a in ans]
+        self.assertEqual(order[0], "Star Rusher")             # most famous first, despite fewer sacks
+        self.assertLess(order.index("Top Pick"), order.index("Deep Cut"))
+        tiers = {a["name"]: a["tier"] for a in ans}
+        self.assertGreater(tiers["Deep Cut"], tiers["Star Rusher"])   # 12 sacks, obscure name: the better tier
