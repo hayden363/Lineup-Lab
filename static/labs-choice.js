@@ -1,8 +1,9 @@
 // Start/Sit "The Lab's Choice": the lineup the lab would start (picked by win chance, server: engine/labs_choice.py), shown
 // as a broadcast-style game-day board, plus the toughest start/sit calls in it with the latest data behind each.
 // Pure helpers live on window.LabsChoice (tested under node); the DOM part only runs in the browser.
-// Motion is CSS transform/opacity only, plays once per lineup when it scrolls into view, and is skipped entirely under
-// prefers-reduced-motion (the final state is simply drawn).
+// Nothing is shown until it is complete: the card is built off-screen, every image has loaded (or been swapped for its
+// initials fallback), and only then is it revealed in one go. While waiting there is one skeleton; on an error it hides.
+// Motion is CSS transform/opacity only, plays once per lineup, and is skipped entirely under prefers-reduced-motion.
 (function () {
   "use strict";
 
@@ -76,19 +77,70 @@
     return isNaN(d) ? null : d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   }
 
+  // ---- the "don't reveal until ready" gate (pure; duck-typed so it is tested under node) ----
+  // Resolves once every image has loaded, or has been swapped for its fallback (data-fb) after an error or the timeout.
+  function waitForImages(imgs, timeoutMs) {
+    imgs = Array.prototype.slice.call(imgs || []);
+    return new Promise(function (resolve) {
+      var left = imgs.length, finished = false, timer = null;
+      function done() { if (finished) return; finished = true; if (timer) clearTimeout(timer); resolve(); }
+      if (!left) return done();
+      function settle(img) { if (img.__lcDone) return; img.__lcDone = true; if (--left <= 0) done(); }
+      function fallback(img) {
+        var fb = img.dataset && img.dataset.fb;
+        if (fb && img.src !== fb && !img.__lcFb) { img.__lcFb = true; img.__lcDone = false; img.src = fb; return true; }
+        return false;
+      }
+      imgs.forEach(function (img) {
+        if (img.complete && img.naturalWidth > 0) return settle(img);
+        img.addEventListener("load", function () { settle(img); });
+        img.addEventListener("error", function () { if (!fallback(img)) settle(img); else if (img.complete) settle(img); });
+        if (img.complete && img.naturalWidth === 0 && img.src) { if (!fallback(img)) settle(img); }
+      });
+      timer = setTimeout(function () {                     // a slow or dead image never holds the card back for long
+        imgs.forEach(function (img) { if (!img.__lcDone) { fallback(img); settle(img); } });
+        done();
+      }, timeoutMs == null ? 3500 : timeoutMs);
+    });
+  }
+
+  // Entrance plays only the first time a given lineup is revealed, and never under reduced motion.
+  function shouldAnimate(intro, key, reducedMotion) { return !reducedMotion && !intro[key]; }
+
+  // A render token: only the newest render may reveal, so a slow older one can never paint over a newer card.
+  function makeGate() { var n = 0; return { begin: function () { return ++n; }, valid: function (t) { return t === n; } }; }
+
+  // The player the card features: the first player the lab swaps in, else the best projection in the lineup. Real fields only.
+  function spotlightOf(res) {
+    var lineup = (res && res.lineup || []).filter(function (r) { return r.player_id; });
+    if (!lineup.length) return null;
+    var c = res.changes && res.changes[0];
+    var row = c ? lineup.filter(function (r) { return r.player_id === c.in; })[0] : null;
+    if (row) return { row: row, kind: "in", outName: c.out_name || null, delta: num(c.delta_mean) };
+    var best = lineup.reduce(function (a, r) { return (num(r.PROJ) || 0) > (num(a.PROJ) || 0) ? r : a; }, lineup[0]);
+    return { row: best, kind: "top", outName: null, delta: null };
+  }
+
+  // Degrees the gauge needle/fill is rotated: 0% = -180deg (hidden), 100% = 0deg (full half ring).
+  function gaugeAngle(p) { var v = pct(p == null ? null : p / 100); return v == null ? null : -180 + 1.8 * v; }
+
   var LabsChoice = { rangeBar: rangeBar, scaleMax: scaleMax, weatherText: weatherText, statusText: statusText, matchupText: matchupText,
-    better: better, callRows: callRows, pct: pct, updatedText: updatedText };
+    better: better, callRows: callRows, pct: pct, updatedText: updatedText, waitForImages: waitForImages, shouldAnimate: shouldAnimate,
+    makeGate: makeGate, spotlightOf: spotlightOf, gaugeAngle: gaugeAngle };
   if (typeof window !== "undefined") window.LabsChoice = LabsChoice;
   if (typeof module !== "undefined") module.exports = LabsChoice;
   if (typeof document === "undefined" || typeof window === "undefined" || !window.document.getElementById) return;
 
   // -------------------------------------------------------------- browser ----
   var $ = function (s) { return document.querySelector(s); };
-  var lab = { res: null, loading: false, error: null, version: 0, intro: {}, previewed: false };
+  var lab = { res: null, loading: false, error: null, version: 0, intro: {}, previewed: false, gate: makeGate(), lastH: 0, refocus: false };
 
   function reduced() { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
 
-  function face(p) { return '<img class="lc-face" ' + headshotAttrs({ headshot_url: p.headshot_url, player_display_name: p.name || "" }) + ' alt="">'; }
+  // Eager (not lazy): the card is built off-screen and must have every face before it is shown.
+  function face(p, cls) {
+    return '<img class="lc-face ' + (cls || "") + '" ' + headshotAttrs({ headshot_url: p.headshot_url, player_display_name: p.name || "" }).replace('loading="lazy"', 'loading="eager"') + ' alt="" width="96" height="96">';
+  }
 
   function countUp(el, to, ms, delay, fmt) {
     if (!el || to == null) return;
@@ -104,6 +156,15 @@
   }
 
   function chip(text, cls) { return text ? '<span class="lc-chip ' + (cls || "") + '">' + esc(text) + "</span>" : ""; }
+
+  // A half-ring gauge. The fill is a static ring rotated into place, so the sweep is a transform only.
+  function gaugeHtml(p, label, mini, sub) {
+    var v = pct(p == null ? null : p / 100);
+    if (v == null) return "";
+    return '<div class="lc-gauge' + (mini ? " mini" : "") + '" style="--p:' + v + '" role="img" aria-label="' + esc(label) + " " + v + ' percent">' +
+      '<span class="lc-g-track"></span><span class="lc-g-fill"></span><span class="lc-g-mid"></span>' +
+      '<div class="lc-g-read"><b class="lc-num lc-wp" data-to="' + v + '">' + v + "%</b><small>" + esc(sub || label) + "</small></div></div>";
+  }
 
   function rowHtml(r, i, max) {
     if (!r.player_id) return '<li class="lc-row empty" style="--i:' + i + '"><span class="lc-slot">' + esc(r.slot) + '</span><span class="lc-name muted">Nobody available for this slot</span></li>';
@@ -121,18 +182,33 @@
       "</li>";
   }
 
-  function wpCell(label, side, kind) {
+  function sideStat(label, side, kind) {
     var w = pct(side.win_prob);
-    return '<div class="lc-bugcol ' + kind + '"><span class="lc-bugk">' + label + "</span>" +
-      '<div class="lc-bugstat"><b class="lc-num lc-total" data-to="' + (side.projected == null ? "" : side.projected) + '">' + d1(side.projected) + "</b><small>projected points</small></div>" +
-      '<div class="lc-bugstat"><b class="lc-num lc-wp" data-to="' + (w == null ? "" : w) + '">' + (w == null ? "—" : w + "%") + "</b><small>win probability</small></div>" +
-      (w == null ? "" : '<div class="lc-wpbar"><i style="--w:' + w + '"></i></div>') + "</div>";
+    return '<div class="lc-side-stat ' + kind + '"><span class="lc-bugk">' + label + "</span>" +
+      '<b class="lc-num lc-total" data-to="' + (side.projected == null ? "" : side.projected) + '">' + d1(side.projected) + "</b><small>projected points</small>" +
+      (w == null ? "" : '<em><span class="lc-num lc-wp" data-to="' + w + '">' + w + "%</span> win chance</em>") + "</div>";
+  }
+
+  function spotHtml(res) {
+    var sp = spotlightOf(res);
+    if (!sp) return "";
+    var r = sp.row, mu = matchupText(r), st = statusText(r), wx = weatherText(r.weather);
+    var kicker = sp.kind === "in" ? "The lab starts" : "Top of your lineup";
+    var why = sp.kind === "in"
+      ? (sp.outName ? "in for " + esc(sp.outName) + (sp.delta != null && sp.delta !== 0 ? ", " + (sp.delta > 0 ? "+" : "") + sp.delta.toFixed(1) + " projected pts" : "") : "")
+      : "";
+    return '<div class="lc-spot"><div class="lc-portrait">' + face(r, "big") + '<i class="lc-ring"></i></div>' +
+      '<div class="lc-spot-txt"><span class="lc-kicker">' + kicker + "</span><b>" + esc(r.name) + "</b>" +
+      "<small>" + (r.slot !== r.position ? esc(r.slot) + " · " : "") + esc(r.position) + (r.team ? " · " + esc(r.team) : "") + "</small>" +
+      (why ? '<span class="lc-spot-why">' + why + "</span>" : "") +
+      '<div class="lc-chips">' + chip(mu, "") + chip(st, st && /out|ir|pup|sus|bye|doubt/i.test(st) ? "warn" : "q") + chip(wx, "wx") + "</div></div>" +
+      '<div class="lc-proj big"><b class="lc-num" data-to="' + (num(r.PROJ) == null ? "" : r.PROJ) + '">' + d1(r.PROJ) + "</b><small>proj</small></div></div>";
   }
 
   function callHtml(c, i) {
     var s = c.starter, a = c.alt, rows = callRows(c);
-    var conf = c.p_starter == null ? "" : '<div class="lc-conf"><span>Lab confidence · <b>' + esc(c.confidence || "") + "</b></span>" +
-      '<div class="lc-confbar"><i style="--w:' + pct(c.p_starter) + '"></i></div><small>' + esc(s.name) + " outscores " + esc(a.name) + " in " + pct(c.p_starter) + "% of simulated weeks</small></div>";
+    var conf = c.p_starter == null ? "" : '<div class="lc-conf">' + gaugeHtml(c.p_starter * 100, "Lab confidence", true, c.confidence || "Lab confidence") +
+      "<small>" + esc(s.name) + " outscores " + esc(a.name) + " in " + pct(c.p_starter) + "% of simulated weeks</small></div>";
     var gap = c.margin >= 0 ? "+" + c.margin.toFixed(1) : c.margin.toFixed(1);
     return '<article class="lc-call" style="--i:' + i + '">' +
       '<div class="lc-call-head"><span class="lc-slot">' + esc(c.slot) + '</span><span class="lc-gap">' + gap + " pts · closest call</span></div>" +
@@ -159,10 +235,19 @@
       : '<div class="lc-none">No close calls. Every starter clearly beats the best bench option for his slot.</div>';
     var upd = updatedText(res);
     var injAsOf = res.injury_report_updated ? new Date(res.injury_report_updated) : null;
-    return '<div class="lc-head"><div><span class="lc-kicker">Week ' + esc(res.week) + (res.opponent ? " · vs " + esc(res.opponent) : "") + "</span><h2>The Lab's Choice</h2></div>" +
+    var win = pct(res.after && res.after.win_prob), was = pct(res.before && res.before.win_prob);
+    var lvl = win == null ? 100 : win;
+    var gauge = gaugeHtml(win == null ? null : win, "Lab win chance", false, "win chance this week");
+    var delta = win != null && was != null && win !== was ? '<span class="lc-delta ' + (win > was ? "up" : "dn") + '">' + (win > was ? "+" : "") + (win - was) + " pts vs now</span>" : "";
+    return '<div class="lc-scan" aria-hidden="true"></div>' +
+      '<div class="lc-head"><div class="lc-lid" aria-hidden="true"><span>Lab result &middot; sealed</span></div>' +
+      '<span class="lc-tube" aria-hidden="true" style="--lvl:' + lvl + '"><i></i><b></b><b></b></span>' +
+      '<div class="lc-headtxt"><span class="lc-kicker">Week ' + esc(res.week) + (res.opponent ? " · vs " + esc(res.opponent) : "") + "</span><h2>The Lab's Choice</h2></div>" +
       '<span class="lc-live"><i></i>Game day</span></div>' +
       '<p class="lc-why">' + esc(res.why) + "</p>" +
-      '<div class="lc-bug">' + wpCell("Your lineup now", res.before, "before") + '<span class="lc-arrow" aria-hidden="true">&#9654;</span>' + wpCell("Lab's lineup", res.after, "after") + "</div>" +
+      '<div class="lc-hero"><div class="lc-gaugecard">' + gauge + delta +
+        '<div class="lc-bug">' + sideStat("Your lineup now", res.before, "before") + '<span class="lc-arrow" aria-hidden="true">&#9654;</span>' + sideStat("Lab's lineup", res.after, "after") + "</div></div>" +
+        spotHtml(res) + "</div>" +
       changes +
       '<div class="lc-stage"><div class="lc-sub">Starting lineup <small>bar = 10th to 90th percentile, tick = projection</small></div>' +
       '<ol class="lc-lineup">' + res.lineup.map(function (r, i) { return rowHtml(r, i, max); }).join("") + "</ol></div>" +
@@ -173,31 +258,73 @@
       (injAsOf && !isNaN(injAsOf) ? " · latest injury note " + esc(injAsOf.toLocaleDateString([], { month: "short", day: "numeric" })) : "") + "</div>";
   }
 
-  // Add the entrance classes only the first time this lineup is shown, then play when it scrolls into view.
-  function animate(host, key) {
-    var root = host.querySelector(".lc");
-    if (!root) return;
-    var finals = function () {
-      root.querySelectorAll(".lc-num[data-to]").forEach(function (el) { if (el.dataset.to !== "") el.textContent = el.classList.contains("lc-wp") ? el.dataset.to + "%" : d1(el.dataset.to); });
-    };
-    if (lab.intro[key] || reduced()) { lab.intro[key] = true; finals(); return; }
+  // Builds the whole card off-screen. animate=true marks it for the one-time entrance (hidden until .lc-go).
+  function buildCard(res, phase, animate) {
+    var el = document.createElement("div");
+    el.className = "lc" + (phase === "manual" ? " custom" : "") + (animate ? " lc-anim" : "");
+    el.innerHTML = board(res);
+    return el;
+  }
+
+  // Count-ups for the numbers, once, in step with the CSS timeline (~1.2s in total).
+  function playNumbers(el) {
+    el.querySelectorAll(".lc-num[data-to]").forEach(function (n) {
+      if (n.dataset.to === "") return;
+      var isWp = n.classList.contains("lc-wp"), row = n.closest(".lc-row"), inCall = n.closest(".lc-callswrap");
+      if (inCall) return;                                        // the closest-call gauges count when their section scrolls in
+      var delay = row ? 380 + Math.min(Number(row.style.getPropertyValue("--i")) || 0, 8) * 45 : 260;
+      countUp(n, Number(n.dataset.to), row ? 520 : 900, delay, isWp ? function (v) { return Math.round(v) + "%"; } : null);
+    });
+  }
+
+  function playCalls(wrap) {
+    wrap.classList.add("go");
+    wrap.querySelectorAll(".lc-num[data-to]").forEach(function (n) {
+      countUp(n, Number(n.dataset.to), 700, 350, function (v) { return Math.round(v) + "%"; });
+    });
+  }
+
+  function commit(host, el, animate, key) {
+    var old = document.getElementById("ss-suggestions");      // Toughest calls replaces the older closest-calls list
+    host.hidden = false;
+    host.classList.remove("lc-sk");
+    host.style.minHeight = "";
+    host.replaceChildren(el);
     lab.intro[key] = true;
-    root.classList.add("lc-anim");
-    var play = function (el) {
-      el.classList.add("go");
-      el.querySelectorAll(".lc-num[data-to]").forEach(function (n, i) {
-        if (n.dataset.to === "") return;
-        var isWp = n.classList.contains("lc-wp");
-        countUp(n, Number(n.dataset.to), 750, 120 + (n.closest(".lc-row") ? (Number((n.closest(".lc-row").style.getPropertyValue("--i")) || 0) * 55) : 0),
-          isWp ? function (v) { return Math.round(v) + "%"; } : null);
+    if (lab.refocus) { lab.refocus = false; var b = el.querySelector("#adv-run"); if (b) b.focus({ preventScroll: true }); }
+    if (old && el.querySelector(".lc-call")) old.style.display = "none";
+    requestAnimationFrame(function () { lab.lastH = host.offsetHeight || lab.lastH; });
+    if (!animate) return;
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {                       // second frame: the hidden start state is painted first
+        el.classList.add("lc-go");
+        playNumbers(el);
+        var wrap = el.querySelector(".lc-callswrap");
+        if (!wrap) return;
+        if (!("IntersectionObserver" in window)) { playCalls(wrap); return; }
+        var io = new IntersectionObserver(function (entries) {
+          entries.forEach(function (e) { if (e.isIntersecting) { io.disconnect(); playCalls(wrap); } });
+        }, { threshold: 0.12 });
+        io.observe(wrap);
       });
-    };
-    var groups = [root.querySelector(".lc-head"), root.querySelector(".lc-bug"), root.querySelector(".lc-stage"), root.querySelector(".lc-callswrap")].filter(Boolean);
-    if (!("IntersectionObserver" in window)) { groups.forEach(play); return; }
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { if (e.isIntersecting) { io.unobserve(e.target); play(e.target); } });
-    }, { threshold: 0.12 });
-    groups.forEach(function (g) { io.observe(g); });
+    });
+  }
+
+  // Nothing at all for the first moment, then one skeleton the size of the finished card (no layout jump).
+  function showSkeleton(host) {
+    host.hidden = false;
+    host.classList.add("lc-sk");
+    host.style.minHeight = (lab.lastH || (window.innerWidth < 760 ? 640 : 520)) + "px";
+    host.innerHTML = '<div class="lc-skel" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><i class="d"></i><i class="d"></i></div>';
+  }
+
+  function hideHost(host) {
+    host.hidden = true;
+    host.classList.remove("lc-sk");
+    host.style.minHeight = "";
+    host.replaceChildren();
+    var old = document.getElementById("ss-suggestions");
+    if (old) old.style.display = "";
   }
 
   async function fetchLab() {
@@ -210,7 +337,7 @@
       lab.res = res; lab.loading = false; lab.previewed = false;
     } catch (e) {
       if (v !== lab.version) return;
-      lab.loading = false; lab.error = (e && e.message) || "Couldn’t check your lineup. Please try again.";
+      lab.loading = false; lab.error = (e && e.message) || "unavailable";
     }
     window.renderLineupAdvisor();
   }
@@ -219,22 +346,20 @@
   window.renderLineupAdvisor = function (res, phase) {
     var host = $("#ss-lineup-advisor");
     if (!host) return;
+    var token = lab.gate.begin();
     if (phase === "roster") { lab.version++; lab.res = null; lab.loading = false; lab.error = null; lab.previewed = false; }
-    var body;
-    if (phase === "roster") body = '<div class="lc lc-state"><h2>The Lab\'s Choice</h2><div class="lc-wait">Loading your roster…</div></div>';
-    else if (phase === "failed") body = '<div class="lc lc-state"><h2>The Lab\'s Choice</h2><div class="lc-wait">Your roster is unavailable.</div><button type="button" class="primary-btn" id="adv-run" data-act="reload">Reload roster</button></div>';
-    else if (lab.error) body = '<div class="lc lc-state"><h2>The Lab\'s Choice</h2><div class="form-msg error">' + esc(lab.error) + '</div><button type="button" class="primary-btn" id="adv-run" data-act="retry">Try again</button></div>';
-    else if (!lab.res) {
-      body = '<div class="lc lc-state"><h2>The Lab\'s Choice</h2><div class="lc-wait lc-pulse">The lab is running your lineups against this week\'s opponent…</div></div>';
-      if (!lab.loading) fetchLab();
-    } else {
-      if (phase === "manual") lab.previewed = false;
-      body = '<div class="lc' + (phase === "manual" ? " custom" : "") + '">' + board(lab.res) + "</div>";
-    }
-    host.innerHTML = body;
-    var old = document.getElementById("ss-suggestions");      // Toughest calls replaces the older closest-calls list
-    if (old && host.querySelector(".lc-call")) old.style.display = "none";
-    if (lab.res && !lab.error && phase !== "roster" && phase !== "failed") animate(host, lab.res.week + "|" + lab.res.lineup.map(function (r) { return r.player_id || ""; }).join(","));
+    if (phase === "roster") return showSkeleton(host);
+    if (phase === "failed" || lab.error) return hideHost(host);
+    if (!lab.res) { showSkeleton(host); if (!lab.loading) fetchLab(); return; }
+    if (phase === "manual") lab.previewed = false;
+    var key = lab.res.week + "|" + lab.res.lineup.map(function (r) { return r.player_id || ""; }).join(",");
+    var animate = shouldAnimate(lab.intro, key, reduced());
+    var el;
+    try { el = buildCard(lab.res, phase, animate); } catch (e) { return hideHost(host); }   // never show a half-built card
+    waitForImages(el.querySelectorAll("img"), 3500).then(function () {
+      if (!lab.gate.valid(token)) return;                       // a newer render owns the host
+      commit(host, el, animate, key);
+    });
   };
 
   LabsChoice.restored = function () { lab.previewed = false; };
@@ -244,13 +369,11 @@
     if (!t) return;
     var run = t.closest("#adv-run");
     if (run && run.closest("#ss-lineup-advisor")) {
-      if (run.dataset.act === "reload") return loadStartSitSuggestions(SSTeam.load());
-      if (run.dataset.act === "retry") { lab.error = null; return fetchLab().then(function () {}); }
       if (lab.previewed) { SSTeam.restore(); lab.previewed = false; }
       else if (lab.res && SSTeam.preview(lab.res)) lab.previewed = true;
-      else { lab.error = "Your roster changed. Reload to check again."; }
+      else { lab.res = null; lab.error = null; }              // roster changed under us: check again, silently
+      lab.refocus = true;
       window.renderLineupAdvisor();
-      var b = $("#adv-run"); if (b) b.focus({ preventScroll: true });
       return;
     }
     var cmp = t.closest(".lc-compare");
