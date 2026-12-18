@@ -6525,3 +6525,81 @@ tbody tr:hover { box-shadow: inset 2px 0 0 var(--accent); }
 
 .secondary-btn, button.ghost, #refresh-roster-btn, .mt-refresh, button[id*="refresh"] { white-space: nowrap; }
 @media (max-width: 480px) { button[id*="refresh"], #refresh-roster-btn { letter-spacing: .03em; font-size: 11px; } }
+
+/* ======================================================================================================================
+   LIVE SCORE FX (static/live-fx.js) -- when a rostered player's points go up between two live polls.
+   Transform and opacity only (static box-shadow / text-shadow are fine, nothing here animates them). My Team row flash,
+   a floating +X.X, a scoreboard sweep for a TD or big play, a lift on the team total and the win-probability ring, a
+   pulse on the LIVE tab game card, and a toast everywhere else. Under prefers-reduced-motion nothing moves: the row, card
+   and chip just get a still highlight. The opponent's scores use --fx-opp, a quieter coral.
+   ====================================================================================================================== */
+:root { --fx-opp: #ff8a5c; --fx-opp-glow: rgba(255, 138, 92, .35); }
+
+/* My Team row */
+.myteam-roster-row.fx-row, .myteam-roster-row.fx-static { position: relative; }
+.myteam-roster-row.fx-row::before, .myteam-roster-row.fx-static::before {
+  content: ""; position: absolute; inset: 0 -6px; pointer-events: none; border-radius: 4px 10px 4px 10px; opacity: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 34%, transparent), color-mix(in srgb, var(--accent) 6%, transparent) 70%, transparent);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.myteam-roster-row.fx-row.fx-big::before, .myteam-roster-row.fx-row.fx-td::before { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 46%, transparent), color-mix(in srgb, var(--accent) 8%, transparent) 78%, transparent); }
+.myteam-roster-row.fx-row.fx-opp::before, .myteam-roster-row.fx-static.fx-opp::before {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--fx-opp) 24%, transparent), transparent 70%); box-shadow: inset 2px 0 0 var(--fx-opp); }
+.myteam-roster-row.fx-row::before { animation: fxFlash 1.6s var(--ease, ease-out) both; }
+.myteam-roster-row.fx-static::before { opacity: .9; }
+@keyframes fxFlash { 0% { opacity: 0; } 12% { opacity: 1; } 55% { opacity: .55; } 100% { opacity: 0; } }
+
+.fx-float {
+  position: absolute; right: 0; top: -4px; z-index: 3; pointer-events: none; white-space: nowrap;
+  font: 800 16px var(--num); font-variant-numeric: tabular-nums; letter-spacing: -.01em; color: var(--accent);
+  text-shadow: 0 0 10px var(--accent-glow), 0 1px 0 rgba(0, 0, 0, .5); opacity: 0; animation: fxFloat 1.7s cubic-bezier(.2, .8, .2, 1) both;
+}
+.myteam-roster-row.fx-opp .fx-float { color: var(--fx-opp); text-shadow: 0 0 8px var(--fx-opp-glow), 0 1px 0 rgba(0, 0, 0, .5); font-size: 14px; }
+@keyframes fxFloat { 0% { opacity: 0; transform: translateY(16px) scale(.85); } 20% { opacity: 1; transform: translateY(-6px) scale(1.12); } 70% { opacity: 1; transform: translateY(-14px); } 100% { opacity: 0; transform: translateY(-28px) scale(1); } }
+
+/* TOUCHDOWN / BIG PLAY: a scoreboard bar that sweeps across the row, holds a beat, and leaves */
+.fx-sweep { position: absolute; inset: 0 -6px; z-index: 2; overflow: hidden; pointer-events: none; display: flex; align-items: center; }
+.fx-sweep-in {
+  display: flex; align-items: center; justify-content: center; width: 100%; height: 30px; font: 800 13px var(--tech); letter-spacing: .26em; text-transform: uppercase;
+  color: var(--on-accent, #04201c); background: linear-gradient(100deg, var(--accent-dim), var(--accent) 45%, color-mix(in srgb, var(--accent) 100%, #fff 22%) 55%, var(--accent-dim));
+  clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); transform: translateX(-105%); animation: fxSweep 1.9s cubic-bezier(.2, .8, .2, 1) both;
+}
+.myteam-roster-row.fx-big .fx-sweep-in { background: linear-gradient(100deg, #b8860b, #f5c542 45%, #ffe38a 55%, #b8860b); }
+.myteam-roster-row.fx-opp .fx-sweep-in { background: linear-gradient(100deg, #b5502a, var(--fx-opp) 50%, #b5502a); color: #2a0e04; }
+@keyframes fxSweep { 0% { transform: translateX(-105%); } 24% { transform: translateX(0); } 72% { transform: translateX(0); opacity: 1; } 100% { transform: translateX(105%); opacity: 0; } }
+
+/* team total + win-probability ring lift (transform only) */
+.fx-tick { animation: fxTick .9s var(--ease, ease-out); }
+@keyframes fxTick { 0% { transform: scale(1); } 22% { transform: scale(1.09); } 100% { transform: scale(1); } }
+
+/* LIVE tab: the game card pulses and carries the same +X.X chip */
+.sb-card .fx-ring { position: absolute; inset: -3px; border: 2px solid var(--accent); border-radius: 20px; box-shadow: 0 0 24px -2px var(--accent-glow), inset 0 0 18px -6px var(--accent-glow); pointer-events: none; opacity: 0; z-index: 2; animation: fxRing 1.9s ease-out both; }
+.sb-card .fx-ring.td, .sb-card .fx-ring.big { border-width: 3px; }
+.sb-card .fx-ring.fx-opp { border-color: var(--fx-opp); box-shadow: 0 0 20px -2px var(--fx-opp-glow); }
+.sb-card .fx-chip {
+  position: absolute; right: 10px; top: 8px; z-index: 3; pointer-events: none; padding: 2px 8px; white-space: nowrap; opacity: 0;
+  font: 800 12px var(--num); font-variant-numeric: tabular-nums; letter-spacing: .02em;
+  color: var(--on-accent, #04201c); background: var(--accent); border-radius: 3px 8px 3px 8px; box-shadow: 0 0 14px -2px var(--accent-glow);
+  animation: fxChip 2.2s cubic-bezier(.2, .8, .2, 1) both;
+}
+.sb-card .fx-chip.fx-opp { background: var(--fx-opp); color: #2a0e04; box-shadow: 0 0 12px -2px var(--fx-opp-glow); }
+@keyframes fxRing { 0% { opacity: 0; transform: scale(.97); } 14% { opacity: 1; transform: scale(1.015); } 100% { opacity: 0; transform: scale(1.04); } }
+@keyframes fxChip { 0% { opacity: 0; transform: translateY(10px); } 16% { opacity: 1; transform: translateY(-2px); } 78% { opacity: 1; transform: translateY(-6px); } 100% { opacity: 0; transform: translateY(-14px); } }
+.sb-card .fx-ring.fx-calm { animation: none; opacity: .9; }
+.sb-card .fx-chip.fx-calm { animation: none; opacity: 1; }
+
+/* toast (any other tab) */
+.toast.fx-score { font-family: var(--num); font-variant-numeric: tabular-nums; font-weight: 700; letter-spacing: .01em;
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel)); border-color: var(--accent); color: var(--text, #fff);
+  box-shadow: inset 3px 0 0 var(--accent), 0 0 22px -8px var(--accent-glow), 0 10px 30px -10px rgba(0, 0, 0, .6); }
+.toast.fx-score.fx-td, .toast.fx-score.fx-big { color: var(--accent); }
+.toast.fx-score.fx-big { border-color: #f5c542; color: #f5c542; box-shadow: inset 3px 0 0 #f5c542, 0 10px 30px -10px rgba(0, 0, 0, .6); }
+.toast.fx-score.fx-opp { background: color-mix(in srgb, var(--fx-opp) 8%, var(--panel)); border-color: color-mix(in srgb, var(--fx-opp) 55%, transparent); color: var(--muted, #aab);
+  box-shadow: inset 3px 0 0 var(--fx-opp), 0 10px 30px -10px rgba(0, 0, 0, .6); }
+
+@media (prefers-reduced-motion: reduce) {
+  .myteam-roster-row.fx-row::before, .fx-float, .fx-sweep-in, .fx-tick, .sb-card .fx-ring, .sb-card .fx-chip { animation: none !important; }
+  .myteam-roster-row.fx-row::before { opacity: .9; }
+  .fx-float, .fx-sweep { display: none; }
+  .sb-card .fx-ring, .sb-card .fx-chip { opacity: 1; }
+}

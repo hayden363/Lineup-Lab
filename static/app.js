@@ -730,6 +730,7 @@ async function syncTeams(teams) {
     state.boardLoaded = false;
     if (state.tab === "board") loadBoard();
   }
+  if (window.LiveFx) LiveFx.reset();            // another team's points are not a "change" for this one
   if (window.LiveTab && LiveTab.resetRoster) { LiveTab.resetRoster(); if (state.tab === "live") LiveTab.load(); }
   if (typeof chatFollowActiveLeague === "function") { chatFollowActiveLeague(); if (state.tab === "chat") loadChatTab(); }
 }
@@ -4765,6 +4766,7 @@ function stopMyTeamLive() {
 function startMyTeamLive(qs, data) {
   stopMyTeamLive();
   Object.assign(myLive, { qs, team: data, data: null, fails: 0 });
+  if (window.LiveFx) LiveFx.setNames(data);
   if (!(data.live_week && data.live_week === data.nfl_week)) return;     // a past or future week has no live games
   pollMyTeamLive(myLive.epoch);
 }
@@ -4821,6 +4823,7 @@ function applyMyTeamLive(live) {
     const wp = live.win_prob != null ? live.win_prob : data.win_prob;
     paintWinProb(content, wp, matchupMargin(data.my_team, data.opponent, live));
   }
+  if (window.LiveFx) LiveFx.ingest(live);     // scoring FX for real rises since the last poll (live-fx.js); nothing on the first poll
 }
 
 // The two team totals count up from zero the first time a week is shown; background refreshes and week-arrow
@@ -5646,6 +5649,7 @@ function toggleAccountDropdown() {
 function clearSignedInState() {
   stopDraftPolling();
   stopMyTeamLive();
+  if (window.LiveFx) { LiveFx.stopBackground(); LiveFx.reset(); }
   if (typeof stopChatPolling === "function") stopChatPolling();
   if (window.LiveTab && LiveTab.resetRoster) LiveTab.resetRoster();   // "My players" must not outlive the login
   state.user = null; state.settings = null; state.teams = []; state.leagueScoringDict = null;
@@ -6046,6 +6050,7 @@ async function onAuthSuccess(user) {
   closeAuthModal();
   renderAccountButton();
   await loadSettingsIntoState();
+  if (window.LiveFx) LiveFx.startBackground();
   if (state.tab === "settings") renderSettingsTab();
   if (state.tab === "myteam") loadMyTeam();
   if (state.tab === "news") loadNews();
@@ -6463,6 +6468,7 @@ async function onGateAuthSuccess(user) {
   state.user = user;
   renderAccountButton();
   await loadSettingsIntoState();
+  if (window.LiveFx) LiveFx.startBackground();
   await proceedPastGate();
 }
 
@@ -6636,6 +6642,7 @@ async function main() {
     }
     renderAccountButton();
     await loadSettingsIntoState();
+    if (window.LiveFx && state.user) LiveFx.startBackground();
 
     if (cameViaResetLink) {
       // Same reasoning as showGate()/hideGate() — this branch is real

@@ -591,6 +591,7 @@
     });
     grid.innerHTML = out;
     grid.classList.toggle("lv-enter", !!animate);
+    reapplyPulses();
   }
 
   // The red marker in the sidebar whenever any game is on.
@@ -610,6 +611,33 @@
     await Promise.all(need.map(async function (g) {
       try { boxes[g.game_id] = await api("/api/live-scores/" + encodeURIComponent(g.game_id) + (qs ? "?" + qs : "")); } catch (e) { /* the card keeps its placeholders */ }
     }));
+  }
+
+  // Score FX (static/live-fx.js): the game card holding the player who just scored pulses and shows the +X.X chip.
+  // Pulses are remembered for their length so a re-render of the grid (every poll) does not wipe or restart them.
+  var fxPulses = {}, FX_MS = 2400;
+  function applyPulse(card, p, calm) {
+    if (!card || card.querySelector(".fx-ring")) return;
+    var age = Date.now() - p.at, delay = calm ? "" : "animation-delay:-" + Math.max(0, age) + "ms";
+    var wrap = document.createElement("span");
+    wrap.innerHTML = '<span class="fx-ring ' + p.kind + (calm ? " fx-calm" : "") + (p.side === "opp" ? " fx-opp" : "") + '" style="' + delay + '"></span>' +
+      '<span class="fx-chip ' + p.kind + (calm ? " fx-calm" : "") + (p.side === "opp" ? " fx-opp" : "") + '" style="' + delay + '">+' + p.delta.toFixed(1) + (p.kind === "td" ? " TD" : p.kind === "big" ? " BIG" : "") + "</span>";
+    while (wrap.firstChild) card.appendChild(wrap.firstChild);
+  }
+  LiveTab.pulsePlayer = function (ev, calm) {
+    var team = key(ev.team), g = team && games.filter(function (x) { return key(x.home.abbr) === team || key(x.away.abbr) === team; })[0];
+    var card = g && document.querySelector('.sb-card[data-game="' + g.game_id + '"]');
+    if (!card) return false;
+    fxPulses[g.game_id] = { at: Date.now(), delta: ev.delta, kind: ev.kind, side: ev.side };
+    applyPulse(card, fxPulses[g.game_id], calm);
+    setTimeout(function () { var f = document.querySelector('.sb-card[data-game="' + g.game_id + '"]'); if (f) Array.prototype.forEach.call(f.querySelectorAll(".fx-ring, .fx-chip"), function (n) { n.remove(); }); delete fxPulses[g.game_id]; }, FX_MS);
+    return true;
+  };
+  function reapplyPulses() {
+    Object.keys(fxPulses).forEach(function (id) {
+      var p = fxPulses[id];
+      if (Date.now() - p.at < FX_MS) applyPulse(document.querySelector('.sb-card[data-game="' + id + '"]'), p, reduced());
+    });
   }
 
   function fxCall(name, arg) { try { if (window.ThemeFX) window.ThemeFX[name](arg); } catch (e) { /* the team strip is cosmetic */ } }
