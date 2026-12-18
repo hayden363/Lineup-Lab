@@ -628,6 +628,7 @@
     var team = key(ev.team), g = team && games.filter(function (x) { return key(x.home.abbr) === team || key(x.away.abbr) === team; })[0];
     var card = g && document.querySelector('.sb-card[data-game="' + g.game_id + '"]');
     if (!card) return false;
+    if (card.querySelector(".fx-ring")) return false;     // a pulse is still playing here: the caller toasts the second one rather than cutting it short
     fxPulses[g.game_id] = { at: Date.now(), delta: ev.delta, kind: ev.kind, side: ev.side };
     applyPulse(card, fxPulses[g.game_id], calm);
     setTimeout(function () { var f = document.querySelector('.sb-card[data-game="' + g.game_id + '"]'); if (f) Array.prototype.forEach.call(f.querySelectorAll(".fx-ring, .fx-chip"), function (n) { n.remove(); }); delete fxPulses[g.game_id]; }, FX_MS);

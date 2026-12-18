@@ -31,7 +31,7 @@
       var out = {};
       ((t && t.players) || []).forEach(function (p) {          // starters only: the bench never counts toward a total
         var pid = String(p.player_id), info = (names && names[pid]) || {}, gl = lines[pid];
-        out[pid] = { pts: p.points == null ? null : +p.points, state: p.game_state || null, td: td(gl && gl.stat),
+        out[pid] = { pts: p.points == null ? null : +p.points, state: p.game_state || null, td: gl && gl.stat != null ? td(gl.stat) : null,
                      name: info.name || null, team: info.team || null };
       });
       return out;
@@ -62,7 +62,7 @@
         if (from == null) return;                                // the league site gave no number before: nothing to compare
         var delta = r1(b.pts - from);
         if (delta < MIN_DELTA) return;
-        var kind = b.td > a.td ? "td" : delta >= BIG_PLAY ? "big" : "score";
+        var kind = (a.td != null && b.td != null && b.td > a.td) ? "td" : delta >= BIG_PLAY ? "big" : "score";
         events.push({ side: sd, pid: pid, name: b.name || a.name, team: b.team || a.team, from: from, to: b.pts, delta: delta, kind: kind });
       });
     });
@@ -103,7 +103,7 @@
 
   // ---- browser only ----------------------------------------------------------------------------------------------------
   if (typeof window !== "undefined" && typeof document !== "undefined") {
-    var last = null, names = {}, namesKey = null, bg = { timer: null, epoch: 0, fails: 0 };
+    var last = null, names = {}, namesKey = null, bg = { timer: null, epoch: 0, fails: 0, idle: false };
     var reduced = function () { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); };
     var st = function () { return typeof state !== "undefined" ? state : {}; };
 
@@ -123,11 +123,14 @@
       var row = card && ev.pid && card.querySelector('.myteam-roster-row[data-pid="' + (window.CSS && CSS.escape ? CSS.escape(ev.pid) : ev.pid) + '"]');
       if (!row || row.offsetParent === null) return toast(ev);       // not on screen (e.g. the other side of the phone toggle)
       var calm = reduced();
-      row.classList.remove("fx-row", "fx-opp", "fx-td", "fx-big", "fx-static");
+      // A second pulse on the same row replaces the first cleanly: its leftovers go now and its timer must not cut this one short.
+      clearTimeout(row._fxEnd);
+      (row._fxMade || []).forEach(function (n) { n.remove(); });
+      row.classList.remove("fx-row", "fx-opp", "fx-mine", "fx-td", "fx-big", "fx-static");
       void row.offsetWidth;
       row.classList.add(calm ? "fx-static" : "fx-row", ev.side === "opp" ? "fx-opp" : "fx-mine");
       if (ev.kind !== "score") row.classList.add(ev.kind === "td" ? "fx-td" : "fx-big");
-      var made = [];
+      var made = row._fxMade = [];
       function add(tag, cls, text, host) { var n = document.createElement(tag); n.className = cls; n.textContent = text; (host || row).appendChild(n); made.push(n); return n; }
       if (!calm) {
         add("span", "fx-float", "+" + ev.delta.toFixed(1), row.querySelector(".lv") || row);
@@ -139,8 +142,9 @@
         tick(card.querySelector(".mt-total"));
         if (ev.side === "mine") tick(content.querySelector(".matchup-vs-center .wp"));
       }
-      setTimeout(function () {
+      row._fxEnd = setTimeout(function () {
         made.forEach(function (n) { n.remove(); });
+        row._fxMade = null;
         row.classList.remove("fx-row", "fx-opp", "fx-mine", "fx-td", "fx-big", "fx-static");
       }, calm ? 2400 : 2300);
     }
@@ -162,7 +166,8 @@
     LiveFx.ingest = function (live) {
       var snap = snapshot(live, names, teamKey(live && live.week));
       var events = detect(last, snap);
-      if (snap) last = snap;
+      // Never move the baseline backwards: a stale or repeated answer would make the next poll replay old scoring.
+      if (snap && (!last || snap.asOf == null || last.asOf == null || snap.asOf > last.asOf || snap.key !== last.key || snap.week !== last.week)) last = snap;
       if (events.length) queue.push(events);
       return events;
     };
@@ -193,14 +198,18 @@
           if (epoch !== bg.epoch) return;
           LiveFx.setNames(d);
           namesKey = teamKey("");
+          // Not the live week: /api/myteam/live has nothing to say, so skip it and look again in 10 minutes.
+          bg.idle = !(d && d.live_week != null && d.live_week === d.nfl_week);
         }
+        if (bg.idle) { namesKey = null; bg.fails = 0; return bgSchedule(epoch, BG_IDLE_MS); }
         var qs = typeof scoringQS === "function" ? scoringQS().replace(/^&/, "") : "";
         var live = await api("/api/myteam/live" + (qs ? "?" + qs : ""));
         if (epoch !== bg.epoch) return;
         bg.fails = 0;
-        if (live && live.live && live.scoreboard_ok) {
-          if (st().tab !== "myteam") LiveFx.ingest(live);
-          if (live.active) return bgSchedule(epoch, BG_POLL_MS);
+        if (live && live.live) {
+          // A scoreboard blip keeps the baseline and retries soon; only a real "not live" answer drops it.
+          if (live.scoreboard_ok && st().tab !== "myteam") LiveFx.ingest(live);
+          if (live.active || !live.scoreboard_ok) return bgSchedule(epoch, BG_POLL_MS);
           return bgSchedule(epoch, live.wake_in_seconds != null ? live.wake_in_seconds * 1000 : BG_IDLE_MS);
         }
         last = null;                                              // not the live week: the next live poll starts a fresh baseline
@@ -209,7 +218,7 @@
         bgSchedule(epoch, ++bg.fails < 5 ? BG_POLL_MS * 2 : BG_IDLE_MS);
       }
     }
-    LiveFx.startBackground = function () { LiveFx.stopBackground(); bg.fails = 0; bgPoll(bg.epoch); };
+    LiveFx.startBackground = function () { LiveFx.stopBackground(); bg.fails = 0; bg.idle = false; namesKey = null; bgPoll(bg.epoch); };
     LiveFx.stopBackground = function () { bg.epoch++; clearTimeout(bg.timer); bg.timer = null; };
   }
 

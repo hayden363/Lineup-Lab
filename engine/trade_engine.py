@@ -515,7 +515,10 @@ def _summary(status, fails, fi, my_dsl, opp_dsl, opp):
         "tier": "a tier-1 player can't be bought with lesser pieces",
         "lineup": (f"{opp['name']}'s starting lineup only changes {opp_dsl:+.1f} PPG (needs +1.5)" if opp_dsl < OPP_MIN_DSL
                    else f"your starting lineup only changes {my_dsl:+.1f} PPG"),
-        "fairness": f"the fairness index is {fi:.0f} ({'you underpay' if fi < 95 else 'you overpay'})",
+        # Written from the user's side and naming the yardstick: this is the trade CHART, which can point the other way
+        # from the rest-of-season numbers shown next to it.
+        "fairness": (f"on the trade chart you'd be getting more than you send (fairness index {fi:.0f})" if fi < 95
+                     else f"on the trade chart you'd be sending more than you get back (fairness index {fi:.0f})"),
         "3for1": "3-for-1 deals don't work in a league this size",
         "roster": "one side would have to cut a starter to make room",
         "contender": f"{opp['name']} is contending and won't sell a top player for depth",
