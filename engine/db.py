@@ -1060,9 +1060,10 @@ def users_who_played(game_date):
 # One row per (account, league, trade); the UNIQUE key is what makes "the same trade is never notified twice" true
 # even when two requests sync at once. Needs migrations/20261218000000_trade_notifications.sql.
 def league_has_trade_alerts(user_id, league_id):
-    """True once this account's first sync of the league ran (the 'baseline' row, or any real one, exists)."""
+    """True once this account's first sync of the league FINISHED (the 'baseline' row, written last, exists)."""
     with _conn() as c:
-        c.execute("SELECT 1 FROM trade_notifications WHERE user_id = %s AND league_id = %s LIMIT 1", (user_id, str(league_id)))
+        c.execute("SELECT 1 FROM trade_notifications WHERE user_id = %s AND league_id = %s AND kind = 'baseline' LIMIT 1",
+                  (user_id, str(league_id)))
         return c.fetchone() is not None
 
 
@@ -1085,7 +1086,7 @@ def list_trade_notifications(user_id, limit=30):
     with _conn() as c:
         c.execute("SELECT id, league_id, platform, trade_id, kind, involves_me, title, body, payload, trade_at, created_at, read_at "
                   "FROM trade_notifications WHERE user_id = %s AND kind <> 'baseline' "
-                  "ORDER BY created_at DESC, id DESC LIMIT %s", (user_id, int(limit)))
+                  "ORDER BY (read_at IS NULL) DESC, created_at DESC, id DESC LIMIT %s", (user_id, int(limit)))
         rows = [dict(r) for r in c.fetchall()]
     for r in rows:
         try:
@@ -1094,6 +1095,30 @@ def list_trade_notifications(user_id, limit=30):
             r["payload"] = {}
         r["involves_me"] = bool(r["involves_me"])
     return rows
+
+
+def count_unread_trade_notifications(user_id):
+    """Every unread alert, not just the ones inside the newest-N list."""
+    with _conn() as c:
+        c.execute("SELECT count(*) AS n FROM trade_notifications WHERE user_id = %s AND kind <> 'baseline' AND read_at IS NULL",
+                  (user_id,))
+        row = c.fetchone()
+        return int((row["n"] if isinstance(row, dict) else row[0]) or 0)
+
+
+def expire_trade_offers(user_id, league_id, pending_ids, now=None):
+    """Mark a league's unread 'offer' rows read once their trade is no longer in the pending feed. Returns how many."""
+    now = now if now is not None else time.time()
+    ids = [str(i) for i in (pending_ids or [])]
+    sql = ("UPDATE trade_notifications SET read_at = %s WHERE user_id = %s AND league_id = %s AND kind = 'offer' "
+           "AND read_at IS NULL")
+    params = [now, user_id, str(league_id)]
+    if ids:
+        sql += " AND trade_id NOT IN (" + ",".join(["%s"] * len(ids)) + ")"
+        params += ids
+    with _conn() as c:
+        c.execute(sql, tuple(params))
+        return c.rowcount
 
 
 def mark_trade_notifications_read(user_id, ids=None, now=None):

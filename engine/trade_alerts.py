@@ -45,9 +45,15 @@ def detect_events(trades, my_roster_id, league_id, platform="sleeper", league_na
         mine = next((s for s in sides if s.get("roster_id") == my_roster_id), None)
         other = next((s for s in sides if s is not mine), None)
         pending = t.get("status") in ("Proposed", "Under league review")
+        # The feed says who is on each side, not who proposed it: pending wording stays neutral about that.
         if mine and pending:
-            kind, title = "offer", "A trade offer involves your team"
-            body = f"{other['team'] if other else 'A team'} offers {_join(_names(mine))} for {_join(_names(other)) if other else 'players'}."
+            kind, title = "offer", "A pending trade involves your team"
+            body = (f"Pending trade with {other['team'] if other else 'another team'}: you would get {_join(_names(mine))}"
+                    f"{', they would get ' + _join(_names(other)) if other else ''}.")
+        elif pending:
+            kind, title = "league_trade", "Trade pending in your league"
+            body = (f"{sides[0]['team']} and {sides[1]['team']} have a trade pending: "
+                    + " / ".join(f"{s['team']} would get {_join(_names(s))}" for s in sides[:2]) + ".") if len(sides) >= 2 else "A trade is pending."
         elif mine:
             kind, title = "my_trade", "Your trade went through"
             body = f"You got {_join(_names(mine))}" + (f" from {other['team']}." if other else ".")
@@ -81,7 +87,9 @@ def fetch_trades(team, user_id, seeding):
         return _with_gsis(trades, espn_layer.id_crosswalk())
     live = max(1, int(sleeper.get_nfl_state().get("week") or 1))
     weeks = range(1, live + 1) if seeding else range(max(1, live - 1), live + 1)
-    return _with_gsis(league_trades_layer.league_trades(team["league_id"], weeks), sleeper.id_crosswalk())
+    # Seeding records a baseline: a week that failed to load must fail the sync (nothing written), not leave a hole
+    # that later shows up as a "new" trade.
+    return _with_gsis(league_trades_layer.league_trades(team["league_id"], weeks, strict=seeding), sleeper.id_crosswalk())
 
 
 def _with_gsis(trades, crosswalk):
@@ -126,15 +134,20 @@ def sync_user(user_id, teams, now=None, fetch=None, min_gap=SYNC_MIN_GAP, force=
             events = detect_events(trades, int(team["roster_id"]), team["league_id"], key[0], team.get("league_name") or "")
             if seeding:
                 # First sight: what already happened is recorded as read. A pending offer to you is still news.
-                db.add_trade_notification(user_id, {"league_id": team["league_id"], "platform": key[0], "trade_id": BASELINE,
-                                                    "kind": "baseline"}, read=True, now=now)
+                # The baseline row goes in LAST: it is what says "seeded", so a second request arriving mid-seed
+                # still seeds (silently) instead of announcing the history as new.
                 for ev in events:
                     db.add_trade_notification(user_id, ev, read=ev["kind"] != "offer", now=now)
+                db.add_trade_notification(user_id, {"league_id": team["league_id"], "platform": key[0], "trade_id": BASELINE,
+                                                    "kind": "baseline"}, read=True, now=now)
                 new += sum(1 for ev in events if ev["kind"] == "offer")
             else:
                 for ev in events:
                     if db.add_trade_notification(user_id, ev, read=False, now=now):
                         new += 1
+            if key[0] == "espn":
+                # ESPN's pending feed is the only source of offers: one that has left it was accepted, voted down or withdrawn.
+                db.expire_trade_offers(user_id, team["league_id"], [ev["trade_id"] for ev in events if ev["kind"] == "offer"], now=now)
         except Exception as e:
             print(f"[trade-alerts] couldn't sync a league: {type(e).__name__}")
     return {"new": new, "synced": True}

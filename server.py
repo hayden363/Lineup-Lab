@@ -2142,6 +2142,19 @@ _TRADE_ALERT_NOTE = {
 }
 
 
+def _is_missing_table(e):
+    """True only for 'the table does not exist' (Postgres 42P01; SQLite's wording in the in-memory test stand-in)."""
+    if getattr(e, "sqlstate", None) == "42P01":
+        return True
+    try:
+        from psycopg import errors as _pg_errors
+        if isinstance(e, _pg_errors.UndefinedTable):
+            return True
+    except ImportError:
+        pass
+    return type(e).__module__.startswith("sqlite3") and "no such table" in str(e)
+
+
 @app.get("/api/trade/alerts", dependencies=[Depends(trade_alerts_rate_limit)])
 def api_trade_alerts(user=Depends(require_user)):
     """New trade events in the account's leagues, as Lineup Lab notifications. Polls the league feeds at most once
@@ -2154,11 +2167,16 @@ def api_trade_alerts(user=Depends(require_user)):
         ordered = [active] + [t for t in teams if t["id"] != active["id"]]
         sync = trade_alerts_layer.sync_user(user["id"], ordered)
         items = [trade_alerts_layer.public_item(r) for r in db.list_trade_notifications(user["id"])]
+        unread = db.count_unread_trade_notifications(user["id"])
     except Exception as e:
-        # most likely the trade_notifications migration is not applied yet: the app keeps working without alerts
-        print(f"[trade-alerts] unavailable: {type(e).__name__}")
-        return {"available": False, "unread": 0, "items": [], "note": None}
-    return _clean({"available": True, "unread": sum(1 for i in items if i["unread"]), "items": items,
+        if _is_missing_table(e):
+            # the trade_notifications migration is not applied yet: the app keeps working without alerts
+            print("[trade-alerts] unavailable: table missing")
+            return {"available": False, "unread": 0, "items": [], "note": None}
+        # anything else is a real failure: say so, and the client keeps what it last showed
+        print(f"[trade-alerts] failed: {type(e).__name__}: {e}")
+        raise HTTPException(503, "Couldn't load trade alerts right now.")
+    return _clean({"available": True, "unread": unread, "items": items,
                    "active_league_id": str(active["league_id"]), "synced": sync["synced"], "new": sync["new"],
                    "note": _TRADE_ALERT_NOTE.get(active.get("platform") or "sleeper")})
 

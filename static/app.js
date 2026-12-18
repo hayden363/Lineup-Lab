@@ -3898,6 +3898,12 @@ async function openTradeVerdict(ctx) {
   }
 }
 
+// Who is who on the verdict screen, always from the labels the screen shows: "You send / You receive" for the user's own
+// trade, "<Team> sends / <Team> receives" for someone else's.
+function tvReceiver(ctx, labels) { return /^You /.test(labels[1]) ? "You come" : `${labels[1].replace(/ receives$/, "")} comes`; }
+function tvSender(ctx, labels) { return /^You /.test(labels[0]) ? "You give" : `${labels[0].replace(/ sends$/, "")} gives`; }
+function tvNetNote(labels) { return /^You /.test(labels[1]) ? "net rest-of-season value to you" : `net rest-of-season value to ${labels[1].replace(/ receives$/, "")}`; }
+
 function renderTradeVerdict(host, ctx, data, labels) {
   const ev = data.evaluation, q = ev?.quantitative_breakdown;
   const a = data.side_a, b = data.side_b;
@@ -3912,15 +3918,26 @@ function renderTradeVerdict(host, ctx, data, labels) {
   } else if (Math.abs(net) < 1.5) {
     [cls, label, grade, sub] = ["tv-ok", "Even on value", "≈", "Within 1.5 value of dead even"];
   } else if (net > 0) {
-    [cls, label, grade, sub] = ["tv-ok", `${esc(ctx.labels?.[1] === "You receive" ? "You come" : "They come")} out ahead`, "+", `Rest-of-season value ${net > 0 ? "+" : ""}${FMT.d1(net)}`];
+    [cls, label, grade, sub] = ["tv-ok", `${esc(tvReceiver(ctx, labels))} out ahead`, "+", `Rest-of-season value ${net > 0 ? "+" : ""}${FMT.d1(net)}`];
   } else {
-    [cls, label, grade, sub] = ["tv-warn", `${esc(ctx.labels?.[0] === "You send" ? "You give" : "They give")} up value`, "−", `Rest-of-season value ${FMT.d1(net)}`];
+    [cls, label, grade, sub] = ["tv-warn", `${esc(tvSender(ctx, labels))} up value`, "−", `Rest-of-season value ${FMT.d1(net)}`];
   }
   const winNow = q
     ? `<div class="tvs-stat"><span class="tv-k">Your lineup</span><b class="${q.user_starting_delta_ppg.startsWith("-") ? "neg" : "pos"}">${esc(q.user_starting_delta_ppg)}</b><small>PPG</small></div>
        <div class="tvs-stat"><span class="tv-k">Their lineup</span><b class="${q.opponent_starting_delta_ppg.startsWith("-") ? "neg" : "pos"}">${esc(q.opponent_starting_delta_ppg)}</b><small>PPG</small></div>`
     : `<div class="tvs-na">${ctx.source === "alert" ? "Win-now needs your starting lineup, so it is shown for trades built with your team." : "Win-now needs a connected Sleeper league and a partner team. Build or find a trade with one of your leaguemates to see the lineup change."}</div>`;
   const unvalued = (ctx.unvalued || []).length ? `<div class="tvs-foot">Not valued: ${ctx.unvalued.map(esc).join(", ")}.</div>` : "";
+  // Part of this trade has no value on file, so the numbers cover only the rest of it: say that instead of a confident call.
+  if ((ctx.unvalued || []).length) {
+    const n = ctx.unvalued.length;
+    [cls, label, grade, sub] = ["tv-warn", `Partial read: ${n} ${n === 1 ? "asset isn't" : "assets aren't"} valued`, "?", "The numbers below cover only the players we can value"];
+  }
+  // The engine's fairness index is on the trade chart; the bars are rest-of-season value. When they point opposite ways, say so.
+  const fiNow = q?.fairness_index;
+  const chartSays = fiNow == null ? 0 : fiNow > 105 ? -1 : fiNow < 95 ? 1 : 0;
+  const rosSays = net > 1.5 ? 1 : net < -1.5 ? -1 : 0;
+  const disagree = ev && chartSays && rosSays && chartSays !== rosSays && labels[0] === "You send"
+    ? `<div class="tvs-why">The trade chart and the rest-of-season numbers point opposite ways here: the chart prices market value, the bars below are this season's production.</div>` : "";
   const hasEngine = ctx.opponentRosterId != null && !ctx.valueOnly;
   const actions = [];
   if (ctx.canEdit && ctx.opponentRosterId != null) actions.push(`<button type="button" class="secondary-btn" data-tvs="edit">Edit in builder</button>`);
@@ -3932,7 +3949,7 @@ function renderTradeVerdict(host, ctx, data, labels) {
     <div class="tvs-hero ${cls}">
       <div class="tvs-grade">${esc(grade)}</div>
       <div class="tvs-hero-main"><div class="tvs-label">${label}</div><div class="tvs-sub">${sub}</div>
-        ${ev ? `<div class="tvs-why">${esc(ev.verdict.summary_reason)}</div>` : (data.recommendation ? `<div class="tvs-why">${esc(data.recommendation.headline)}</div>` : "")}</div>
+        ${ev ? `<div class="tvs-why">${esc(ev.verdict.summary_reason)}</div>${disagree}` : (data.recommendation ? `<div class="tvs-why">${esc(data.recommendation.headline)}</div>` : "")}</div>
     </div>
     <div class="tvs-grid">
       <section class="tvs-panel"><h3>Win now</h3><div class="tvs-stats">${winNow}</div></section>
@@ -3940,7 +3957,7 @@ function renderTradeVerdict(host, ctx, data, labels) {
         <div class="tvs-ros">
           <div class="tvs-bar-row"><span>${esc(labels[0])}</span><div class="tvs-track"><i style="width:0" data-w="${(a.total_value / mx * 100).toFixed(1)}"></i></div><b class="thv-num" data-target="${a.total_value}"></b></div>
           <div class="tvs-bar-row"><span>${esc(labels[1])}</span><div class="tvs-track get"><i style="width:0" data-w="${(b.total_value / mx * 100).toFixed(1)}"></i></div><b class="thv-num" data-target="${b.total_value}"></b></div>
-          <div class="tvs-net ${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${net > 0 ? "+" : ""}${FMT.d1(net)} <small>net value for the side that receives</small></div>
+          <div class="tvs-net ${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${net > 0 ? "+" : ""}${FMT.d1(net)} <small>${esc(tvNetNote(labels))}</small></div>
         </div></section>
     </div>
     <div class="trade-players-compare"><div><div class="tv-k">${esc(labels[0])}</div>${tvsPlayersHtml(a.players)}</div><div><div class="tv-k">${esc(labels[1])}</div>${tvsPlayersHtml(b.players)}</div></div>
@@ -4012,7 +4029,7 @@ async function runConstrainedFinder({ give, want, target, title }) {
   const head = `<div class="tf-acquire"><div><span class="tf-acquire-k">${esc(title)}</span></div>
     <button type="button" class="link-btn" id="tf-constraint-back">Back to builder</button></div>`;
   results.innerHTML = head + `<div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Finding versions of this deal that pass every check…</span></div>`;
-  $("#tf-constraint-back").addEventListener("click", () => { selectTradeTool("builder"); });
+  $("#tf-constraint-back").addEventListener("click", () => { selectTradeTool("builder"); loadTradeAnalyzer(); });
   stillWorking(results.querySelector(".trade-analyzing span"));
   results.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
   try {
@@ -4094,6 +4111,7 @@ async function loadTradeAlerts(force) {
   tradeHub.loadedAt = Date.now();
   try {
     const d = await api("/api/trade/alerts");
+    if (!state.user) return;                  // signed out while this was in flight
     tradeHub.alerts = d.items || [];
     tradeHub.unread = d.unread || 0;
     tradeHub.available = d.available !== false;
@@ -4112,8 +4130,10 @@ function startTradeAlerts() {
 
 async function markTradeAlertsRead(ids) {
   const all = ids === "all";
-  tradeHub.alerts.forEach((i) => { if (all || ids.includes(i.id)) i.unread = false; });
-  tradeHub.unread = tradeHub.alerts.filter((i) => i.unread).length;
+  // The badge counts every unread alert on the server, which can be more than the list holds: subtract, don't recount.
+  let cleared = 0;
+  tradeHub.alerts.forEach((i) => { if ((all || ids.includes(i.id)) && i.unread) { i.unread = false; cleared++; } });
+  tradeHub.unread = all ? 0 : Math.max(0, tradeHub.unread - cleared);
   renderTradeAlertUi();
   try { await api("/api/trade/alerts/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(all ? { all: true } : { ids }) }); }
   catch (e) { /* the badge catches up on the next poll */ }
@@ -6012,6 +6032,10 @@ function clearSignedInState() {
   state.shopRoster = []; state.shopSelected = new Set(); state.startsit = [];
   compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++; myTeamVersion++;
   state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null;
+  // Trade alerts and the open verdict belong to the person who signed out: nothing of them survives into the next login.
+  Object.assign(tradeHub, { alerts: [], unread: 0, available: true, note: "", loadedAt: 0, pendingAlert: null, last: null });
+  closeTradeVerdict();
+  renderTradeAlertUi();
   state.notifications = [];
   document.querySelector(".account-dropdown")?.remove();
   document.querySelector(".notif-dropdown")?.remove();

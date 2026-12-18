@@ -225,7 +225,8 @@ class Endpoint(unittest.TestCase):
         self.assertEqual(TestClient(server.app).get("/api/trade/alerts").status_code, 401)
 
     def test_missing_table_degrades_quietly(self):
-        with mock.patch.object(db, "list_trade_notifications", side_effect=RuntimeError("no such table")):
+        from psycopg import errors as pg_errors
+        with mock.patch.object(db, "list_trade_notifications", side_effect=pg_errors.UndefinedTable("relation does not exist")):
             r = self.client.get("/api/trade/alerts")
         self.assertEqual(r.status_code, 200)
         self.assertFalse(r.json()["available"])

@@ -43,12 +43,14 @@ def parse_trade(tx, team_names, player_name):
             "at": tx.get("status_updated") or tx.get("created"), "sides": list(sides.values())}
 
 
-def league_trades(league_id, weeks, force=False):
+def league_trades(league_id, weeks, force=False, strict=False):
     """Completed trades across `weeks` (iterable of week numbers), newest
     first. A week Sleeper has no data for is skipped, not fatal. The weeks are
     fetched in parallel (one request each, a league mid-season is 10+ of them
     and used to be fetched one after another), and the finished list is reused
-    for TRADES_TTL seconds so reopening My Team does not refetch everything."""
+    for TRADES_TTL seconds so reopening My Team does not refetch everything.
+    With strict=True a week that fails to load raises instead of being skipped (a caller recording a baseline
+    must not treat a partial history as the whole one)."""
     weeks = list(weeks)
     key = (str(league_id), tuple(weeks))
     if not force:
@@ -67,6 +69,8 @@ def league_trades(league_id, weeks, force=False):
         try:
             return sleeper.get_transactions(league_id, w, force=force)
         except Exception:
+            if strict:
+                raise
             return []
 
     out = []
