@@ -603,6 +603,7 @@ function switchTab(tab) {
   if (tab === "stats" && typeof loadStatsTab === "function") loadStatsTab();
   if (tab === "league" && typeof loadLeagueTab === "function") loadLeagueTab();
   if (tab === "trade") { openTradeTools(); }
+  else if (state.user && typeof loadTradeAlerts === "function") loadTradeAlerts();     // throttled to once a minute
   if (tab === "settings") renderSettingsTab();
   closeMobileDrawer();
   window.scrollTo({ top: 0 });
@@ -3444,6 +3445,7 @@ function renderTradeChips(side) {
   tradeAnalysisVersion++;
   $("#trade-results").replaceChildren();
   $("#trade-analyze").disabled = !(state.tradeA.length && state.tradeB.length && state.tradeOpponentRosterId != null);
+  updateFindMatch();
 }
 
 // ---- Trade analysis: value + real roster-needs recommendation, animated. ----
@@ -3679,25 +3681,10 @@ function renderTradeAnalysis(data) {
 }
 
 let tradeAnalysisVersion = 0;
-async function runTrade() {
-  const version = ++tradeAnalysisVersion;
-  const body = {
-    side_a: state.tradeA.map((p) => p.player_id),
-    side_b: state.tradeB.map((p) => p.player_id),
-    scoring: scoringDict(),
-    opponent_roster_id: state.tradeOpponentRosterId,
-  };
-  const results = $("#trade-results");
-  results.innerHTML = `<div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Analyzing trade — value, then roster fit…</span></div>`;
-  try {
-    const data = await api("/api/trade", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    if (version !== tradeAnalysisVersion) return;
-    renderTradeAnalysis(data);
-    results.scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
-  } catch (e) {
-    if (version !== tradeAnalysisVersion) return;
-    results.replaceChildren(retryBox(e.message, runTrade));
-  }
+// "Analyze trade" lands on the shared verdict screen, the same one the finder and the alerts use.
+function runTrade() {
+  openTradeVerdict({ give: state.tradeA, get: state.tradeB, opponentRosterId: state.tradeOpponentRosterId, partner: state.tradeTeamB?.team_name,
+    source: "builder", labels: ["You send", "You receive"], canEdit: true, canCounter: true });
 }
 
 // Split-screen roster builder: your own roster (fixed) on one side, any
@@ -3751,13 +3738,17 @@ function openTradeTools() {
   $("#trade-analyzer-gate").style.display = connected ? "none" : "";
   $("#trade-analyzer-body").style.display = connected ? "" : "none";
   $("#trade-finder-block").style.display = connected ? "" : "none";
+  $("#trade-activity-block").style.display = connected ? "" : "none";
   tradeVersion++;
   tradeAnalysisVersion++;
   tradeTeams = null;
+  closeTradeVerdict();
   selectTradeTool("finder");
   if (!connected) return;
   loadTradeFinder();
   $(".tf-choose").open = !!state.shopSelected.size && !state.tradeWant;
+  loadTradeAlerts();
+  if (tradeHub.pendingAlert != null) consumePendingTradeAlert();
 }
 
 async function loadTradeAnalyzer(offer) {
@@ -3799,6 +3790,7 @@ async function loadTradeAnalyzer(offer) {
     renderTradeRosterList("#trade-b-roster", theirs.players, "b");
     renderTradeChips("a");
     renderTradeChips("b");
+    fillQuickEntry();
   } catch (err) {
     if (version !== tradeVersion) return;
     $("#trade-a-roster").textContent = err.message;
@@ -3818,9 +3810,27 @@ function selectTradeSide(side) {
 function initTrade() {
   $("#trade-tabs").querySelectorAll("button").forEach((b) => b.onclick = () => {
     if (b.getAttribute("aria-pressed") === "true") return;
+    closeTradeVerdict();
     selectTradeTool(b.dataset.tool);
     if (b.dataset.tool === "builder") loadTradeAnalyzer();
+    if (b.dataset.tool === "activity") loadTradeActivity();
   });
+  $("#trade-find-match").addEventListener("click", () => {
+    const partner = state.tradeTeamB?.team_name || "your partner";
+    runConstrainedFinder({ give: tradePids(state.tradeA), want: tradePids(state.tradeB), target: state.tradeOpponentRosterId,
+      title: `Completing your deal with ${partner}` });
+  });
+  ["a", "b"].forEach((side) => {
+    const input = $(`#trade-quick-${side}`);
+    input.addEventListener("change", () => quickAdd(side));
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); quickAdd(side); } });
+  });
+  $("#trade-enter-sent").addEventListener("click", () => {
+    closeTradeVerdict(); selectTradeTool("builder"); loadTradeAnalyzer();
+    $("#trade-quick").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
+    setTimeout(() => $("#trade-quick-b")?.focus(), 350);
+  });
+  $("#trade-mark-read").addEventListener("click", () => markTradeAlertsRead("all"));
   $("#trade-sides").querySelectorAll("button").forEach((b) => b.onclick = () => selectTradeSide(b.dataset.side));
   $("#trade-opponent-select").onchange = (e) => {
     state.tradeOpponentRosterId = e.target.value;
@@ -3830,6 +3840,351 @@ function initTrade() {
   };
   $("#trade-analyze").addEventListener("click", runTrade);
   $("#trade-analyzer-gate-btn")?.addEventListener("click", goToLeagueConnect);
+}
+
+// ============================================================ TRADE HUB ====
+// One destination for every trade: "Analyze a trade" (the builder, or a trade a friend sent you), "Find a trade" (the
+// finder) and "Trade activity" (the league's trades and any offers that involve you). All three end on ONE verdict
+// screen (#trade-verdict), which can send the trade back to the builder or ask the finder for a counter, so the
+// builder and the finder work as one tool. Alerts come from /api/trade/alerts (engine/trade_alerts.py).
+const tradeHub = { alerts: [], unread: 0, available: true, note: "", loadedAt: 0, verdictVersion: 0, last: null, pendingAlert: null, poll: null };
+const TRADE_BANNER_KEY = "tradeBannerDismissed";
+
+function tradePids(list) { return (list || []).map((p) => p.player_id).filter(Boolean); }
+function tradeDismissed() { try { return JSON.parse(localStorage.getItem(TRADE_BANNER_KEY) || "[]"); } catch (e) { return []; } }
+
+function closeTradeVerdict() {
+  tradeHub.verdictVersion++;
+  const host = $("#trade-verdict");
+  if (host) { host.hidden = true; host.replaceChildren(); }
+  const tab = $("#tab-trade");
+  if (tab) delete tab.dataset.view;
+}
+
+function tvsPlayersHtml(list) {
+  return list.length ? list.map(tradePlayerCardHtml).join("") : `<div class="muted small">No valued players</div>`;
+}
+
+function suggestionToCtx(s) {
+  return { give: s.you_give, get: s.you_get, opponentRosterId: s.opponent_roster_id, partner: s.opponent_team_name, source: "finder",
+    labels: ["You send", "You receive"], canEdit: true, canCounter: true };
+}
+
+// The shared verdict screen. `ctx`: {give, get} (players or alert items), opponentRosterId, partner, labels, source
+// ("builder" | "finder" | "alert"), canEdit, canCounter, valueOnly, unvalued, alertId, title, leagueName.
+async function openTradeVerdict(ctx) {
+  const version = ++tradeHub.verdictVersion;
+  tradeHub.last = ctx;
+  const host = $("#trade-verdict");
+  $("#tab-trade").dataset.view = "verdict";
+  host.hidden = false;
+  const labels = ctx.labels || ["You send", "You receive"];
+  host.innerHTML = `<div class="tvs"><div class="tvs-bar"><button type="button" class="pill" data-tvs="back">← Back</button>
+    <span class="tvs-kicker">TRADE VERDICT${ctx.partner ? ` // ${esc(ctx.partner)}` : ""}</span></div>
+    <div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Running the numbers…</span></div></div>`;
+  host.querySelector('[data-tvs="back"]').addEventListener("click", closeTradeVerdict);
+  window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+  const body = { side_a: tradePids(ctx.give), side_b: tradePids(ctx.get), scoring: scoringDict() };
+  if (ctx.opponentRosterId != null && !ctx.valueOnly) body.opponent_roster_id = Number(ctx.opponentRosterId);
+  try {
+    if (!body.side_a.length || !body.side_b.length) throw new Error("This trade only moves picks or players we can't value yet, so there is no verdict to show.");
+    const data = await api("/api/trade", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    if (version !== tradeHub.verdictVersion) return;
+    renderTradeVerdict(host, ctx, data, labels);
+  } catch (e) {
+    if (version !== tradeHub.verdictVersion) return;
+    host.querySelector(".trade-analyzing").replaceWith(retryBox(e.message, () => openTradeVerdict(ctx)));
+  }
+}
+
+function renderTradeVerdict(host, ctx, data, labels) {
+  const ev = data.evaluation, q = ev?.quantitative_breakdown;
+  const a = data.side_a, b = data.side_b;
+  // Rest-of-season value (the engine's own value, real numbers): what goes out vs what comes in.
+  const net = Math.round((b.total_value - a.total_value) * 10) / 10;
+  const mx = Math.max(a.total_value, b.total_value, 1);
+  let cls, label, grade, sub;
+  if (ev) {
+    [cls, label] = TV_STATUS[ev.verdict.status] || ["", ev.verdict.status];
+    grade = ev.verdict.fairness_grade;
+    sub = `<b>${ev.verdict.acceptance_probability_pct}%</b> estimated acceptance`;
+  } else if (Math.abs(net) < 1.5) {
+    [cls, label, grade, sub] = ["tv-ok", "Even on value", "≈", "Within 1.5 value of dead even"];
+  } else if (net > 0) {
+    [cls, label, grade, sub] = ["tv-ok", `${esc(ctx.labels?.[1] === "You receive" ? "You come" : "They come")} out ahead`, "+", `Rest-of-season value ${net > 0 ? "+" : ""}${FMT.d1(net)}`];
+  } else {
+    [cls, label, grade, sub] = ["tv-warn", `${esc(ctx.labels?.[0] === "You send" ? "You give" : "They give")} up value`, "−", `Rest-of-season value ${FMT.d1(net)}`];
+  }
+  const winNow = q
+    ? `<div class="tvs-stat"><span class="tv-k">Your lineup</span><b class="${q.user_starting_delta_ppg.startsWith("-") ? "neg" : "pos"}">${esc(q.user_starting_delta_ppg)}</b><small>PPG</small></div>
+       <div class="tvs-stat"><span class="tv-k">Their lineup</span><b class="${q.opponent_starting_delta_ppg.startsWith("-") ? "neg" : "pos"}">${esc(q.opponent_starting_delta_ppg)}</b><small>PPG</small></div>`
+    : `<div class="tvs-na">${ctx.source === "alert" ? "Win-now needs your starting lineup, so it is shown for trades built with your team." : "Win-now needs a connected Sleeper league and a partner team. Build or find a trade with one of your leaguemates to see the lineup change."}</div>`;
+  const unvalued = (ctx.unvalued || []).length ? `<div class="tvs-foot">Not valued: ${ctx.unvalued.map(esc).join(", ")}.</div>` : "";
+  const hasEngine = ctx.opponentRosterId != null && !ctx.valueOnly;
+  const actions = [];
+  if (ctx.canEdit && ctx.opponentRosterId != null) actions.push(`<button type="button" class="secondary-btn" data-tvs="edit">Edit in builder</button>`);
+  if (ctx.canEdit && ctx.opponentRosterId != null) actions.push(`<button type="button" class="secondary-btn" data-tvs="more">More options from the finder</button>`);
+  host.innerHTML = `<div class="tvs">
+    <div class="tvs-bar"><button type="button" class="pill" data-tvs="back">← Back</button>
+      <span class="tvs-kicker">TRADE VERDICT${ctx.partner ? ` // ${esc(ctx.partner)}` : ""}${ctx.leagueName ? ` // ${esc(ctx.leagueName)}` : ""}</span></div>
+    ${ctx.title ? `<div class="tvs-title">${esc(ctx.title)}</div>` : ""}
+    <div class="tvs-hero ${cls}">
+      <div class="tvs-grade">${esc(grade)}</div>
+      <div class="tvs-hero-main"><div class="tvs-label">${label}</div><div class="tvs-sub">${sub}</div>
+        ${ev ? `<div class="tvs-why">${esc(ev.verdict.summary_reason)}</div>` : (data.recommendation ? `<div class="tvs-why">${esc(data.recommendation.headline)}</div>` : "")}</div>
+    </div>
+    <div class="tvs-grid">
+      <section class="tvs-panel"><h3>Win now</h3><div class="tvs-stats">${winNow}</div></section>
+      <section class="tvs-panel"><h3>Rest of season</h3>
+        <div class="tvs-ros">
+          <div class="tvs-bar-row"><span>${esc(labels[0])}</span><div class="tvs-track"><i style="width:0" data-w="${(a.total_value / mx * 100).toFixed(1)}"></i></div><b class="thv-num" data-target="${a.total_value}"></b></div>
+          <div class="tvs-bar-row"><span>${esc(labels[1])}</span><div class="tvs-track get"><i style="width:0" data-w="${(b.total_value / mx * 100).toFixed(1)}"></i></div><b class="thv-num" data-target="${b.total_value}"></b></div>
+          <div class="tvs-net ${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${net > 0 ? "+" : ""}${FMT.d1(net)} <small>net value for the side that receives</small></div>
+        </div></section>
+    </div>
+    <div class="trade-players-compare"><div><div class="tv-k">${esc(labels[0])}</div>${tvsPlayersHtml(a.players)}</div><div><div class="tv-k">${esc(labels[1])}</div>${tvsPlayersHtml(b.players)}</div></div>
+    ${unvalued}
+    ${ctx.canCounter && hasEngine ? `<section class="tvs-panel tvs-counter" id="tvs-counter"><h3>Counter</h3><div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Asking the finder for a counter…</span></div></section>` : ""}
+    ${ev ? `<details class="tv-more"><summary>Full engine breakdown</summary>${tradeVerdictHtml(ev, false)}</details>` : ""}
+    ${actions.length ? `<div class="tvs-actions">${actions.join("")}</div>` : ""}
+    <div class="tvs-foot">Values are the engine's rest-of-season numbers; the acceptance chance is an estimate from the listed factors, not a measured rate.</div>
+  </div>`;
+  host.querySelector('[data-tvs="back"]').addEventListener("click", closeTradeVerdict);
+  host.querySelector('[data-tvs="edit"]')?.addEventListener("click", () => {
+    closeTradeVerdict();
+    loadTradeIntoBuilder({ opponent_roster_id: ctx.opponentRosterId, you_give: ctx.give, you_get: ctx.get });
+  });
+  host.querySelector('[data-tvs="more"]')?.addEventListener("click", () => {
+    runConstrainedFinder({ give: tradePids(ctx.give).slice(0, 2), want: [], target: ctx.opponentRosterId,
+      title: `More ways to deal with ${ctx.partner || "this team"}` });
+  });
+  wireTradeVerdict(host);
+  host.querySelectorAll(".thv-num[data-target]").forEach((n) => countUp(n, Number(n.dataset.target)));
+  requestAnimationFrame(() => host.querySelectorAll(".tvs-track i[data-w]").forEach((i) => { i.style.width = i.dataset.w + "%"; }));
+  if (ctx.canCounter && hasEngine) loadTradeCounter(host, ctx, ev);
+}
+
+// A counter is whatever the finder would send for the players in this trade: your side (up to two) and what you want
+// (up to two) as constraints, partner fixed. Only suggestions that differ from the trade being judged are shown.
+async function loadTradeCounter(host, ctx, ev) {
+  const box = host.querySelector("#tvs-counter");
+  if (!box) return;
+  const give = tradePids(ctx.give), get = tradePids(ctx.get);
+  const same = (s) => s.you_give.length === give.length && s.you_get.length === get.length &&
+    s.you_give.every((p) => give.includes(p.player_id)) && s.you_get.every((p) => get.includes(p.player_id));
+  const version = tradeHub.verdictVersion;
+  try {
+    if (give.length > 2 || get.length > 2) throw Object.assign(new Error("skip"), { skip: "The finder works with up to two players per side, so there is no counter for a bigger package." });
+    const qs = [scoringQS().replace(/^&/, ""), ...give.map((g) => `give=${encodeURIComponent(g)}`), ...get.map((g) => `want=${encodeURIComponent(g)}`),
+      `target_roster_id=${encodeURIComponent(ctx.opponentRosterId)}`].filter(Boolean).join("&");
+    const data = await api(`/api/trade-finder?${qs}`);
+    if (version !== tradeHub.verdictVersion) return;
+    const alt = (data.suggestions || []).filter((s) => !same(s));
+    const ok = ev?.verdict?.status === "APPROVED";
+    if (!alt.length) {
+      box.querySelector(".trade-analyzing").outerHTML = `<div class="muted">${ok ? "This already passes every check, and the finder has no better version for both sides." : "The finder has no version of this deal that passes every check for both sides. Try changing a player in the builder."}</div>`;
+      return;
+    }
+    const s = alt[0];
+    box.querySelector(".trade-analyzing").outerHTML = `<div class="tvs-counter-body">
+      <div class="tvs-counter-k">${ok ? "Another version that works" : "The finder would counter with"}</div>
+      <div class="ts-swap"><div class="ts-side"><b class="ll-kicker">You send</b>${playerChipsHtml(s.you_give)}</div><div class="ts-side"><b class="ll-kicker">You receive</b>${playerChipsHtml(s.you_get)}</div></div>
+      ${tradeVerdictHtml(s.analysis, true)}
+      <div class="tvs-actions"><button type="button" class="secondary-btn" data-counter="open">See this verdict</button><button type="button" class="secondary-btn" data-counter="edit">Edit in builder</button></div></div>`;
+    box.querySelector('[data-counter="open"]').addEventListener("click", () => openTradeVerdict(suggestionToCtx(s)));
+    box.querySelector('[data-counter="edit"]').addEventListener("click", () => { closeTradeVerdict(); loadTradeIntoBuilder(s); });
+  } catch (e) {
+    if (version !== tradeHub.verdictVersion) return;
+    const holder = box.querySelector(".trade-analyzing");
+    if (holder) holder.outerHTML = `<div class="muted">${esc(e.skip || "Couldn't reach the finder for a counter.")}</div>`;
+  }
+}
+
+// The finder, told which players to keep (give) and which to land (want), with the partner fixed. Used by the builder's
+// "Find a match" and the verdict's "More options".
+async function runConstrainedFinder({ give, want, target, title }) {
+  closeTradeVerdict();
+  selectTradeTool("finder");
+  state.tradeWant = null;
+  const version = ++finderVersion;
+  const results = $("#trade-finder-results");
+  const head = `<div class="tf-acquire"><div><span class="tf-acquire-k">${esc(title)}</span></div>
+    <button type="button" class="link-btn" id="tf-constraint-back">Back to builder</button></div>`;
+  results.innerHTML = head + `<div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Finding versions of this deal that pass every check…</span></div>`;
+  $("#tf-constraint-back").addEventListener("click", () => { selectTradeTool("builder"); });
+  stillWorking(results.querySelector(".trade-analyzing span"));
+  results.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+  try {
+    const qs = [scoringQS().replace(/^&/, ""), ...(give || []).map((g) => `give=${encodeURIComponent(g)}`), ...(want || []).map((g) => `want=${encodeURIComponent(g)}`),
+      target != null ? `target_roster_id=${encodeURIComponent(target)}` : ""].filter(Boolean).join("&");
+    const url = `/api/trade-finder?${qs}`;
+    const data = await api(url);
+    if (version !== finderVersion) return;
+    const holder = results.querySelector(".trade-analyzing");
+    if (!data.suggestions.length) {
+      holder.outerHTML = `<div class="empty tf-empty">No version of this deal passes every check right now. Try one player fewer on a side, or change a player in the builder.</div>`;
+      return;
+    }
+    holder.outerHTML = `<div id="tf-constraint-results"></div>`;
+    renderTradeFinderResults($("#tf-constraint-results"), data, url, version);
+  } catch (e) {
+    if (version !== finderVersion) return;
+    results.querySelector(".trade-analyzing").replaceWith(retryBox(e.message, () => runConstrainedFinder({ give, want, target, title })));
+  }
+}
+
+function updateFindMatch() {
+  const b = $("#trade-find-match");
+  if (!b) return;
+  const a = state.tradeA.length, g = state.tradeB.length;
+  b.disabled = !(state.tradeOpponentRosterId != null && (a || g) && a <= 2 && g <= 2);
+  b.title = a > 2 || g > 2 ? "The finder works with up to two players per side" : "Lock the players you want to give or get (up to two each) and the finder completes the deal";
+}
+
+// Quick entry for "a friend sent me this": type a name, it joins that side of the trade.
+function fillQuickEntry() {
+  const fill = (id, players) => { const dl = $(id); if (dl) dl.innerHTML = (players || []).map((p) => `<option value="${esc(p.player_display_name)}"></option>`).join(""); };
+  fill("#trade-quick-a-list", state.tradeTeamA?.players);
+  fill("#trade-quick-b-list", state.tradeTeamB?.players);
+}
+function quickAdd(side) {
+  const input = $(`#trade-quick-${side}`);
+  const name = input.value.trim().toLowerCase();
+  if (!name) return;
+  const pool = (side === "a" ? state.tradeTeamA : state.tradeTeamB)?.players || [];
+  const hit = pool.find((p) => (p.player_display_name || "").toLowerCase() === name);
+  if (!hit) return;
+  const key = side === "a" ? "tradeA" : "tradeB";
+  if (!state[key].some((p) => p.player_id === hit.player_id)) state[key].push(hit);
+  input.value = "";
+  renderTradeChips(side);
+}
+
+// ---- alerts: badge, banners, activity list ----
+function tradeAlertIcon(kind) { return kind === "offer" ? "Offer" : kind === "my_trade" ? "Yours" : "League"; }
+
+function renderTradeAlertUi() {
+  const n = tradeHub.unread;
+  const txt = n > 9 ? "9+" : String(n);
+  const nav = $("#nav-trade-badge"), bn = $("#bn-trade-badge"), entry = $("#trade-activity-badge");
+  if (nav) { nav.hidden = !n; nav.textContent = txt; nav.setAttribute("aria-label", `${n} new trade alert${n === 1 ? "" : "s"}`); }
+  if (bn) { bn.hidden = !n; bn.textContent = txt; }
+  if (entry) { entry.hidden = !n; entry.textContent = `${txt} new`; }
+  const dismissed = new Set(tradeDismissed());
+  const pick = tradeHub.alerts.filter((i) => i.unread && !dismissed.has(i.id)).sort((x, y) => (y.involves_me - x.involves_me) || (y.created_at - x.created_at))[0];
+  document.querySelectorAll("[data-trade-banner]").forEach((b) => {
+    if (!pick) { b.hidden = true; b.replaceChildren(); return; }
+    b.hidden = false;
+    b.className = `trade-banner${pick.involves_me ? " mine" : ""}`;
+    b.innerHTML = `<span class="tb-dot" aria-hidden="true"></span><button type="button" class="tb-main" data-open="${pick.id}"><b>${esc(pick.title)}</b><span class="tb-text">${esc(pick.body)}</span><span class="tb-cta">View verdict</span></button>
+      <button type="button" class="tb-x" aria-label="Dismiss trade alert" data-dismiss="${pick.id}">✕</button>`;
+    b.querySelector(".tb-main").addEventListener("click", () => openTradeFromAlert(pick.id));
+    b.querySelector(".tb-x").addEventListener("click", () => {
+      try { localStorage.setItem(TRADE_BANNER_KEY, JSON.stringify([...tradeDismissed(), pick.id].slice(-50))); } catch (e) { /* storage off */ }
+      renderTradeAlertUi();
+    });
+  });
+  if ($("#tab-trade") && $("#tab-trade").dataset.tool === "activity") renderTradeActivity();
+}
+
+async function loadTradeAlerts(force) {
+  if (!state.user || !activeTeam()) { Object.assign(tradeHub, { alerts: [], unread: 0 }); renderTradeAlertUi(); return; }
+  if (!force && Date.now() - tradeHub.loadedAt < 60000) return;
+  tradeHub.loadedAt = Date.now();
+  try {
+    const d = await api("/api/trade/alerts");
+    tradeHub.alerts = d.items || [];
+    tradeHub.unread = d.unread || 0;
+    tradeHub.available = d.available !== false;
+    tradeHub.note = d.note || "";
+    renderTradeAlertUi();
+  } catch (e) { /* alerts are a bonus: stay quiet and try again next poll */ }
+}
+
+function startTradeAlerts() {
+  loadTradeAlerts(true);
+  if (!tradeHub.poll) {
+    tradeHub.poll = setInterval(() => { if (!document.hidden) loadTradeAlerts(true); }, 5 * 60 * 1000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) loadTradeAlerts(); });
+  }
+}
+
+async function markTradeAlertsRead(ids) {
+  const all = ids === "all";
+  tradeHub.alerts.forEach((i) => { if (all || ids.includes(i.id)) i.unread = false; });
+  tradeHub.unread = tradeHub.alerts.filter((i) => i.unread).length;
+  renderTradeAlertUi();
+  try { await api("/api/trade/alerts/read", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(all ? { all: true } : { ids }) }); }
+  catch (e) { /* the badge catches up on the next poll */ }
+}
+
+function alertToCtx(item) {
+  const t = item.trade || {}, sides = t.sides || [];
+  const mine = sides.find((s) => s.roster_id === t.my_roster_id);
+  const other = sides.find((s) => s !== mine);
+  const first = mine || sides[0], second = mine ? other : sides[1];
+  const getItems = first ? first.receives : [], giveItems = second ? second.receives : (first ? first.gives : []);
+  const valued = (xs) => xs.filter((x) => x.kind === "player" && x.gsis_id).map((x) => ({ player_id: x.gsis_id, player_display_name: x.name }));
+  const skipped = (xs) => xs.filter((x) => !(x.kind === "player" && x.gsis_id)).map((x) => x.name);
+  const team = activeTeam();
+  const live = item.kind === "offer" && mine && other && team && String(team.league_id) === String(item.league_id);
+  return { give: valued(giveItems), get: valued(getItems), unvalued: [...skipped(giveItems), ...skipped(getItems)],
+    opponentRosterId: live ? other.roster_id : null, valueOnly: !live, canEdit: !!live, canCounter: !!live, source: "alert", alertId: item.id,
+    partner: mine ? other?.team : first?.team, leagueName: t.league_name, title: item.title,
+    labels: mine ? ["You send", "You receive"] : [`${first?.team || "Side A"} sends`, `${first?.team || "Side A"} receives`] };
+}
+
+function openAlertVerdict(item) {
+  if (item.unread) markTradeAlertsRead([item.id]);
+  openTradeVerdict(alertToCtx(item));
+}
+
+function openTradeFromAlert(id) {
+  tradeHub.pendingAlert = id;
+  if (state.tab === "trade") consumePendingTradeAlert(); else switchTab("trade");
+}
+
+function consumePendingTradeAlert() {
+  const id = tradeHub.pendingAlert;
+  if (id == null) return;
+  tradeHub.pendingAlert = null;
+  selectTradeTool("activity");
+  loadTradeActivity();
+  const item = tradeHub.alerts.find((i) => i.id === id);
+  if (item) openAlertVerdict(item);
+}
+
+function renderTradeActivity() {
+  const list = $("#trade-activity-list");
+  if (!list) return;
+  const note = $("#trade-activity-note");
+  if (note) note.textContent = tradeHub.note || "Trades in your leagues show up here as they happen.";
+  $("#trade-mark-read").hidden = !tradeHub.unread;
+  if (!tradeHub.available) { list.innerHTML = `<div class="empty">Trade alerts aren't switched on for this server yet. The finder and analyzer work as usual.</div>`; return; }
+  if (!tradeHub.alerts.length) { list.innerHTML = `<div class="empty">No trades in your leagues since you joined. When one happens it lands here and a badge appears on Trade.</div>`; return; }
+  const card = (i) => {
+    const t = i.trade || {};
+    const when = i.trade_at ? new Date(i.trade_at).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+    return `<button type="button" class="th-alert${i.unread ? " unread" : ""}${i.involves_me ? " mine" : ""}" data-alert="${i.id}">
+      <span class="th-alert-kind">${tradeAlertIcon(i.kind)}</span>
+      <span class="th-alert-main"><b>${esc(i.title)}${i.unread ? ` <i class="lk lk-open">NEW</i>` : ""}</b><span>${esc(i.body)}</span>
+      <small>${[t.league_name, when, t.status && t.status !== "Completed" ? t.status : ""].filter(Boolean).map(esc).join(" · ")}</small></span>
+      <span class="th-alert-cta">Verdict →</span></button>`;
+  };
+  const mine = tradeHub.alerts.filter((i) => i.involves_me), rest = tradeHub.alerts.filter((i) => !i.involves_me);
+  list.innerHTML = (mine.length ? `<h3 class="th-sec">Involving you</h3>${mine.map(card).join("")}` : "") +
+    (rest.length ? `<h3 class="th-sec">Around the league</h3>${rest.map(card).join("")}` : "");
+  list.querySelectorAll("[data-alert]").forEach((b) => b.addEventListener("click", () => {
+    const item = tradeHub.alerts.find((i) => String(i.id) === b.dataset.alert);
+    if (item) openAlertVerdict(item);
+  }));
+}
+
+async function loadTradeActivity() {
+  const list = $("#trade-activity-list");
+  if (list && !tradeHub.alerts.length) list.innerHTML = `<div class="hint">Checking your leagues for trades…</div>`;
+  await loadTradeAlerts(true);
+  renderTradeActivity();
 }
 
 // ------------------------------------------------------------- waivers ----
@@ -5183,13 +5538,13 @@ function renderTradeFinderResults(results, data, url, version, previous = 0) {
         </div>
         ${tradeVerdictHtml(s.analysis, true)}
         <div class="ts-footer">
-          <button type="button" class="pill" data-details="${i}">Full breakdown</button>
-          <button type="button" class="pill" data-offer="${i}">Edit in builder</button>
+          <button type="button" class="pill" data-details="${i}">Verdict</button>
+          <button type="button" class="pill" data-offer="${i}">Tweak in builder</button>
         </div>
       </div>`).join("");
   batch.innerHTML = html;
   results.append(batch);
-  batch.querySelectorAll("button[data-details]").forEach((b) => b.addEventListener("click", () => openTradeDetail(shown[Number(b.dataset.details)])));
+  batch.querySelectorAll("button[data-details]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); openTradeVerdict(suggestionToCtx(shown[Number(b.dataset.details)])); }));
   if (data.next_cursor) {
     const more = document.createElement("button");
     more.type = "button";
@@ -5221,7 +5576,7 @@ function renderTradeFinderResults(results, data, url, version, previous = 0) {
     });
   });
   batch.querySelectorAll(".tf-clickable").forEach((card) => {
-    const open = () => openTradeDetail(shown[Number(card.dataset.idx)]);
+    const open = () => openTradeVerdict(suggestionToCtx(shown[Number(card.dataset.idx)]));
     card.addEventListener("click", (e) => { if (!e.target.closest("button, summary, details, a")) open(); });
     card.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); open(); } });
   });
@@ -5229,6 +5584,7 @@ function renderTradeFinderResults(results, data, url, version, previous = 0) {
 
 function loadTradeIntoBuilder(offer) {
   if (offer.opponent_roster_id == null) return showToast("This offer is missing its partner. Refresh Trade Finder.");
+  closeTradeVerdict();
   selectTradeTool("builder");
   selectTradeSide("a");
   loadTradeAnalyzer(offer);
@@ -6482,6 +6838,7 @@ async function proceedPastGate(firstConnect) {
   hideGate();
   initScoringSelect();
   switchTab(requestedTab());
+  startTradeAlerts();
   if (firstConnect && state.tab === "myteam") showNextStepCard();
 }
 

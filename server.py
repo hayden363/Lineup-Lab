@@ -64,6 +64,7 @@ from engine import stats_api
 from engine import espn as espn_layer
 from engine import external_projections as external_projections_layer
 from engine import league_trades as league_trades_layer
+from engine import trade_alerts as trade_alerts_layer
 from engine import my_league as my_league_layer
 from engine import boxscore as boxscore_layer
 from engine import mock_draft
@@ -2130,6 +2131,53 @@ def api_trade_roster(roster_id: int = Query(...), scoring: Optional[dict] = Depe
     except Exception as e:
         raise _league_http_error(e, "load that roster")
     return _clean(result)
+
+
+# ------------------------------------------------------------ trade hub alerts ----
+trade_alerts_rate_limit = rate_limit("trade_alerts", limit=60, window_seconds=60)
+_TRADE_ALERT_NOTE = {
+    "sleeper": "Sleeper only shares trades once they are complete (proposed offers stay behind your Sleeper login, which "
+               "Lineup Lab never asks for). Alerts cover trades that went through in your league.",
+    "espn": "ESPN lists pending trades publicly, so offers that involve your team show up here as soon as they are proposed.",
+}
+
+
+@app.get("/api/trade/alerts", dependencies=[Depends(trade_alerts_rate_limit)])
+def api_trade_alerts(user=Depends(require_user)):
+    """New trade events in the account's leagues, as Lineup Lab notifications. Polls the league feeds at most once
+    every SYNC_MIN_GAP seconds per account (the feeds are cached too); everything else reads the stored rows."""
+    try:
+        teams = db.list_connected_teams(user["id"])
+        if not teams:
+            return {"available": True, "unread": 0, "items": [], "note": None}
+        active = db.get_active_team(user["id"]) or teams[0]
+        ordered = [active] + [t for t in teams if t["id"] != active["id"]]
+        sync = trade_alerts_layer.sync_user(user["id"], ordered)
+        items = [trade_alerts_layer.public_item(r) for r in db.list_trade_notifications(user["id"])]
+    except Exception as e:
+        # most likely the trade_notifications migration is not applied yet: the app keeps working without alerts
+        print(f"[trade-alerts] unavailable: {type(e).__name__}")
+        return {"available": False, "unread": 0, "items": [], "note": None}
+    return _clean({"available": True, "unread": sum(1 for i in items if i["unread"]), "items": items,
+                   "active_league_id": str(active["league_id"]), "synced": sync["synced"], "new": sync["new"],
+                   "note": _TRADE_ALERT_NOTE.get(active.get("platform") or "sleeper")})
+
+
+class TradeAlertsReadRequest(BaseModel):
+    ids: Optional[List[int]] = None
+    all: bool = False
+
+
+@app.post("/api/trade/alerts/read", dependencies=[Depends(trade_alerts_rate_limit)])
+def api_trade_alerts_read(req: TradeAlertsReadRequest, user=Depends(require_user)):
+    if not req.all and not req.ids:
+        raise HTTPException(400, "say which alerts to mark read")
+    try:
+        changed = db.mark_trade_notifications_read(user["id"], None if req.all else req.ids)
+    except Exception as e:
+        print(f"[trade-alerts] couldn't mark read: {type(e).__name__}")
+        raise HTTPException(503, "Couldn't update alerts right now.")
+    return {"status": "ok", "changed": changed}
 
 
 # --------------------------------------------------------------------- news ----
