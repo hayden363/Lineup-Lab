@@ -190,6 +190,20 @@ def _head_to_head(gsis_id, opp, scoring, bundle, baseline):
     return {"factor": history.h2h_factor(games, opp, baseline, current=season), "meetings": meet["games"], "avg": meet["avg"]}
 
 
+def _game_wx(ctx):
+    """The real conditions behind one game for the My Team weather emoji: indoors, or the forecast's temp / wind / rain
+    / snow. Only what the schedule or the forecast actually returned; a field it did not give stays None."""
+    wx = ctx.get("weather") or {}
+    roof = ctx.get("roof")
+    if roof in ("dome", "closed"):
+        return {"indoor": True}
+    if not wx or (wx.get("temp") is None and wx.get("wind") is None):
+        return None
+    return {"indoor": False, "temp": _clean_num(wx.get("temp")), "wind": _clean_num(wx.get("wind")),
+            "precip_mm": _clean_num(wx.get("precip_mm")), "snow_cm": _clean_num(wx.get("snow_cm")),
+            "maybe_closed": bool(wx.get("maybe_closed"))}
+
+
 def _kickoff_iso(schedule, team, week):
     ko = locks.kickoff(schedule, team, week) if (team and week is not None) else None
     return ko.isoformat() if ko else None
@@ -245,6 +259,8 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
         if game_week and bundle.get("schedule") is not None:
             ctx = context.game_context(bundle["schedule"], recent_team, game_week)
             env_f, _ = context.environment_factor(pos, ctx, _clean_num(row["target_share"].iloc[0]) if "target_share" in row.columns else None)
+            if info is not None and ctx:
+                info["game_wx"] = _game_wx(ctx)
         proj = round(proj * env_f * (h2h["factor"] if h2h else 1.0), 1)
         detail = (_clean_num(projected["injury_factor"].iloc[0]), _clean_num(projected["injury_sample_n"].iloc[0]))
     else:

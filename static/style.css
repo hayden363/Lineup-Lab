@@ -5378,7 +5378,7 @@ body { font-variant-numeric: tabular-nums; background: var(--bg); }
 
 /* My Team / roster rows: slot chip, face, name and team, then the points */
 .myteam-roster-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--panel-2); border: 0; margin-bottom: 6px; }
-.myteam-roster-row .pos-badge { order: -1; min-width: 40px; }
+.myteam-roster-row .pos-badge { order: -1; box-sizing: border-box; width: 40px; min-width: 40px; text-align: center; flex: none; }
 .myteam-roster-row img { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--panel); }
 .myteam-roster-row .proj-num { margin-left: auto; font-size: 17px; font-weight: 800; color: var(--text); }
 .myteam-roster-row.bench .proj-num { color: var(--muted); font-weight: 600; }
@@ -5394,9 +5394,13 @@ body { font-variant-numeric: tabular-nums; background: var(--bg); }
 .mg-live { color: var(--avg); }
 .mg-dot { display: inline-block; width: 6px; height: 6px; margin-right: 4px; border-radius: 50%; background: var(--avg); vertical-align: 1px; }
 .mg-stat { font-size: 11px; color: var(--text); opacity: .82; }
+/* Matchup difficulty is only the opponent abbreviation's color: green easy, plain neutral, red hard */
+.mg-opp.is-easy { color: var(--soft, var(--pos)); font-weight: 700; }
+.mg-opp.is-hard { color: var(--tough, var(--neg)); font-weight: 700; }
+.mg-wx { font-size: 12px; line-height: 1; margin-left: 2px; cursor: default; }
 @media (max-width: 480px) {      /* phones: a little more room so a game or stat line stays on one line */
   .myteam-roster-row { gap: 7px; padding: 8px; }
-  .myteam-roster-row .pos-badge { min-width: 34px; }
+  .myteam-roster-row .pos-badge { width: 36px; min-width: 36px; padding-left: 0; padding-right: 0; }
   .myteam-roster-row img { width: 34px; height: 34px; }
   .mt-game { font-size: 11px; }
   .mg-stat { font-size: 10.5px; }
@@ -6155,3 +6159,16 @@ button.st-team { background: none; border: 0; padding: 0; color: inherit; font: 
   .wa-card { grid-template-columns: 44px minmax(0, 1fr); }
   .wa-card .wa-tag { grid-column: 1 / -1; justify-self: end; }
 }
+
+
+/* ---- favorite team: a compact chip in the side menu (the full picker lives in Settings), not a bar above every page ---- */
+#sidebar #team-hero { margin: 0 0 6px; }
+#sidebar #team-hero .th-band { padding: 0; min-height: 0; border-radius: 10px; box-shadow: none; animation: none; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 6px 8px; }
+#sidebar #team-hero .th-art, #sidebar #team-hero .th-lines, #sidebar #team-hero .th-sheen, #sidebar #team-hero .th-glow,
+#sidebar #team-hero .th-sub, #sidebar #team-hero .th-syn, #sidebar #team-hero .th-pill, #sidebar #team-hero .th-city { display: none; }
+#sidebar #team-hero .th-crest { position: static; width: 24px; height: 24px; flex: none; }
+#sidebar #team-hero .th-logo, #sidebar #team-hero .th-abbr { width: 24px; height: 24px; }
+#sidebar #team-hero .th-title { flex: 1 1 auto; min-width: 0; }
+#sidebar #team-hero .th-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.sidebar-collapsed #sidebar #team-hero .th-title { display: none; }
+body.sidebar-collapsed #sidebar #team-hero .th-band { justify-content: center; padding: 6px 0; }

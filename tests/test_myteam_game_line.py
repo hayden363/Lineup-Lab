@@ -180,6 +180,37 @@ class FrontendTests(unittest.TestCase):
         self.assertEqual(self.run_js("gameLineHtml(null)"), "")
         self.assertNotIn("<x", self.run_js('gameLineHtml({state:"post",opp:"<x",home:true,score:1,opp_score:0})'))
 
+    # ---- My Team cleanup: opponent color, weather emoji, FLEX label ----
+    def test_tough_and_easy_matchups_color_only_the_opponent_abbreviation(self):
+        g = 'state:"pre",opp:"DAL",home:false,kickoff:"2026-11-24T01:15Z"'
+        hard = self.run_js('gameLineHtml({%s},{tag:"tough"})' % g)
+        self.assertIn('class="mg-opp is-hard" title="Tough matchup"', hard)
+        self.assertIn('>DAL</span>', hard)
+        self.assertIn("is-easy", self.run_js('gameLineHtml({%s},{tag:"soft"})' % g))
+        plain = self.run_js('gameLineHtml({%s},{tag:"average"})' % g)
+        self.assertNotIn("mg-opp", plain)
+        self.assertIn("@ DAL", plain)
+
+    def test_weather_emoji_comes_only_from_real_data(self):
+        g = 'state:"pre",opp:"DAL",home:true,kickoff:"2026-11-24T01:15Z"'
+        w = lambda wx: self.run_js('gameLineHtml({%s,weather:%s})' % (g, wx))
+        self.assertIn("🏟️", w('{"indoor":true}'))
+        self.assertIn("🌧️", w('{"temp":50,"wind":5,"summary":"Light Rain"}'))
+        self.assertIn("❄️", w('{"temp":28,"wind":5,"summary":"Snow Showers"}'))
+        self.assertIn("💨", w('{"temp":55,"wind":18}'))
+        self.assertIn("🥶", w('{"temp":20,"wind":4}'))
+        self.assertIn("☀️", w('{"temp":70,"wind":4,"summary":"Sunny"}'))
+        self.assertIn("20°F", w('{"temp":20,"wind":4}'))                       # the title carries the real numbers
+        self.assertNotIn("mg-wx", self.run_js('gameLineHtml({%s})' % g))       # no data, no emoji
+        self.assertNotIn("mg-wx", w('{"temp":null,"wind":null}'))
+        self.assertIn("🌧️", self.run_js('gameLineHtml({%s},{wx:{"temp":48,"wind":6,"precip_mm":2.1,"snow_cm":0}})' % g))   # forecast fallback
+
+    def test_every_flex_style_slot_reads_flex(self):
+        start, end = JS.index("const FLEX_SLOT_RE"), JS.index("function rosterRowHtml(")
+        code = JS[start:end] + 'console.log(JSON.stringify(["FLEX","W/R/T","WRRB_FLEX","REC_FLEX","RB/WR/TE","QB","DEF","SUPER_FLEX"].map((slot) => slotLabel({slot}))));'
+        r = subprocess.run(["node", "-e", code], capture_output=True, text=True)
+        self.assertEqual(json.loads(r.stdout), ["FLEX", "FLEX", "FLEX", "FLEX", "FLEX", "QB", "DEF", "SUPER_FLEX"])
+
 
 if __name__ == "__main__":
     unittest.main()

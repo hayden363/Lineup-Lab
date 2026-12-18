@@ -3275,7 +3275,7 @@ function renderStartSitPicker(preferred) {
   const players = playable.filter((p) => group.includes(p.position));
   state.startsit = state.startsit.map((p) => players.find((x) => x.player_id === p.player_id)).filter(Boolean);
   picker.innerHTML = players.map((p) => `<button type="button" class="shop-chip" data-pid="${esc(p.player_id)}">
-    <img ${headshotAttrs(p)} alt=""><span class="pos-badge">${esc(p.slot || p.position)}</span>
+    <img ${headshotAttrs(p)} alt=""><span class="pos-badge">${esc(slotLabel(p))}</span>
     <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""}</small></span>
   </button>`).join("") || '<div class="empty">No eligible pair on this roster this week.</div>';
   picker.querySelectorAll(".shop-chip").forEach((chip) => chip.addEventListener("click", () => {
@@ -4270,6 +4270,13 @@ function secHeadHtml(icon, title, sub, right) {
 // DEF/K, whatever this league actually runs) first, bench after — a bench
 // player isn't scoring this week, so its projection is muted and excluded
 // from the team total (see engine/tools.py _roster_players).
+// Every flex-type slot (FLEX, W/R/T, WRRB_FLEX, REC_FLEX...) reads just "FLEX" so the label column lines up with QB/RB/WR/TE/K/DEF.
+const FLEX_SLOT_RE = /^(FLEX|WRRB_FLEX|REC_FLEX|RB\/WR\/TE|RB\/WR|WR\/TE|W\/R\/T|W\/R)$/i;
+function slotLabel(p) {
+  const s = String(p.slot || p.position || "");
+  return FLEX_SLOT_RE.test(s) ? "FLEX" : s;
+}
+
 function rosterRowHtml(p, isBench, idx) {
   // DEF/K have no SCORE — this app's stat engine only covers QB/RB/WR/TE (see README) — so there's no player-detail
   // view to open for them.
@@ -4278,9 +4285,9 @@ function rosterRowHtml(p, isBench, idx) {
   const range = p.floor != null && p.ceiling != null ? `<small class="proj-range" title="${esc(rangeTxt)}">${FMT.int(p.floor)}–${FMT.int(p.ceiling)}${p.p_play != null ? ` · ${Math.round(p.p_play * 100)}% to play` : ""}</small>` : "";
   // the bench keeps its projected range under the number until his game starts
   const num = liveNumHtml(liveRowView(p, null), rangeTxt, isBench && !p.final ? range : "");
-  return `<div class="myteam-roster-row${isBench ? " bench" : ""}${p.final ? " played" : ""}${unscored ? " unscored" : " kbd-click"}" style="--i:${idx || 0}" data-pid="${esc(p.player_id)}" ${unscored ? 'data-unscored="1"' : 'role="button" tabindex="0"'}>
+  return `<div class="myteam-roster-row${isBench ? " bench" : ""}${p.final ? " played" : ""}${unscored ? " unscored" : " kbd-click"}" style="--i:${idx || 0}" data-pid="${esc(p.player_id)}"${p.matchup_tag ? ` data-tag="${esc(p.matchup_tag)}"` : ""}${p.game_wx ? ` data-wx="${esc(JSON.stringify(p.game_wx))}"` : ""} ${unscored ? 'data-unscored="1"' : 'role="button" tabindex="0"'}>
     <img ${headshotAttrs(p)} alt="">
-    <span class="pos-badge">${esc(p.slot || p.position)}</span>
+    <span class="pos-badge">${esc(slotLabel(p))}</span>
     <span class="mt-who"><span>${esc(p.player_display_name)}${p.recent_team ? ` <span class="mt-team" data-team-page="${esc(p.recent_team)}" role="link" tabindex="0" title="Open the ${esc(p.recent_team)} team page">${esc(p.recent_team)}</span>` : ""}${statusFlagsHtml(p)}</span><span class="mt-game"></span></span>
     ${num}
   </div>`;
@@ -4341,9 +4348,32 @@ function gameKickoffLabel(iso) {
   return `${d.toLocaleDateString("en-US", { weekday: "short" })} ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
 }
 
-function gameLineHtml(g) {
+// One emoji for the weather of his game, only from real data: the scoreboard's weather once ESPN has it, else the
+// forecast the engine attached to his row (p.game_wx). No data, no emoji. Returns { emoji, title } or null.
+function weatherEmoji(w) {
+  if (!w || typeof w !== "object") return null;
+  const num = (v) => (v == null || v === "" || !isFinite(Number(v)) ? null : Number(v));
+  const temp = num(w.temp), wind = num(w.wind), precip = num(w.precip_mm != null ? w.precip_mm : w.precip), snow = num(w.snow_cm);
+  const sum = String(w.summary || "").toLowerCase();
+  const facts = [temp != null ? `${Math.round(temp)}°F` : "", wind != null ? `wind ${Math.round(wind)} mph` : "", w.summary || ""].filter(Boolean).join(", ");
+  if (w.indoor === true) return { emoji: "🏟️", title: "Indoors: dome or closed roof" };
+  if (snow > 0 || /snow|flurr|blizzard|sleet/.test(sum)) return { emoji: "❄️", title: `Snow${facts ? " · " + facts : ""}` };
+  if (precip >= 1 || /rain|shower|storm|drizzle/.test(sum)) return { emoji: "🌧️", title: `Rain${facts ? " · " + facts : ""}` };
+  if (wind != null && wind >= 15) return { emoji: "💨", title: `Windy · ${facts}` };
+  if (temp != null && temp <= 25) return { emoji: "🥶", title: `Cold · ${facts}` };
+  if (/clear|sunny|fair/.test(sum) || (precip === 0 && snow === 0 && (temp != null || wind != null))) return { emoji: "☀️", title: `Clear${facts ? " · " + facts : ""}` };
+  return null;
+}
+
+// `ctx` (optional, from the row): { tag: "soft" | "average" | "tough" } colors the opponent abbreviation, and { wx } is the
+// engine's forecast for his game, used when the scoreboard has no weather yet.
+function gameLineHtml(g, ctx) {
   if (!g || !g.opp) return "";
-  const where = `${g.home ? "vs" : "@"} ${esc(g.opp)}`;
+  const tag = ctx && ctx.tag;
+  const opp = tag === "soft" ? `<span class="mg-opp is-easy" title="Easy matchup" aria-label="${esc(g.opp)}, easy matchup">${esc(g.opp)}</span>`
+    : tag === "tough" ? `<span class="mg-opp is-hard" title="Tough matchup" aria-label="${esc(g.opp)}, tough matchup">${esc(g.opp)}</span>`
+    : esc(g.opp);
+  const where = `${g.home ? "vs" : "@"} ${opp}`;
   const has = g.score != null && g.opp_score != null;
   const score = has ? `${esc(g.score)}–${esc(g.opp_score)}` : "";
   let top;
@@ -4356,14 +4386,19 @@ function gameLineHtml(g) {
   } else {
     top = `${esc(gameKickoffLabel(g.kickoff))} ${where}`;
   }
+  const w = weatherEmoji(g.weather) || weatherEmoji(ctx && ctx.wx);
+  const wx = w ? ` <span class="mg-wx" role="img" aria-label="${esc(w.title)}" title="${esc(w.title)}">${w.emoji}</span>` : "";
   const stat = g.state !== "pre" && g.stat ? `<span class="mg-stat">${esc(g.stat)}</span>` : "";
-  return `<span class="mg-top">${top}</span>${stat}`;
+  return `<span class="mg-top">${top}${wx}</span>${stat}`;
 }
 
 // Fills only each row's own small game line, and only when that game changed; nothing else on the page is rebuilt.
 function paintGameLines(content, lines) {
   content.querySelectorAll(".myteam-roster-row[data-pid] .mt-game").forEach((el) => {
-    const html = gameLineHtml(lines[el.closest(".myteam-roster-row").dataset.pid]);
+    const row = el.closest(".myteam-roster-row");
+    let wx = null;
+    try { wx = row.dataset.wx ? JSON.parse(row.dataset.wx) : null; } catch (e) { /* bad attribute: no forecast */ }
+    const html = gameLineHtml(lines[row.dataset.pid], { tag: row.dataset.tag, wx });
     if (el._mg !== html) { el.innerHTML = html; el._mg = html; }
   });
   delete content.dataset.lw;      // the space held for the first paint is no longer needed
@@ -4429,9 +4464,9 @@ function replacementBannerHtml(team) {
   const rows = gaps.map(({ starter, options }) => {
     if (starter.empty) {
       const fill = options.length ? ` Start ${options.map((o) => `<b>${esc(o.player.player_display_name)}</b>${statusFlagsHtml(o.player)} (${FMT.d1(o.player.PROJ)} proj)`).join(" or ")}.` : " Nobody on your bench can fill that slot.";
-      return `<div class="rb-row"><b>Your ${esc(starter.slot)} slot is empty</b> and scores 0 points this week.${fill}</div>`;
+      return `<div class="rb-row"><b>Your ${esc(slotLabel(starter))} slot is empty</b> and scores 0 points this week.${fill}</div>`;
     }
-    const head = `<b>${esc(starter.player_display_name)}</b>${statusFlagsHtml(starter)} is starting at ${esc(starter.slot || starter.position)}`;
+    const head = `<b>${esc(starter.player_display_name)}</b>${statusFlagsHtml(starter)} is starting at ${esc(slotLabel(starter))}`;
     if (!options.length) return `<div class="rb-row">${head} and can't play this week. Nobody on your bench can fill that slot.</div>`;
     const best = options.map((o) => `<b>${esc(o.player.player_display_name)}</b>${statusFlagsHtml(o.player)} (${FMT.d1(o.player.PROJ)} proj, +${FMT.d1(o.delta)})`).join(" or ");
     return `<div class="rb-row">${head} and can't play this week. Start ${best}.</div>`;
