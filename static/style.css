@@ -6380,8 +6380,8 @@ html.in-app #team-hero .th-name { font-size: 13px; white-space: nowrap; overflow
    switched off under prefers-reduced-motion. Daily Drive (play.css) is untouched.
    ========================================================================== */
 :root {
-  --tech: "Chakra Petch", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --num: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --tech: var(--sans);   /* Hayden Dec 18: new display font rejected, back to the brand face */
+  --num: var(--sans);    /* same: numbers in the brand face, tabular */
   --hud: color-mix(in srgb, var(--accent) 62%, transparent);
   --hud-dim: color-mix(in srgb, var(--accent) 24%, transparent);
   --grid-line: rgba(255, 255, 255, 0.028);

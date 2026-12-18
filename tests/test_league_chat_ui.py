@@ -83,7 +83,7 @@ class ChatTabWiring(unittest.TestCase):
 
     def test_offline_shell_includes_chat_js_and_the_cache_version_moved(self):
         self.assertIn('"/chat.js"', SW)
-        self.assertNotIn("lineup-lab-shell-v4", SW)
+        self.assertNotRegex(SW, r"lineup-lab-shell-v4\b")   # moved past v4 (v40+ is fine)
 
     def test_styles_exist_for_the_chat_list_and_composer(self):
         for cls in (".chat-list", ".chat-msg", ".chat-composer"):
