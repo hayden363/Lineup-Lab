@@ -6359,3 +6359,14 @@ body.sidebar-collapsed #sidebar #team-hero .th-band { justify-content: center; p
   .pb-match { opacity: 1; transform: none; } .pb-wires.go .pb-wire { stroke-dasharray: none; stroke-dashoffset: 0; }
   .pb-live i { animation: none; } .pb-spin { animation-duration: 3s; }
 }
+
+/* ---- iOS app (html.in-app): no sidebar to dock the favorite-team chip in, so it is a compact one-line chip on My Team only ---- */
+html.in-app #team-hero { display: none; }
+html.in-app.tab-myteam #team-hero:not(:empty) { display: block; margin: 0 0 8px; }
+html.in-app #team-hero .th-band { padding: 6px 10px; min-height: 0; border-radius: 10px; box-shadow: none; animation: none; flex-wrap: nowrap; align-items: center; gap: 8px; }
+html.in-app #team-hero .th-art, html.in-app #team-hero .th-lines, html.in-app #team-hero .th-sheen, html.in-app #team-hero .th-glow,
+html.in-app #team-hero .th-sub, html.in-app #team-hero .th-syn, html.in-app #team-hero .th-pill, html.in-app #team-hero .th-city { display: none; }
+html.in-app #team-hero .th-crest { position: static; width: 24px; height: 24px; flex: none; }
+html.in-app #team-hero .th-logo, html.in-app #team-hero .th-abbr { width: 24px; height: 24px; }
+html.in-app #team-hero .th-title { flex: 1 1 auto; min-width: 0; }
+html.in-app #team-hero .th-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
