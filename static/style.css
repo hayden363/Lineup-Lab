@@ -6602,6 +6602,8 @@ tbody tr:hover { box-shadow: inset 2px 0 0 var(--accent); }
   .myteam-roster-row.fx-row::before { opacity: .9; }
   .fx-float, .fx-sweep { display: none; }
   .sb-card .fx-ring, .sb-card .fx-chip { opacity: 1; }
+}
+
 /* ==========================================================================
    SPACING + SIZING SYSTEM — one scale for the whole app (loaded last, so it
    wins over the older one-off values above). Look and colors are unchanged.
