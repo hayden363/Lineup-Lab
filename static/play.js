@@ -576,6 +576,7 @@
     var scan = h("div", { "class": "dd-scan", "aria-hidden": "true" }, h("i"), "Checking the film");
     var card = h("div", { "class": "dd-qcard" }, h("div", { "class": "qc-top" }, cat, h("span", { "class": "qc-kind" }, kind)), redact, text);
     var dock = h("div", { "class": "dd-dock" }, h("div", { "class": "dd-msgrow" }, scan, msg, pass), sugg, form);
+    if (window.DDTypeahead) DDTypeahead.attach({ input: input, dock: dock, before: form, avoid: card, onPick: function (n) { submit(n); } });   // 3+ letters -> up to 4 spelling-tolerant names (play-typeahead.js)
     input.disabled = true; go.disabled = true; pass.disabled = true;
     mount(null); promptSlot.appendChild(card); promptSlot.appendChild(dock);
     setStage(total > 1 ? "play" : "practice"); root.setAttribute("data-phase", "answer");
