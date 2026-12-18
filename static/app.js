@@ -4394,7 +4394,9 @@ function weatherEmoji(w) {
   if (precip >= 1 || /rain|shower|storm|drizzle/.test(sum)) return { emoji: "🌧️", title: `Rain${facts ? " · " + facts : ""}` };
   if (wind != null && wind >= 15) return { emoji: "💨", title: `Windy · ${facts}` };
   if (temp != null && temp <= 25) return { emoji: "🥶", title: `Cold · ${facts}` };
-  if (/clear|sunny|fair/.test(sum) || (precip === 0 && snow === 0 && (temp != null || wind != null))) return { emoji: "☀️", title: `Clear${facts ? " · " + facts : ""}` };
+  if (/clear|sunny|fair/.test(sum)) return { emoji: "☀️", title: `Clear${facts ? " · " + facts : ""}` };
+  // a forecast with no rain or snow but no sky data: dry, not necessarily sunny, so don't claim sun
+  if (precip === 0 && snow === 0 && (temp != null || wind != null)) return { emoji: "🌤️", title: `Dry${facts ? " · " + facts : ""}` };
   return null;
 }
 
