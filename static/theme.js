@@ -289,7 +289,16 @@
   var gameCache = {};
   var live = { games: null, slate: null, roster: null, scores: {}, data: null };
 
-  function heroEl() { return document.getElementById ? document.getElementById("team-hero") : null; }
+  // The favorite-team strip no longer sits above every page: the first time it is looked up, #team-hero moves into the
+  // side menu as a small chip (Settings keeps the full picker). On a page with no sidebar it stays where the HTML put it.
+  function heroEl() {
+    var el = document.getElementById ? document.getElementById("team-hero") : null;
+    if (el && !el._docked && el.parentNode && document.querySelector) {
+      var dock = document.querySelector("#sidebar .sidebar-bottom");
+      if (dock && dock.insertBefore) { el._docked = true; dock.insertBefore(el, dock.firstChild); }
+    }
+    return el;
+  }
   function bandEl() { var el = heroEl(); return el && el.querySelector ? el.querySelector(".th-band") : null; }
   function slot(sel) { var el = heroEl(); return el && el.querySelector ? el.querySelector(sel) : null; }
 

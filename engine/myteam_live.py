@@ -94,7 +94,7 @@ def game_index(games, week=None):
                 "detail": g.get("status_detail"), "kickoff": g.get("kickoff"),
                 "seconds_left": seconds_left(state, g.get("period"), g.get("display_clock")),
                 "score_diff": diff, "game_id": g.get("game_id"), "opp": other.get("abbr"), "home": me is home,
-                "score": ms, "opp_score": os_,
+                "score": ms, "opp_score": os_, "weather": g.get("weather"),
             }
     return out
 
@@ -126,6 +126,7 @@ def game_lines(base, idx, stats):
         pid = str(r["player_id"])
         out[pid] = {"state": g["state"], "opp": g["opp"], "home": g["home"], "score": g["score"], "opp_score": g["opp_score"],
                     "period": g["period"], "clock": g["clock"], "detail": g["detail"], "kickoff": g["kickoff"],
+                    "weather": g.get("weather"),
                     "stat": (stats or {}).get(pid) if g["state"] != "pre" else None}
     return out
 
