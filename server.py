@@ -1131,8 +1131,8 @@ _LOGGED_COMPARISONS = set()
 def _log_startsit(user, result, scoring, roster=None):
     """Record one comparison in the user's track record, at most once per player set, week and scoring format.
 
-    db.log_predictions has no de-duplication of its own, so this checks first: against the database when
-    db.comparison_logged exists (it survives deploys), and always against this process's own set.
+    db.log_predictions has no de-duplication of its own, so this checks this process's own set first, then the
+    database (db.comparison_logged), which survives deploys.
     `roster` ({player_id: My Team row}): the comparison is stored the way the page showed it, so the stored
     projection is My Team's and the one START is the pick the card named (decision.pick, else the recommended player)."""
     if not user or any(p.get("hypothetical") for p in result["players"]):
@@ -1161,8 +1161,7 @@ def _log_startsit(user, result, scoring, roster=None):
     if len(_LOGGED_COMPARISONS) > 5000:
         _LOGGED_COMPARISONS.clear()
     _LOGGED_COMPARISONS.add(key)
-    seen = getattr(db, "comparison_logged", None)
-    if seen and seen(user["id"], result["season"], active_week, [p["player_id"] for p in loggable], scoring):
+    if db.comparison_logged(user["id"], result["season"], active_week, [p.get("player_id") for p in loggable], scoring):
         return False
     db.log_predictions(user["id"], loggable, scoring=scoring)
     return True

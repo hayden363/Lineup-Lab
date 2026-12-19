@@ -54,6 +54,7 @@ class FlexSuggestionLabels(unittest.TestCase):
               mock.patch.object(server, "load_bundle", return_value={"schedule": []}),
               mock.patch.object(server.waivers_layer, "target_week", return_value=8) as active,
               mock.patch.object(server.locks, "is_locked", side_effect=lambda s, t, w: t == "PHI"),
+              mock.patch.object(db, "comparison_logged", return_value=False),
               mock.patch.object(db, "log_predictions") as log):
             server.api_startsit(req, user=USER)
             self.assertEqual([p["recent_team"] for p in log.call_args.args[1]], ["NYG"])

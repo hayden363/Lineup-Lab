@@ -281,8 +281,7 @@ class TrackRecordGuard(unittest.TestCase):
                    m.patch.object(s, "_load_my_team", return_value=(None, self.roster["p"])), m.patch.object(s, "load_bundle", return_value={"schedule": []}),
                    m.patch.object(s.waivers_layer, "target_week", return_value=15), m.patch.object(s.locks, "is_locked", return_value=False),
                    m.patch.object(s.db, "log_predictions", log)]
-        if comparison_logged is not None:
-            patches.append(m.patch.object(s.db, "comparison_logged", comparison_logged, create=True))
+        patches.append(m.patch.object(s.db, "comparison_logged", comparison_logged or m.MagicMock(return_value=False)))
         for pt in patches:
             pt.start()
         try:
@@ -312,6 +311,19 @@ class TrackRecordGuard(unittest.TestCase):
         self.assertEqual(self.call(log, comparison_logged=seen), {"logged": False})
         log.assert_not_called()
         self.assertEqual(seen.call_args.args[:3], (9, 2026, 15))
+
+    def test_comparison_logged_needs_the_same_players_and_scoring(self):
+        db, m = self.server.db, self.mock
+        rows = [{"comparison_id": "a", "player_id": "Y", "scoring": None}, {"comparison_id": "a", "player_id": "G", "scoring": None},
+                {"comparison_id": "b", "player_id": "Y", "scoring": {"rec": 0.5}}, {"comparison_id": "b", "player_id": "Z", "scoring": {"rec": 0.5}}]
+        conn = m.MagicMock()
+        conn.__enter__.return_value.execute.return_value.fetchall.return_value = rows
+        with m.patch.object(db, "_conn", return_value=conn):
+            self.assertTrue(db.comparison_logged(9, 2026, 15, ["G", "Y"], None))
+            self.assertTrue(db.comparison_logged(9, 2026, 15, ["Y", "Z"], {"rec": 0.5}))
+            self.assertFalse(db.comparison_logged(9, 2026, 15, ["Y", "Z"], None))          # other scoring format
+            self.assertFalse(db.comparison_logged(9, 2026, 15, ["Y"], None))               # part of a group
+            self.assertFalse(db.comparison_logged(9, 2026, 15, ["G", "Z"], None))          # players from two groups
 
     def test_page_tracks_only_what_the_user_settles_on(self):
         js, srv = read("static/app.js"), read("server.py")
