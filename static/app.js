@@ -135,6 +135,8 @@ function newsImgGiveUp(img) {
 }
 document.addEventListener("load", (e) => {
   const img = e.target;
+  // the player card's news thumbnails: same quality bar, and a photo that misses it leaves a text-only card
+  if (img?.tagName === "IMG" && img.dataset.newsThumb != null && !newsImageOk(img.naturalWidth, img.naturalHeight, img.currentSrc || img.src)) { img.remove(); return; }
   if (img?.tagName !== "IMG" || img.dataset.newsImg == null) return;
   if (img.dataset.newsIsFallback !== "1" && !newsImageOk(img.naturalWidth, img.naturalHeight, img.currentSrc || img.src)) { newsImgGiveUp(img); return; }
   img.classList.add("loaded");
@@ -2402,13 +2404,20 @@ function wirePlayerCard(root, p) {
   wirePlayerStatsBody(root, p);
 }
 
+// A full season is wider than a phone and the chart scrolls sideways: start at the newest weeks, not at week 1.
+function showNewestWeeks(container) {
+  requestAnimationFrame(() => { const c = container.querySelector(".weeklog"); if (c) c.scrollLeft = c.scrollWidth; });
+}
+
 // Wires the stat-picker inside whatever container just received
 // playerStatsBodyHtml() — `container` is the modal root for the full
 // modal, or one card's own expand panel for the inline case.
 function wirePlayerStatsBody(container, p) {
   const weeks = weeklyRows(p);
+  showNewestWeeks(container);
   container.querySelector(".weeklog-stat-select")?.addEventListener("change", (e) => {
     container.querySelector(".weeklog-wrap").innerHTML = weeklyChartHtml(weeks, e.target.value);
+    showNewestWeeks(container);
   });
   loadProjectionCompare(p.player_id, p.matchup_opponent, container);
   loadRosProjection(p.player_id, container);
@@ -2534,7 +2543,7 @@ async function loadProjectionCompare(playerId, opp, container) {
 
 function playerNewsCardHtml(it) {
   const img = it.image
-    ? `<img class="pn-thumb" src="${proxyImg(it.image)}" alt="" loading="lazy" decoding="async" data-fb-remove="1">`
+    ? `<img class="pn-thumb" src="${proxyImg(it.image)}" alt="" loading="lazy" decoding="async" data-fb-remove="1" data-news-thumb="1">`
     : "";
   return `<a class="pn-card" href="${safeUrl(it.link)}" target="_blank" rel="noopener noreferrer">
     ${img}
@@ -2619,7 +2628,7 @@ function renderStartSitChips(run) {
   const row = $("#ss-picked");
   const help = $("#ss-pick-help");
   const sel = state.startsit;
-  row.innerHTML = sel.map((p) => `<span class="ss-pk" data-pid="${esc(p.player_id)}">${esc(p.player_display_name)}<button type="button" aria-label="Remove ${esc(p.player_display_name)}">✕</button></span>`).join("") +
+  row.innerHTML = sel.map((p) => `<span class="ss-pk" data-pid="${esc(p.player_id)}"><span>${esc(p.player_display_name)}${teamTagHtml(p.recent_team)}</span><button type="button" aria-label="Remove ${esc(p.player_display_name)}">✕</button></span>`).join("") +
     (sel.length ? `<button type="button" class="sst-btn" id="ss-clear">Clear</button>` : "");
   row.querySelectorAll(".ss-pk button").forEach((b) => b.addEventListener("click", () => {
     const pid = b.closest(".ss-pk").dataset.pid;
@@ -2723,6 +2732,9 @@ function playerNameHtml(p, extra) {
   const t = team ? `<span class="pn-team" data-team-page="${esc(team)}" role="link" tabindex="0" title="Open the ${esc(team)} team page">${esc(team)}</span>` : "";
   return `<span class="pn-line"><span class="pn-name">${esc(name)}</span>${t}${statusFlagsHtml(p)}${extra || ""}</span>`;
 }
+
+// The team on its own, for rows that are already a button or keep their own name markup.
+function teamTagHtml(team) { return team ? ` <i class="pn-team plain">${esc(team)}</i>` : ""; }
 
 function statChipsHtml(p) {
   const chips = [];
@@ -4637,7 +4649,7 @@ function waiverAddHtml(s, seen) {
   const why = (s.need_reasons && s.need_reasons[0]) || "";
   return `<button type="button" class="wa-card${seen ? " seen" : ""}" data-waiver-add="1" aria-label="Waiver add: ${esc(s.name)}. Open the waiver page.">
     <img ${headshotAttrs(wvPlayer(s))} alt="">
-    <span><b><span class="wa-pos">${esc(s.position)}</span>${esc(s.name)}</b><small>${wvSigned(s.gain_ros)} pts/wk to your lineup${s.drop ? " · drop " + esc(s.drop.name) : ""}</small>${why ? `<small class="wa-why">${esc(why)}</small>` : ""}</span>
+    <span><b><span class="wa-pos">${esc(s.position)}</span>${esc(s.name)}${teamTagHtml(wvPlayer(s).recent_team || s.team)}</b><small>${wvSigned(s.gain_ros)} pts/wk to your lineup${s.drop ? " · drop " + esc(s.drop.name) : ""}</small>${why ? `<small class="wa-why">${esc(why)}</small>` : ""}</span>
     <span class="wa-tag">Waiver Add!</span></button>`;
 }
 function mountWaiverAdd() {
@@ -4721,6 +4733,7 @@ function secHeadHtml(icon, title, sub, right) {
 const FLEX_SLOT_RE = /^(FLEX|WRRB_FLEX|REC_FLEX|RB\/WR\/TE|RB\/WR|WR\/TE|W\/R\/T|W\/R)$/i;
 function slotLabel(p) {
   const s = String(p.slot || p.position || "");
+  if (/^(SUPER_FLEX|OP|QB\/RB\/WR\/TE)$/i.test(s)) return "SFLEX";       // also takes a QB, so it keeps its own short name
   return FLEX_SLOT_RE.test(s) ? "FLEX" : s;
 }
 
@@ -5344,8 +5357,7 @@ function renderDraftBoard(d) {
     <div class="picks-feed-row">
       <span class="pick-no">#${esc(p.pick_no)}</span>
       <span class="pos-badge">${esc(p.position || "?")}</span>
-      <span>${esc(p.player_display_name) || "—"}</span>
-      <span class="muted" style="margin-left:auto">${esc(p.team || "")}</span>
+      <span>${esc(p.player_display_name) || "—"}${teamTagHtml(p.team)}</span>
     </div>`).join("") || `<div class="empty">No picks yet.</div>`;
 
   if (d.is_complete) {
@@ -5649,8 +5661,8 @@ function tdPlayerRowHtml(p) {
   const flags = [p.injury_status && `<span class="injury-flag questionable">${esc(p.injury_status)}</span>`, p.bye && `<span class="muted small">Bye wk ${esc(p.bye)}</span>`].filter(Boolean).join(" ");
   return `<div class="td-player">
     <img ${headshotAttrs(p)} alt="">
-    <div class="td-pinfo"><div class="name">${esc(p.player_display_name || p.name)}</div>
-      <div class="meta">${esc(p.position)} · ${esc(p.recent_team)}${tierN ? ` · Tier ${esc(tierN)}` : ""} ${flags}</div></div>
+    <div class="td-pinfo"><div class="name">${esc(p.player_display_name || p.name)}${teamTagHtml(p.recent_team)}</div>
+      <div class="meta">${esc(p.position)}${tierN ? ` · Tier ${esc(tierN)}` : ""} ${flags}</div></div>
     <div class="td-pnums"><div><b>${p.trade != null ? FMT.d1(p.trade) : "—"}</b><small>chart value</small></div>
       <div><b>${p.value != null ? FMT.d1(p.value) : "—"}</b><small>proj PPG</small></div></div>
   </div>`;

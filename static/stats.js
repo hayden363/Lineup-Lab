@@ -180,7 +180,7 @@ async function stHubPlayers(host) {
     const snaps = d.players.some((p) => p.snap_pct != null);
     body.innerHTML = `<div class="st-sub">${esc(pos)} leaders · ${esc(m.label)} · ${snaps ? `min ${m.min}% snaps, ` : ""}${minGames}+ games</div><ol class="st-list">${leaders.map((p, i) => {
       const spec = d.columns.find((c) => c.key === m.sub) || {};
-      return `<li><span class="st-rk">${i + 1}</span>${stImg(p.headshot, "st-face", p.name)}<span class="st-nm">${esc(p.name)}<small>${esc(p.team)} · ${esc(m.subLabel)} ${esc(stNum(p.values[m.sub], spec.fmt))}</small></span>
+      return `<li><span class="st-rk">${i + 1}</span>${stImg(p.headshot, "st-face", p.name)}<span class="st-nm"><span>${esc(p.name)}${teamTagHtml(p.team)}</span><small>${esc(m.subLabel)} ${esc(stNum(p.values[m.sub], spec.fmt))}</small></span>
         <b class="st-cyan">${esc(stNum(p.values[m.key], (d.columns.find((c) => c.key === m.key) || {}).fmt))}</b></li>`;
     }).join("") || "<li class='st-muted'>No qualifying players yet.</li>"}</ol>`;
   } catch (e) { body.innerHTML = stErr(e); }
@@ -409,7 +409,7 @@ function stDrawPlayers(table, d, cols) {
   const head = (c) => `<th scope="col" aria-sort="${f.sort === c.key ? (f.dir === "desc" ? "descending" : "ascending") : "none"}" title="${esc(c.tip || c.label)}">
     <button type="button" data-sort="${esc(c.key)}">${esc(c.label)}${f.sort === c.key ? (f.dir === "desc" ? " ▼" : " ▲") : ""}</button></th>`;
   table.innerHTML = `<thead><tr><th class="st-sticky" scope="col">Player</th>${d.position === "ALL" ? "<th>Pos</th>" : ""}<th>GP</th>${d.position === "K" || !d.players.some((p) => p.snap_pct != null) ? "" : head({ key: "snap_pct", label: "Snap %", tip: "Average share of team offensive snaps in games played" })}${cols.map(head).join("")}</tr></thead>
-    <tbody>${rows.map((p) => `<tr><td class="st-sticky"><span class="st-team">${stImg(p.headshot, "st-face", p.name)}<span><b>${esc(p.name)}</b><small>${esc(p.team)} · ${esc(p.position)}</small></span></span></td>
+    <tbody>${rows.map((p) => `<tr><td class="st-sticky"><span class="st-team">${stImg(p.headshot, "st-face", p.name)}<span><b>${esc(p.name)}${teamTagHtml(p.team)}</b><small>${esc(p.position)}</small></span></span></td>
       ${d.position === "ALL" ? `<td>${esc(p.position)}</td>` : ""}<td>${esc(p.games ?? "—")}</td>${d.position === "K" || !d.players.some((x) => x.snap_pct != null) ? "" : `<td>${esc(stNum(p.snap_pct, "pct"))}</td>`}
       ${cols.map((c) => `<td class="${f.sort === c.key ? "st-sorted" : ""}">${esc(stNum(p.values[c.key], c.fmt))}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${cols.length + 4}" class="st-muted">No players match.</td></tr>`}</tbody>`;
   table.querySelectorAll("[data-sort]").forEach((b) => b.addEventListener("click", () => {

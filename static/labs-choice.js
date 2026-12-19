@@ -239,7 +239,7 @@
     var inId = kind === "rec" ? c["in"] : c.starter.player_id, outId = kind === "rec" ? c.out : c.alt.player_id;
     var applied = kind === "rec" && !!currentStarters()[inId] && !currentStarters()[outId];
     var action = kind === "rec"
-      ? (applied ? '<button type="button" class="sst-btn" data-lc-restore="1">Undo preview</button>'
+      ? (applied ? '<button type="button" class="sst-btn" data-lc-restore="1">Undo preview</button><p class="lc-previewing" role="status">Previewing: ' + esc(item.inRaw.player_display_name || item.inRaw.name) + ' is in. <button type="button" class="lc-see" data-lc-see="1">See it in your lineup</button></p>'
         : '<button type="button" class="primary-btn" data-lc-swap data-out="' + esc(outId) + '" data-in="' + esc(inId) + '">Preview this swap</button>')
       : '<button type="button" class="sst-btn" data-lc-swap data-out="' + esc(inId) + '" data-in="' + esc(outId) + '">Try swapping them</button>';
     var facts = labFacts(inLab).map(function (t) { return "<li>" + esc(c.in_name || (inLab && inLab.name) || "") + ": " + esc(t) + "</li>"; })
@@ -254,7 +254,7 @@
     return '<ol class="lc-recs" aria-label="Recommended changes">' + recs.map(function (r, i) {
       var a = SSCompare.norm(r.inRaw), b = SSCompare.norm(r.outRaw);
       return '<li><button type="button" class="lc-rec' + (sel === i ? " on" : "") + '" data-rec="' + i + '" aria-pressed="' + (sel === i) + '"><span class="lc-rec-slot">' + esc(r.slot) + "</span>" +
-        '<span class="lc-rec-txt"><b>Start ' + esc(a.name) + "</b><small>over " + esc(b.name) + "</small></span>" +
+        '<span class="lc-rec-txt"><b>Start ' + esc(a.name) + teamTagHtml(a.recent_team) + "</b><small>over " + esc(b.name) + teamTagHtml(b.recent_team) + "</small></span>" +
         '<span class="lc-rec-gain ' + (r.gain != null && r.gain > 0 ? "up" : "") + '">' + esc(gainText(r.gain)) + "</span></button></li>";
     }).join("") + "</ol>";
   }
@@ -264,7 +264,7 @@
     return '<ol class="lc-recs lc-toughs">' + calls.map(function (r, i) {
       var a = SSCompare.norm(r.inRaw), b = SSCompare.norm(r.outRaw);
       return '<li><button type="button" class="lc-rec' + (sel === i ? " on" : "") + '" data-tough="' + i + '"><span class="lc-rec-slot">' + esc(r.slot) + "</span>" +
-        '<span class="lc-rec-txt"><b>' + esc(a.name) + "</b><small>vs " + esc(b.name) + "</small></span>" +
+        '<span class="lc-rec-txt"><b>' + esc(a.name) + teamTagHtml(a.recent_team) + "</b><small>vs " + esc(b.name) + teamTagHtml(b.recent_team) + "</small></span>" +
         '<span class="lc-rec-gain">' + (r.pct == null ? "" : Math.round(r.pct) + "% to keep") + "</span></button></li>";
     }).join("") + "</ol>";
   }
@@ -473,6 +473,7 @@
     }
     var sw = t.closest("[data-lc-swap]");
     if (sw && window.SSTeam) { SSTeam.previewSwap(sw.dataset.out, sw.dataset["in"]); return; }
+    if (t.closest("[data-lc-see]")) { var hero = $("#ss-hero"); if (hero) hero.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }); return; }
     if (t.closest("[data-lc-restore]") && window.SSTeam) { SSTeam.restore(); lab.previewed = false; window.renderLineupAdvisor(); }
   });
 })();

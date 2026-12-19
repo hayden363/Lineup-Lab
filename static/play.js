@@ -586,7 +586,7 @@
 
     function begin(answerStart) {
       redact.style.display = "none"; text.style.display = ""; text.classList.add("snap");
-      input.disabled = false; go.disabled = false; pass.disabled = false; input.placeholder = "Player name..."; input.focus();
+      input.disabled = false; go.disabled = false; pass.disabled = false; input.placeholder = "Type your answer..."; input.focus();
       deadline = answerStart + ANSWER_MS;
       announce(prompt.text);
       if (opts.onStart) opts.onStart(answerStart);
