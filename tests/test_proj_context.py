@@ -201,13 +201,26 @@ class InjuryHierarchyTests(unittest.TestCase):
             ctx = IC.context("WR", "Questionable", "Hamstring", None, None, applied=False)
         self.assertEqual(ctx["n"], 200)
         self.assertEqual(ctx["pct"], -0.2)
-        self.assertIn("WRs playing Questionable with a hamstring averaged 20% below projection (200 games).", ctx["note"])
+        self.assertIn("WRs playing Questionable with a hamstring injury averaged 20% below projection (200 games).", ctx["note"])
         self.assertIsNone(ctx["pct_live"])
         self.assertFalse(ctx["applied"])
         self.assertIsNone(ctx["pct_applied"])
         with mock.patch.object(IC, "_CELLS", self.TABLE):
             self.assertIsNone(IC.context("WR", "Out", "Hamstring"))
             self.assertIsNone(IC.context("TE", "Questionable", "Knee"))      # no cell for it: nothing honest to say
+
+    def test_note_never_pairs_the_applied_cut_with_another_groups_games(self):
+        table = {"TE|Questionable": {"mean": -0.05, "median": -0.2, "n": 400},
+                 "TE|Questionable|Illness": {"mean": -0.25, "median": -0.5, "n": 15},
+                 "TE|Questionable|Knee": {"mean": 0.2, "median": 0.0, "n": 90}}
+        with mock.patch.object(IC, "_CELLS", table):
+            thin = IC.context("TE", "Questionable", "Illness", applied=True)
+            up = IC.context("TE", "Questionable", "Knee", applied=True)
+        cut = round(-thin["pct_applied"] * 100)
+        self.assertNotEqual(cut, 5)
+        self.assertEqual(thin["note"], f"Cut {cut}%: TEs playing Questionable averaged 5% below projection (400 games).")
+        self.assertEqual(up["pct_applied"], 0.0)
+        self.assertEqual(up["note"], "No cut: TEs playing Questionable with a knee injury averaged 20% above projection (90 games).")
 
     def test_note_never_contradicts_the_live_factor(self):
         live = {"multiplier": 0.7345, "real_sample_size": 150}
@@ -219,18 +232,18 @@ class InjuryHierarchyTests(unittest.TestCase):
         self.assertNotIn("20%", off["note"])
         self.assertFalse(off["applied"])
         self.assertIsNone(on["pct_live"])                    # refined replaces it: nothing else is in use
-        self.assertIn(f"{abs(round(on['pct_applied'] * 100))}% below projection", on["note"])   # the applied figure
+        self.assertIn("averaged 20% below projection (200 games).", on["note"])   # the group's own average and games
         live_close = {"multiplier": 0.81, "real_sample_size": 150}
         with mock.patch.object(IC, "_CELLS", self.TABLE), mock.patch.object(IC.injury_impact, "injury_adjustment_detail", return_value=live_close):
             near = IC.context("WR", "Questionable", "Hamstring", None, None, applied=False)
         self.assertEqual(near["pct_live"], -0.19)
         self.assertIn("20% below projection", near["note"])  # within 5 points: same story
 
-    def test_notes_fit_in_90_characters(self):
+    def test_notes_stay_one_short_sentence(self):
         table = {"TE|Questionable|Hamstring|limited|back1": {"n": 250, "median": -0.2, "mean": -0.2}}
         with mock.patch.object(IC, "_CELLS", table), mock.patch.object(IC.injury_impact, "injury_adjustment_detail", return_value=None):
             ctx = IC.context("TE", "Questionable", "Hamstring", "limited", "back1")
-        self.assertLessEqual(len(ctx["note"]), 90)
+        self.assertLessEqual(len(ctx["note"]), IC.MAX_NOTE)
 
     def test_return_state(self):
         sched = pd.DataFrame({"game_type": ["REG"] * 4, "week": [1, 2, 3, 5], "home_team": [ME] * 4, "away_team": ["X"] * 4})

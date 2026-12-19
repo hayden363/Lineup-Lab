@@ -54,7 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FACTORS_PATH = os.path.join(HERE, "injury_context_factors.json")
 
 SHRINK_K = 20.0        # games of evidence the parent cell counts as (fixed before the backtest, not tuned)
-MAX_NOTE = 90         # the longest sentence the UI gets
+MAX_NOTE = 100        # the longest sentence the UI gets
 LIVE_CLOSE = 0.05     # a live factor within 5 points of the refined history can share its sentence
 STAT = "mean"          # which stored statistic the estimate and the note use ("mean" | "median")
 NOTE_MIN_N = 25        # smallest cell the UI quotes
@@ -62,6 +62,8 @@ MIN_CELL_N = 8         # cells thinner than this are not stored
 POS_WORD = {"QB": "QBs", "RB": "RBs", "WR": "WRs", "TE": "TEs"}
 PRACTICE_WORD = {"full": "full in practice", "limited": "limited in practice", "dnp": "did not practice"}
 RETURN_WORD = {"back1": "first game back", "back2": "second game back"}
+
+APPLIED_CLOSE = 0.02   # the applied cut is named in the note when it is this far from the quoted average
 
 _CELLS = None
 
@@ -135,6 +137,12 @@ def _article(word):
     return "an" if word[:1].lower() in "aeiou" else "a"
 
 
+def _with_injury(body):
+    """"a shoulder injury", "a concussion", "an illness"."""
+    b = body.lower()
+    return f"{_article(b)} {b}" if b in ("concussion", "illness") else f"{_article(b)} {b} injury"
+
+
 def note_for(position, status, body_part, practice, return_state, quoted):
     """Plain-words sentence for the quoted cell, or None."""
     if not quoted:
@@ -145,8 +153,7 @@ def note_for(position, status, body_part, practice, return_state, quoted):
     word = POS_WORD.get(position, position)
     what = f"{word} playing {status}"
     if body:
-        b = body.lower()
-        what += f" with {_article(b)} {b}"
+        what += f" with {_with_injury(body)}"
     extra = []
     if len(parts) > 3 and parts[3] in PRACTICE_WORD:
         extra.append(PRACTICE_WORD[parts[3]])
@@ -206,7 +213,7 @@ def context(position, status, body_part, practice=None, return_state=None, appli
       pct_applied  the percentage the projection applies (capped at 0, never a boost); None unless `applied`
       pct        the refined history for his spot; equals pct_applied's source, kept for information
       pct_live     the cut the old table makes while it is the one in use (None while the refined one is applied)
-    The note states the applied figure when `applied`; otherwise, when the old factor is in use and differs from the
+    The note gives the quoted group's real average and games, led by the cut applied when that differs; otherwise, when the old factor is in use and differs from the
     history by more than LIVE_CLOSE, it quotes the old factor, so the sentence can never contradict the projection."""
     applied = bool(applied) and status == "Questionable"
     pct, quoted = estimate(position, status, body_part, practice, return_state)
@@ -222,19 +229,24 @@ def context(position, status, body_part, practice=None, return_state=None, appli
         info_pct = quoted["value"] if quoted else None
     if quoted is None:
         return None
-    shown = dict(quoted)
-    if applied:
-        shown["value"] = pct_app                      # the sentence states the figure the projection uses
-    note = note_for(position, status, body_part, practice, return_state, shown)
+    # The sentence always gives the quoted group's own average with its own game count. The cut the projection makes is
+    # shrunk across several groups, so when the two differ it is named separately, never mixed into that average.
+    note = note_for(position, status, body_part, practice, return_state, quoted)
     if not note:
         return None
+    if applied:
+        cut = int(round(-pct_app * 100.0))
+        if cut <= 0:
+            note = f"No cut: {note}"
+        elif abs(pct_app - quoted["value"]) >= APPLIED_CLOSE:
+            note = f"Cut {cut}%: {note}"
     live, live_n = (None, None) if applied else _live_pct(position, status, body_part)
     if live is not None and abs(live - quoted["value"]) > LIVE_CLOSE:
         word = POS_WORD.get(position, position)
-        b = injury_impact.normalize_body_part(body_part).lower()
-        note = (f"Projection cut {int(abs(live) * 100 + 0.5)}% for {word} playing {status} with {_article(b)} {b} "
+        b = _with_injury(injury_impact.normalize_body_part(body_part))
+        note = (f"Projection cut {int(abs(live) * 100 + 0.5)}% for {word} playing {status} with {b} "
                 f"({live_n} games).") if live < 0 else (f"Projection up {int(live * 100 + 0.5)}% for {word} playing {status} "
-                                                         f"with {_article(b)} {b} ({live_n} games).")
+                                                         f"with {b} ({live_n} games).")
     return {"body_part": injury_impact.normalize_body_part(body_part), "practice": practice if practice in PRACTICE_WORD else None,
             "return": return_state if return_state in RETURN_WORD else None, "n": quoted["n"],
             "pct": round(info_pct, 3), "pct_applied": round(pct_app, 3) if applied else None,
