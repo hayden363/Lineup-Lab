@@ -1083,6 +1083,19 @@ class StartSitRequest(BaseModel):
     # False for comparisons the page runs by itself (picking two players): those never reach the track record.
     track: bool = True
 
+    @field_validator("scoring")
+    @classmethod
+    def _check_scoring(cls, v):
+        """A scoring format is a short list of numbers. It is stored with every logged pick, so nothing else gets in."""
+        if v is None:
+            return v
+        if len(v) > 60 or any(len(str(k)) > 40 for k in v):
+            raise ValueError("unknown scoring format")
+        for x in v.values():
+            if x is not None and not (isinstance(x, (int, float)) and math.isfinite(x) and abs(x) <= 100):
+                raise ValueError("scoring values must be numbers")
+        return v
+
 
 # The compare UI holds at most 4 players. Each one costs a full decision-layer
 # pass (outcome sampling, script split, usage over pbp), and this endpoint is
@@ -1126,6 +1139,7 @@ def _startsit_comparison(req, user, scoring):
 
 
 _LOGGED_COMPARISONS = set()
+_LOG_LOCK = threading.Lock()
 
 
 def _log_startsit(user, result, scoring, roster=None):
@@ -1156,15 +1170,20 @@ def _log_startsit(user, result, scoring, roster=None):
                 p["tier"] = "START" if p.get("player_id") == pick else ("FLEX" if p.get("tier") == "START" else p["tier"])
     key = (user["id"], result["season"], active_week, json.dumps(scoring, sort_keys=True, default=str),
            tuple(sorted(str(p.get("player_id")) for p in loggable)))
-    if not loggable or key in _LOGGED_COMPARISONS:
+    if len(loggable) < 2:                    # one player left unlocked is nothing to grade
         return False
-    if len(_LOGGED_COMPARISONS) > 5000:
-        _LOGGED_COMPARISONS.clear()
-    _LOGGED_COMPARISONS.add(key)
-    if db.comparison_logged(user["id"], result["season"], active_week, [p.get("player_id") for p in loggable], scoring):
-        return False
-    db.log_predictions(user["id"], loggable, scoring=scoring)
-    return True
+    # One at a time, so two requests for the same comparison cannot both find it missing. The key is kept only once the
+    # database has it: after a failed write the next request tries again.
+    with _LOG_LOCK:
+        if key in _LOGGED_COMPARISONS:
+            return False
+        already = db.comparison_logged(user["id"], result["season"], active_week, [p.get("player_id") for p in loggable], scoring)
+        if not already:
+            db.log_predictions(user["id"], loggable, scoring=scoring)
+        if len(_LOGGED_COMPARISONS) > 5000:
+            _LOGGED_COMPARISONS.clear()
+        _LOGGED_COMPARISONS.add(key)
+    return not already
 
 
 @app.post("/api/startsit")
@@ -1186,7 +1205,10 @@ def api_startsit(req: StartSitRequest, user=Depends(current_user)):
     return _clean(result)
 
 
-@app.post("/api/startsit/track")
+startsit_track_rate_limit = rate_limit("startsit_track", limit=30, window_seconds=60)
+
+
+@app.post("/api/startsit/track", dependencies=[Depends(startsit_track_rate_limit)])
 def api_startsit_track(req: StartSitRequest, user=Depends(require_user)):
     """The user settled on this comparison (the result stayed on screen, or they opened its details): put it in the
     track record. The numbers are recomputed here, never taken from the page, and match what the card showed."""

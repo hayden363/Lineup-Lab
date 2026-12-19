@@ -218,7 +218,9 @@ def _injury_context_for(row, pos, bundle, week, team, pid):
         report = row.get("injury_report") if isinstance(row.get("injury_report"), dict) else {}
         practice = play_prob.practice_from_note(report.get("note"), report.get("updated"))
         practice = None if practice == "out" else practice
-        ret = injury_context.return_state_for(bundle.get("wk"), bundle.get("schedule"), pid, team, week)
+        # The board's factor is for his next unplayed game, so the sentence is about that game too, whatever week is shown.
+        _, game_week = data.next_opponent(bundle["schedule"], team) if team and bundle.get("schedule") is not None else (None, week)
+        ret = injury_context.return_state_for(bundle.get("wk"), bundle.get("schedule"), pid, team, game_week)
         return injury_context.context(pos, status, body, practice, ret, applied=injury_context.refine_on())
     except Exception as e:
         print(f"[tools] injury context skipped ({e})")

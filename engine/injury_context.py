@@ -46,6 +46,7 @@ Fallback when a player has no cell at all: the existing injury_impact_factors.js
 median), else no adjustment. play_prob is separate and unchanged.
 """
 import json
+import math
 import os
 
 from . import injury_impact, proj_context
@@ -143,6 +144,11 @@ def _with_injury(body):
     return f"{_article(b)} {b}" if b in ("concussion", "illness") else f"{_article(b)} {b} injury"
 
 
+def _whole(pct):
+    """Size of a percentage as a whole number, halves up (Python's round() sends 10.5 to 10 and 11.5 to 12)."""
+    return int(math.floor(abs(round(pct, 6)) + 0.5))
+
+
 def note_for(position, status, body_part, practice, return_state, quoted):
     """Plain-words sentence for the quoted cell, or None."""
     if not quoted:
@@ -162,7 +168,7 @@ def note_for(position, status, body_part, practice, return_state, quoted):
     if abs(pct) < 1.0:
         move = "scored about their projection"
     else:
-        move = f"averaged {abs(round(pct))}% {'below' if pct < 0 else 'above'} projection"
+        move = f"averaged {_whole(pct)}% {'below' if pct < 0 else 'above'} projection"
     tail = f"{move} ({quoted['n']} games)."
     full = f"{what} ({', '.join(extra)}) {tail}" if extra else f"{what} {tail}"
     for cand in (full, f"{what} {tail}"):      # drop the practice/return detail before the sentence runs long
@@ -235,7 +241,7 @@ def context(position, status, body_part, practice=None, return_state=None, appli
     if not note:
         return None
     if applied:
-        cut = int(round(-pct_app * 100.0))
+        cut = _whole(pct_app * 100.0) if pct_app < 0 else 0
         if cut <= 0:
             note = f"No cut: {note}"
         elif abs(pct_app - quoted["value"]) >= APPLIED_CLOSE:
@@ -266,6 +272,10 @@ def return_state_for(wk, schedule, player_id, team, week):
     s = schedule[schedule["game_type"] == "REG"] if "game_type" in schedule.columns else schedule
     wks = sorted(int(w) for w in s[((s["home_team"] == team) | (s["away_team"] == team)) & (s["week"] < int(week))]["week"])
     if not wks:
+        return None
+    # The schedule has a score a day or two before the stats are published. Until his team's last game is in the stats,
+    # nobody on it has a row for it, and that must not read as "he missed it".
+    if "recent_team" in wk.columns and not ((wk["recent_team"] == team) & (wk["week"] == wks[-1])).any():
         return None
     mine = set(int(w) for w in wk.loc[wk["player_id"] == player_id, "week"]) if "player_id" in wk.columns else set()
     if wks[-1] not in mine:   # includes a player with no games yet this season: he missed the previous one

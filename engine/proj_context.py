@@ -33,6 +33,7 @@ import gzip
 import json
 import os
 import threading
+import time
 
 from . import history
 
@@ -228,6 +229,7 @@ class _RuntimeTables(Tables):
     def __init__(self, season, defense, qb, out_pfr):
         super().__init__(defense, qb, out_pfr)
         self.season = int(season)
+        self.complete, self.refresh_at = False, 0.0     # set by runtime_tables
 
     def core(self, season, week, team):
         if int(season) == self.season:
@@ -240,32 +242,57 @@ class _RuntimeTables(Tables):
         return _rosters()["qb"].get(f"{int(season)}|{int(week)}|{team}")
 
 
+OUT_TTL = 3600       # seconds between re-reads of the injury report
+RETRY_TTL = 600      # seconds before a failed build is tried again
+
+
+def _out_list(season):
+    """{(week, team): {pfr_id}} of players listed Out/Doubtful on the weekly injury report."""
+    from . import data
+    cw = data.load_pfr_crosswalk()
+    gsis_to_pfr = dict(zip(cw["gsis_id"], cw["pfr_id"]))
+    inj = data.load_injuries(season)
+    inj = inj[inj["report_status"].isin(OUT_STATUSES)]
+    out = {}
+    for r in inj[["week", "team", "gsis_id"]].itertuples(index=False):
+        if r.gsis_id in gsis_to_pfr:
+            out.setdefault((int(r.week), r.team), set()).add(gsis_to_pfr[r.gsis_id])
+    return out
+
+
 def runtime_tables(season, bundle):
     """Tables for the season being projected from the data already on disk for the bundle: snap counts, this
-    season's weekly stats and the weekly injury report. Cached per (season, newest week); a failure leaves them
-    empty, and the caller then keeps the plain head-to-head."""
+    season's weekly stats and the weekly injury report. The game tables are cached per (season, newest week). The
+    out-list is re-read every OUT_TTL, because a week's report only fills in from Wednesday to Friday, after the
+    tables for it were built. A failure leaves the tables empty (the caller then keeps the plain head-to-head) and is
+    tried again after RETRY_TTL instead of being kept all week."""
     wk = bundle.get("wk") if bundle is not None else None
     newest = int(wk["week"].max()) if wk is not None and len(wk) else 0
     key = (int(season), newest)
+    now = time.time()
     with _LOCK:
         hit = _LIVE.get(key)
-    if hit is not None:
+    if hit is not None and now < hit.refresh_at:
         return hit
-    defense, qb, out = {}, {}, {}
+    if hit is not None and hit.complete:
+        try:
+            out = _out_list(season)
+        except Exception as e:
+            print(f"[proj_context] injury report not refreshed ({e})")
+            out = hit.out_pfr
+        hit.out_pfr, hit.refresh_at = out, now + OUT_TTL
+        return hit
+    defense, qb, out, complete = {}, {}, {}, False
     try:
         from . import data
         stats = wk.assign(season=int(season)) if wk is not None and "season" not in wk.columns else wk
         defense, qb = build_game_tables(data.load_snap_counts(season), stats)
-        cw = data.load_pfr_crosswalk()
-        gsis_to_pfr = dict(zip(cw["gsis_id"], cw["pfr_id"]))
-        inj = data.load_injuries(season)
-        inj = inj[inj["report_status"].isin(OUT_STATUSES)]
-        for r in inj[["week", "team", "gsis_id"]].itertuples(index=False):
-            if r.gsis_id in gsis_to_pfr:
-                out.setdefault((int(r.week), r.team), set()).add(gsis_to_pfr[r.gsis_id])
+        out = _out_list(season)
+        complete = True
     except Exception as e:
         print(f"[proj_context] live roster tables unavailable ({e})")
     val = _RuntimeTables(season, defense, qb, out)
+    val.complete, val.refresh_at = complete, now + (OUT_TTL if complete else RETRY_TTL)
     with _LOCK:
         if len(_LIVE) >= _LIVE_LIMIT:
             _LIVE.clear()

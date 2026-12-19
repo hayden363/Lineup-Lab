@@ -245,6 +245,38 @@ class InjuryHierarchyTests(unittest.TestCase):
             ctx = IC.context("TE", "Questionable", "Hamstring", "limited", "back1")
         self.assertLessEqual(len(ctx["note"]), IC.MAX_NOTE)
 
+    def test_return_state_waits_for_the_last_games_stats(self):
+        sched = pd.DataFrame({"game_type": ["REG"] * 3, "week": [1, 2, 3], "home_team": [ME] * 3, "away_team": ["X"] * 3})
+        wk = pd.DataFrame({"player_id": ["p", "other"], "week": [1, 2], "recent_team": [ME, "ZZZ"]})
+        self.assertIsNone(IC.return_state_for(wk, sched, "p", ME, 3))        # his team's week 2 is not published yet
+        wk.loc[2] = ["mate", 2, ME]
+        self.assertEqual(IC.return_state_for(wk, sched, "p", ME, 3), "back1")
+
+    def test_note_rounds_halves_up(self):
+        for value, text in ((-0.105, "11% below"), (-0.125, "13% below"), (-0.104, "10% below")):
+            q = {"key": "TE|Questionable", "n": 100, "value": value}
+            self.assertIn(text, IC.note_for("TE", "Questionable", None, None, None, q))
+
+    def test_out_list_is_reread_and_a_failed_build_is_retried(self):
+        from engine import data
+        wk = pd.DataFrame({"player_id": ["p"], "week": [3]})
+        cw = pd.DataFrame({"gsis_id": ["g"], "pfr_id": ["f"]})
+        none = pd.DataFrame({"week": [], "team": [], "gsis_id": [], "report_status": []})
+        out = pd.DataFrame({"week": [4], "team": ["X"], "gsis_id": ["g"], "report_status": ["Out"]})
+        clock = [1000.0]
+        with mock.patch.object(PC, "_LIVE", {}), mock.patch.object(PC.time, "time", lambda: clock[0]), \
+             mock.patch.object(PC, "build_game_tables", side_effect=[RuntimeError("no snaps"), ({}, {})]) as build, \
+             mock.patch.object(data, "load_snap_counts"), mock.patch.object(data, "load_pfr_crosswalk", return_value=cw), \
+             mock.patch.object(data, "load_injuries", side_effect=[none, out]):
+            PC.runtime_tables(2026, {"wk": wk})
+            PC.runtime_tables(2026, {"wk": wk})
+            self.assertEqual(build.call_count, 1)                # not hammered
+            clock[0] += PC.RETRY_TTL + 1
+            self.assertEqual(PC.runtime_tables(2026, {"wk": wk}).out_pfr, {})
+            clock[0] += PC.OUT_TTL + 1
+            self.assertEqual(PC.runtime_tables(2026, {"wk": wk}).out_pfr, {(4, "X"): {"f"}})
+            self.assertEqual(build.call_count, 2)                # the game tables are not rebuilt for it
+
     def test_return_state(self):
         sched = pd.DataFrame({"game_type": ["REG"] * 4, "week": [1, 2, 3, 5], "home_team": [ME] * 4, "away_team": ["X"] * 4})
         wk = lambda weeks: pd.DataFrame({"player_id": ["p"] * len(weeks), "week": weeks})

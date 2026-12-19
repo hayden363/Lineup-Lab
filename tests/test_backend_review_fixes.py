@@ -46,9 +46,9 @@ class FlexSuggestionLabels(unittest.TestCase):
         self.assertEqual(set(players), {"a"})
 
     def test_explicit_current_week_tracks_only_real_unlocked_games(self):
-        req = server.StartSitRequest(player_ids=["a", "b"], week=8)
+        req = server.StartSitRequest(player_ids=["a", "b", "c"], week=8)
         player = {"week": 8, "tier": "Start", "actual_opponent": "DAL"}
-        result = {"season": 2026, "players": [dict(player, recent_team="NYG"), dict(player, recent_team="PHI")]}
+        result = {"season": 2026, "players": [dict(player, recent_team="NYG"), dict(player, recent_team="PHI"), dict(player, recent_team="SEA")]}
         with (mock.patch.object(server, "_effective_scoring", return_value=None),
               mock.patch.object(server, "_startsit_comparison", return_value=result),
               mock.patch.object(server, "load_bundle", return_value={"schedule": []}),
@@ -57,7 +57,7 @@ class FlexSuggestionLabels(unittest.TestCase):
               mock.patch.object(db, "comparison_logged", return_value=False),
               mock.patch.object(db, "log_predictions") as log):
             server.api_startsit(req, user=USER)
-            self.assertEqual([p["recent_team"] for p in log.call_args.args[1]], ["NYG"])
+            self.assertEqual([p["recent_team"] for p in log.call_args.args[1]], ["NYG", "SEA"])
             active.return_value = 9
             server.api_startsit(req, user=USER)
             active.return_value = 8

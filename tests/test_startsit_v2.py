@@ -305,6 +305,33 @@ class TrackRecordGuard(unittest.TestCase):
         self.assertEqual(self.call(log), {"logged": False})
         log.assert_called_once()
 
+    def test_a_failed_write_is_tried_again(self):
+        log = self.mock.MagicMock(side_effect=[RuntimeError("database blip"), None])
+        self.assertEqual(self.call(log), {"logged": False})
+        self.assertEqual(self.call(log), {"logged": True})
+        self.assertEqual(log.call_count, 2)
+
+    def test_two_requests_at_once_log_one_pick(self):
+        import threading, time
+        stored = []
+        log = lambda *a, **k: (time.sleep(0.05), stored.append(1))
+        seen = lambda *a, **k: bool(stored)
+        s, m = self.server, self.mock
+        with m.patch.object(s, "load_bundle", return_value={"schedule": []}), m.patch.object(s.waivers_layer, "target_week", return_value=15), \
+             m.patch.object(s.locks, "is_locked", return_value=False), m.patch.object(s.db, "log_predictions", log), \
+             m.patch.object(s.db, "comparison_logged", seen):
+            ts = [threading.Thread(target=s._log_startsit, args=(self.user, self.result, None)) for _ in range(4)]
+            [t.start() for t in ts]; [t.join() for t in ts]
+        self.assertEqual(len(stored), 1)
+
+    def test_scoring_must_be_a_short_list_of_numbers(self):
+        from pydantic import ValidationError
+        R = self.server.StartSitRequest
+        self.assertEqual(R(player_ids=["a", "b"], scoring={"reception": 0.5}).scoring, {"reception": 0.5})
+        for bad in ({"reception": "x" * 9999}, {"reception": {"a": 1}}, {"reception": float("nan")}, {str(i): 1 for i in range(99)}):
+            with self.assertRaises(ValidationError):
+                R(player_ids=["a", "b"], scoring=bad)
+
     def test_database_dedupe_survives_a_restart(self):
         log = self.mock.MagicMock()
         seen = self.mock.MagicMock(return_value=True)           # db.comparison_logged says it is already there
