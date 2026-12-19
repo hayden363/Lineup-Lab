@@ -620,28 +620,37 @@ def matchup_multiplier(position, opp, bundle):
     return defense_layer.composite_multiplier(position, opp, factors)
 
 
+def proj_context_on(name):
+    from . import proj_context
+    return proj_context.piece_on(name)
+
+
 def _refined_injury(board, position, bundle):
-    """(multiplier, sample size) per row from engine/injury_context.py, or None when that piece is off or there is no
-    bundle. The refined number REPLACES the plain one for a row it has a cell for; it is never multiplied with it."""
+    """(multiplier, sample size) per row from engine/injury_context.py, or None when the `injury_refine` flag is off.
+    Questionable players with a body part only; every other row is NaN and keeps the old table's factor. The refined
+    number REPLACES the old one, it is never multiplied with it. Return state needs the bundle; without one it is
+    treated as unknown (practice is still used)."""
     from . import data, injury_context, play_prob, proj_context
-    if bundle is None or not proj_context.piece_on("injury_refine") or "injury_status" not in board.columns \
+    if not proj_context.piece_on("injury_refine") or "injury_status" not in board.columns \
             or "injury_body_part" not in board.columns:
         return None
     mult = pd.Series(np.nan, index=board.index, dtype="float64")
     nn = pd.Series(None, index=board.index, dtype="object")
-    for pid, r in board[board["injury_status"].isin(("Questionable", "Doubtful"))].iterrows():
+    for pid, r in board[board["injury_status"] == "Questionable"].iterrows():
         if not isinstance(r["injury_body_part"], str):
             continue
         try:
             report = r.get("injury_report") if isinstance(r.get("injury_report"), dict) else {}
             practice = play_prob.practice_from_note(report.get("note"), report.get("updated"))
             practice = None if practice == "out" else practice
-            team = r.get("recent_team")
-            _, wk = data.next_opponent(bundle["schedule"], team) if team else (None, None)
-            ret = injury_context.return_state_for(bundle.get("wk"), bundle.get("schedule"), pid, team, wk)
-            pct, quoted = injury_context.estimate(position, r["injury_status"], r["injury_body_part"], practice, ret)
-            if quoted:
-                mult[pid], nn[pid] = round(1.0 + pct, 4), quoted["n"]
+            ret = None
+            if bundle is not None:
+                team = r.get("recent_team")
+                _, wk = data.next_opponent(bundle["schedule"], team) if team else (None, None)
+                ret = injury_context.return_state_for(bundle.get("wk"), bundle.get("schedule"), pid, team, wk)
+            got = injury_context.applied_factor(position, r["injury_status"], r["injury_body_part"], practice, ret)
+            if got:
+                mult[pid], nn[pid] = got[0], got[1]
         except Exception as e:
             print(f"[board] refined injury factor skipped for {pid} ({e})")
     return mult, nn
@@ -799,7 +808,7 @@ def rest_of_season_value(board, position, bundle=None, season=None, scoring=None
     bundle = bundle or load_bundle(season)
     avg_factor = defense_layer.league_average_composite(position, bundle["defense_factors"])
     form_mult = projmodel.capped_form_multiplier(_rate(board), form_pct(board))
-    injury_mult = _injury_multiplier_col(board, position)
+    injury_mult = _injury_multiplier_col(board, position, bundle)
     # Games he is expected to miss (ESPN's return date) cut his rest-of-season
     # value: a season-ending injury is worth nothing.
     if avail is None:
@@ -912,6 +921,15 @@ def player_detail(player_id, season=None, scoring=None):
     if row["injury"]:
         row["injury"]["impact"] = injury_impact.injury_adjustment_detail(
             position, row["injury"]["status"], row["injury"]["body_part"])
+        if proj_context_on("injury_refine") and row["injury"]["status"] == "Questionable" and row["injury"].get("body_part"):
+            # the projection uses the refined factor now, so the card must show that one, not the old median
+            from . import injury_context
+            single = board.loc[[player_id]]
+            m, n = _refined_injury(single, position, bundle) or (None, None)
+            if m is not None and pd.notna(m.iloc[0]):
+                row["injury"]["impact"] = {"body_part": injury_impact.normalize_body_part(row["injury"]["body_part"]),
+                                           "status": "Questionable", "multiplier": float(m.iloc[0]),
+                                           "median_pct_change": None, "real_sample_size": n.iloc[0]}
         row["injury"]["play_chance"] = play_prob.play_probability(position, row["injury"]["status"], row.get("injury_report"))
     if history.available():
         row["history"] = history.summary(player_id, position, scoring, bundle["season"], row.get("history_weight"))

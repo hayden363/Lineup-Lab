@@ -525,7 +525,11 @@ def run(write=False):
     pieces = {
         "roster_h2h": {"on": results["roster_h2h"]["on"]},
         "defense_ease": {"on": results["defense_ease"]["on"], "beta": {p: round(beta_all, 3) for p in POS}, "cap": EASE_CAP},
-        "injury_refine": {"on": results["injury_refine"]["on"]},
+        # LEAD OVERRIDE (2026-12-18): on although the gate above says off; see engine/injury_context.py. The gate result stays recorded.
+        "injury_refine": {"on": True, "gate_on": results["injury_refine"]["on"], "override": "lead, 2026-12-18",
+                          "reason": "Projections are means, so the old median cut is the wrong statistic. The mean-based cells beat the live factor on squared error (-1.47 [-2.45, -0.50], better in 8/10 seasons) with bias +0.06 vs +0.15.",
+                          "limits": "Pre-registered gate said OFF (does not beat no injury factor: squared-error change -0.54 [-1.43, +0.39]). MAE gain over live not significant (-0.058 [-0.124, +0.008]). Seasons 2016-2025 were reused for this decision. Questionable only; Doubtful keeps the old table.",
+                          "switch_back": "set on to false"},
     }
     with open(PC.PARAMS_PATH, "w") as f:
         json.dump({"generated_at": dt.datetime.now().isoformat(timespec="seconds"), "test_seasons": TEST_SEASONS,

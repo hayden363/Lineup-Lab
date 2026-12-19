@@ -219,7 +219,7 @@ class InjuryHierarchyTests(unittest.TestCase):
         self.assertNotIn("20%", off["note"])
         self.assertFalse(off["applied"])
         self.assertIsNone(on["pct_live"])                    # refined replaces it: nothing else is in use
-        self.assertIn("20% below projection", on["note"])
+        self.assertIn(f"{abs(round(on['pct_applied'] * 100))}% below projection", on["note"])   # the applied figure
         live_close = {"multiplier": 0.81, "real_sample_size": 150}
         with mock.patch.object(IC, "_CELLS", self.TABLE), mock.patch.object(IC.injury_impact, "injury_adjustment_detail", return_value=live_close):
             near = IC.context("WR", "Questionable", "Hamstring", None, None, applied=False)

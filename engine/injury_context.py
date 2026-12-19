@@ -28,9 +28,22 @@ This is conditional on playing: it never replaces the chance he plays (engine/pl
 weekly projection separately. The two never multiply the same effect, because every historical observation here is a
 game he actually played.
 
-Whether the refined number REPLACES engine/injury_impact's multiplier is switched by engine/proj_context_params.json
-("injury_refine", written by the tuner after its walk-forward backtest). When it is off the note is still returned
-as information and the old multiplier stays in force. At most one of the two multipliers is ever applied.
+Whether the refined number REPLACES engine/injury_impact's multiplier is ONE flag, `injury_refine` in
+engine/proj_context_params.json. Off: the note is information only and the old (median) multiplier stays in force.
+On: the refined factor replaces it in the weekly and rest-of-season paths. At most one of the two is ever applied.
+
+STATUS: ON, BY LEAD OVERRIDE (2026-12-18). The pre-registered gate said OFF: the mean-based cells did not beat "no
+injury factor" on squared error (-0.54 [-1.43, +0.39]) and the MAE gain over the live factor was not significant
+(-0.058 [-0.124, +0.008]). The lead turned it on anyway because projections are means, so a median cut is the wrong
+statistic, and the cells beat the live factor on squared error (-1.47 [-2.45, -0.50], better in 8/10 seasons) with
+less bias (+0.06 vs +0.15). Limits to keep in mind: those seasons (2016-2025) were reused to make this call, the MAE
+difference is not significant, and it is not proven better than applying no injury factor at all. Switch it back by
+setting pieces.injury_refine.on to false.
+
+Applies to QUESTIONABLE only. Doubtful (only 3 test games) keeps today's behaviour: the old table's factor, if the
+position + body part has one, and play_prob's x0.25. A factor never raises a projection: capped at 1.0.
+Fallback when a player has no cell at all: the existing injury_impact_factors.json `mean_pct_change` (never its
+median), else no adjustment. play_prob is separate and unchanged.
 """
 import json
 import os
@@ -90,10 +103,16 @@ def estimate(position, status, body_part, practice=None, return_state=None, tabl
 
     pct     shrunk % change vs his pre-game projection used to adjust it (0.0 when nothing is known)
     quoted  {"key", "n", "value"} the deepest cell with NOTE_MIN_N+ games (its raw `value`, not shrunk), or None"""
+    pct, quoted, _ = _estimate(position, status, body_part, practice, return_state, table, stat)
+    return pct, quoted
+
+
+def _estimate(position, status, body_part, practice, return_state, table, stat):
+    """estimate() plus the sample size of the deepest cell used (None with no cell at all)."""
     table = cells() if table is None else table
     stat = stat or STAT
     if status not in ("Questionable", "Doubtful") or position not in POS_WORD:
-        return 0.0, None
+        return 0.0, None, None
     chain, quoted = [], None
     for key in chain_keys(position, status, injury_impact.normalize_body_part(body_part), practice, return_state):
         c = table.get(key)
@@ -103,7 +122,7 @@ def estimate(position, status, body_part, practice=None, return_state=None, tabl
         chain.append((c["n"], v))
         if c["n"] >= NOTE_MIN_N:
             quoted = {"key": key, "n": c["n"], "value": v}
-    return shrink_down(chain), quoted
+    return shrink_down(chain), quoted, (chain[-1][0] if chain else None)
 
 
 def multiplier(position, status, body_part, practice=None, return_state=None):
@@ -153,17 +172,60 @@ def _live_pct(position, status, body_part):
     return d["multiplier"] - 1.0, d["real_sample_size"]
 
 
+def _file_mean(position, status, body_part):
+    """(mean pct change, n) from the existing injury_impact_factors.json, the fallback when no cell covers him."""
+    key = f"{position}|{injury_impact.normalize_body_part(body_part)}|{status}"
+    e = injury_impact._FACTORS.get(key)
+    if not e or e.get("mean_pct_change") is None:
+        return None, None
+    return e["mean_pct_change"], e["n"]
+
+
+def applied_factor(position, status, body_part, practice=None, return_state=None):
+    """What the projection applies when the `injury_refine` flag is on: (multiplier, n, source), or None.
+
+    Questionable with a reported body part only (Doubtful and the rest keep the old table). source is "cells" (the
+    refined hierarchy, shrunk) or "file_mean" (existing file's mean_pct_change when no cell covers him). The
+    multiplier is capped at 1.0: a Questionable tag is never a boost."""
+    if status != "Questionable" or not body_part or position not in POS_WORD:
+        return None
+    pct, quoted, deepest = _estimate(position, status, body_part, practice, return_state, None, None)
+    if deepest is not None:
+        return round(min(1.0, 1.0 + pct), 4), (quoted["n"] if quoted else deepest), "cells"
+    m, n = _file_mean(position, status, body_part)
+    if m is None:
+        return None
+    return round(min(1.0, 1.0 + m), 4), n, "file_mean"
+
+
 def context(position, status, body_part, practice=None, return_state=None, applied=False):
     """The `injury_context` block for a projection row, or None when he is not Questionable/Doubtful or nothing
     on file backs a sentence.
     {"body_part", "practice", "return", "n", "pct", "pct_applied", "pct_live", "applied", "note"}
-      pct          the refined history for his spot (information)
-      pct_applied  what the projection used from it (None unless `applied`)
-      pct_live     the cut the existing factor makes while the refined one is not applied (None otherwise)
-    When a live factor is in use and its percentage is not close to `pct`, the note quotes the live one, so the
-    sentence beside the number can never contradict the projection."""
+      applied      True when the refined factor is what the projection uses (flag on and he is Questionable)
+      pct_applied  the percentage the projection applies (capped at 0, never a boost); None unless `applied`
+      pct        the refined history for his spot; equals pct_applied's source, kept for information
+      pct_live     the cut the old table makes while it is the one in use (None while the refined one is applied)
+    The note states the applied figure when `applied`; otherwise, when the old factor is in use and differs from the
+    history by more than LIVE_CLOSE, it quotes the old factor, so the sentence can never contradict the projection."""
+    applied = bool(applied) and status == "Questionable"
     pct, quoted = estimate(position, status, body_part, practice, return_state)
-    note = note_for(position, status, body_part, practice, return_state, quoted)
+    got = applied_factor(position, status, body_part, practice, return_state) if applied else None
+    if applied and got is None:
+        applied = False
+    if applied and got[2] == "file_mean":
+        pct_app = got[0] - 1.0
+        quoted = {"key": f"{position}|{status}|{injury_impact.normalize_body_part(body_part)}", "n": got[1], "value": pct_app}
+        info_pct = pct_app
+    else:
+        pct_app = (got[0] - 1.0) if got else None
+        info_pct = quoted["value"] if quoted else None
+    if quoted is None:
+        return None
+    shown = dict(quoted)
+    if applied:
+        shown["value"] = pct_app                      # the sentence states the figure the projection uses
+    note = note_for(position, status, body_part, practice, return_state, shown)
     if not note:
         return None
     live, live_n = (None, None) if applied else _live_pct(position, status, body_part)
@@ -175,8 +237,8 @@ def context(position, status, body_part, practice=None, return_state=None, appli
                                                          f"with {_article(b)} {b} ({live_n} games).")
     return {"body_part": injury_impact.normalize_body_part(body_part), "practice": practice if practice in PRACTICE_WORD else None,
             "return": return_state if return_state in RETURN_WORD else None, "n": quoted["n"],
-            "pct": round(quoted["value"], 3), "pct_applied": round(pct, 3) if applied else None,
-            "pct_live": None if live is None else round(live, 3), "applied": bool(applied), "note": note}
+            "pct": round(info_pct, 3), "pct_applied": round(pct_app, 3) if applied else None,
+            "pct_live": None if live is None else round(live, 3), "applied": applied, "note": note}
 
 
 def refine_on():
