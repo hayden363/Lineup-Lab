@@ -323,7 +323,11 @@ def meetings_context(games, opponent, team, season, week, tables):
         weights[(g["season"], g["week"])] = w
         rows.append({"season": g["season"], "week": g["week"], "weight": round(w, 3), "defenders_back": n_back,
                      "defenders_total": n_tot, "same_team": same_team, "same_qb": same_qb, "share": share})
-    return {"weights": weights, "rows": rows, "out_share": out_share, "have_def": have_def, "qb_now": qb_now}
+    return {"weights": weights, "rows": rows, "out_share": out_share, "have_def": have_def, "qb_now": qb_now,
+            "opponent": opponent}
+
+
+MAX_NOTE = 90      # the longest sentence the UI gets
 
 
 def context_payload(ctx, applied, factor_plain, factor_roster):
@@ -336,26 +340,23 @@ def context_payload(ctx, applied, factor_plain, factor_roster):
     w_avg = sum(r["weight"] for r in rows) / len(rows)
     qb_changed = None if last["same_qb"] is None and last["same_team"] is not False else (
         True if last["same_team"] is False or last["same_qb"] is False else False)
-    parts = []
     n = len(rows)
-    parts.append(f"{n} past meeting{'s' if n != 1 else ''} in the last three seasons")
+    opp = ctx.get("opponent") or "them"
+    first = min(r["season"] for r in rows)
+    note = f"Faced {opp} {n} times since {first}." if n != 1 else f"Faced {opp} once ({first}); too few to count."
+    extra = []
     if known:
-        parts.append(f"{last['defenders_back']} of the {last['defenders_total']} defenders who played the most in the latest one "
-                     f"({last['season']} week {last['week']}) are back and expected to play")
+        extra.append(f"{last['defenders_back']} of their {last['defenders_total']} main defenders are back.")
     if last["same_team"] is False:
-        parts.append("he was on a different team then")
+        extra.append("He was on another team then.")
     elif last["same_qb"] is False:
-        parts.append("his QB has changed")
-    note = "; ".join(parts) + "."
-    if known:
-        note += f" Meetings count at {round(w_avg * 100)}% weight on average."
+        extra.append("New QB since.")
     out_share = ctx.get("out_share")
     if out_share is not None and out_share >= 0.10:
-        note += f" Defenders who normally take about {round(out_share * 100)}% of their snaps are listed out this week."
-    if n < history.H2H_MIN_GAMES:
-        note += " One meeting is too few to change the projection."
-    elif not applied:
-        note += " Shown for context: testing found it does not make projections more accurate, so it is not applied."
+        extra.append("Key defenders are out.")
+    for e in extra:                                  # one short line: add a clause only while it still fits
+        if len(note) + 1 + len(e) <= MAX_NOTE:
+            note += " " + e
     return {"games": n, "weight": round(w_avg, 2), "defenders_back": last["defenders_back"] if known else None,
             "defenders_total": last["defenders_total"] if known else None, "qb_changed": qb_changed,
             "factor": factor_roster if applied else factor_plain, "applied": bool(applied) and n >= history.H2H_MIN_GAMES,

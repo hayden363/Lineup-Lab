@@ -21,7 +21,7 @@ For every unplayed game on a player's team schedule:
   M_h2h      his own record against this opponent over the prior three seasons
              (engine/history.h2h_factor): his average there against his average
              in the same seasons, pulled hard toward 1.0 by how few meetings there
-             are and capped at +/-8%. 1.0 with fewer than two meetings. A new
+             are and capped at +/-5%. 1.0 with fewer than two meetings. A new
              coordinator or scheme makes old meetings weaker evidence, which is
              why it is small. engine/proj_context.py scores how much each past
              meeting still resembles the coming one (defenders still there, same
@@ -100,7 +100,7 @@ def waterfall(baseline, m_vegas, m_defense, m_h2h=1.0, m_injury=1.0, teammates_o
 
 
 H2H_NOTE = ("Uses his own games against this team over the last three seasons, pulled toward neutral and "
-            "capped at 8%. It overlaps a little with the defense factor, and a new coordinator or scheme makes old "
+            "capped at 5%. It overlaps a little with the defense factor, and a new coordinator or scheme makes old "
             "meetings weaker evidence.")
 
 

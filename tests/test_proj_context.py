@@ -109,7 +109,9 @@ class FallbackTests(unittest.TestCase):
             factor, ctx = PC.h2h(GAMES, OPP, 15.0, ME, 2026, 4, {})
         self.assertEqual(factor, history.h2h_factor(GAMES, OPP, 15.0, current=2026))
         self.assertFalse(ctx["applied"])
-        self.assertIn("not applied", ctx["note"])
+        self.assertNotIn("not applied", ctx["note"])     # `applied` is the flag; the sentence stays short
+        self.assertLessEqual(len(ctx["note"]), 90)
+        self.assertTrue(ctx["note"].startswith(f"Faced {OPP} 2 times since"))
         for k in ("games", "weight", "defenders_back", "defenders_total", "qb_changed", "note"):
             self.assertIn(k, ctx)
 
@@ -195,16 +197,40 @@ class InjuryHierarchyTests(unittest.TestCase):
         self.assertAlmostEqual(IC.estimate("WR", "Questionable", None, table=table, stat="median")[0], shrink(100, -0.30, 0.0))
 
     def test_note_is_plain_words_with_real_numbers(self):
-        with mock.patch.object(IC, "_CELLS", self.TABLE):
+        with mock.patch.object(IC, "_CELLS", self.TABLE), mock.patch.object(IC.injury_impact, "injury_adjustment_detail", return_value=None):
             ctx = IC.context("WR", "Questionable", "Hamstring", None, None, applied=False)
         self.assertEqual(ctx["n"], 200)
         self.assertEqual(ctx["pct"], -0.2)
-        self.assertIn("WRs playing Questionable with a hamstring averaged 20% below their projection (200 games).", ctx["note"])
+        self.assertIn("WRs playing Questionable with a hamstring averaged 20% below projection (200 games).", ctx["note"])
+        self.assertIsNone(ctx["pct_live"])
         self.assertFalse(ctx["applied"])
         self.assertIsNone(ctx["pct_applied"])
         with mock.patch.object(IC, "_CELLS", self.TABLE):
             self.assertIsNone(IC.context("WR", "Out", "Hamstring"))
             self.assertIsNone(IC.context("TE", "Questionable", "Knee"))      # no cell for it: nothing honest to say
+
+    def test_note_never_contradicts_the_live_factor(self):
+        live = {"multiplier": 0.7345, "real_sample_size": 150}
+        with mock.patch.object(IC, "_CELLS", self.TABLE), mock.patch.object(IC.injury_impact, "injury_adjustment_detail", return_value=live):
+            off = IC.context("WR", "Questionable", "Hamstring", None, None, applied=False)
+            on = IC.context("WR", "Questionable", "Hamstring", None, None, applied=True)
+        self.assertEqual(off["pct_live"], -0.265)
+        self.assertIn("cut 27%", off["note"])
+        self.assertNotIn("20%", off["note"])
+        self.assertFalse(off["applied"])
+        self.assertIsNone(on["pct_live"])                    # refined replaces it: nothing else is in use
+        self.assertIn("20% below projection", on["note"])
+        live_close = {"multiplier": 0.81, "real_sample_size": 150}
+        with mock.patch.object(IC, "_CELLS", self.TABLE), mock.patch.object(IC.injury_impact, "injury_adjustment_detail", return_value=live_close):
+            near = IC.context("WR", "Questionable", "Hamstring", None, None, applied=False)
+        self.assertEqual(near["pct_live"], -0.19)
+        self.assertIn("20% below projection", near["note"])  # within 5 points: same story
+
+    def test_notes_fit_in_90_characters(self):
+        table = {"TE|Questionable|Hamstring|limited|back1": {"n": 250, "median": -0.2, "mean": -0.2}}
+        with mock.patch.object(IC, "_CELLS", table), mock.patch.object(IC.injury_impact, "injury_adjustment_detail", return_value=None):
+            ctx = IC.context("TE", "Questionable", "Hamstring", "limited", "back1")
+        self.assertLessEqual(len(ctx["note"]), 90)
 
     def test_return_state(self):
         sched = pd.DataFrame({"game_type": ["REG"] * 4, "week": [1, 2, 3, 5], "home_team": [ME] * 4, "away_team": ["X"] * 4})

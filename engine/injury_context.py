@@ -41,6 +41,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FACTORS_PATH = os.path.join(HERE, "injury_context_factors.json")
 
 SHRINK_K = 20.0        # games of evidence the parent cell counts as (fixed before the backtest, not tuned)
+MAX_NOTE = 90         # the longest sentence the UI gets
+LIVE_CLOSE = 0.05     # a live factor within 5 points of the refined history can share its sentence
 STAT = "mean"          # which stored statistic the estimate and the note use ("mean" | "median")
 NOTE_MIN_N = 25        # smallest cell the UI quotes
 MIN_CELL_N = 8         # cells thinner than this are not stored
@@ -131,28 +133,50 @@ def note_for(position, status, body_part, practice, return_state, quoted):
         extra.append(PRACTICE_WORD[parts[3]])
     if len(parts) > 4 and parts[4] in RETURN_WORD:
         extra.append(RETURN_WORD[parts[4]])
-    if extra:
-        what += " (" + ", ".join(extra) + ")"
     if abs(pct) < 1.0:
-        move = "scored about what their projections said"
+        move = "scored about their projection"
     else:
-        move = f"averaged {abs(round(pct))}% {'below' if pct < 0 else 'above'} their projection"
-    return f"{what} {move} ({quoted['n']} games)."
+        move = f"averaged {abs(round(pct))}% {'below' if pct < 0 else 'above'} projection"
+    tail = f"{move} ({quoted['n']} games)."
+    full = f"{what} ({', '.join(extra)}) {tail}" if extra else f"{what} {tail}"
+    for cand in (full, f"{what} {tail}"):      # drop the practice/return detail before the sentence runs long
+        if len(cand) <= MAX_NOTE:
+            return cand
+    return f"{what} {tail}"[:MAX_NOTE - 1].rstrip() + "."
+
+
+def _live_pct(position, status, body_part):
+    """(pct change, n) the factor already in the projection applies for this player, or (None, None)."""
+    d = injury_impact.injury_adjustment_detail(position, status, body_part)
+    if not d:
+        return None, None
+    return d["multiplier"] - 1.0, d["real_sample_size"]
 
 
 def context(position, status, body_part, practice=None, return_state=None, applied=False):
     """The `injury_context` block for a projection row, or None when he is not Questionable/Doubtful or nothing
-    on file backs a sentence. {"body_part", "practice", "return", "n", "pct", "pct_applied", "applied", "note"}"""
+    on file backs a sentence.
+    {"body_part", "practice", "return", "n", "pct", "pct_applied", "pct_live", "applied", "note"}
+      pct          the refined history for his spot (information)
+      pct_applied  what the projection used from it (None unless `applied`)
+      pct_live     the cut the existing factor makes while the refined one is not applied (None otherwise)
+    When a live factor is in use and its percentage is not close to `pct`, the note quotes the live one, so the
+    sentence beside the number can never contradict the projection."""
     pct, quoted = estimate(position, status, body_part, practice, return_state)
     note = note_for(position, status, body_part, practice, return_state, quoted)
     if not note:
         return None
-    if not applied:
-        note += " Shown for context; testing did not show it improves projections, so it is not applied."
+    live, live_n = (None, None) if applied else _live_pct(position, status, body_part)
+    if live is not None and abs(live - quoted["value"]) > LIVE_CLOSE:
+        word = POS_WORD.get(position, position)
+        b = injury_impact.normalize_body_part(body_part).lower()
+        note = (f"Projection cut {int(abs(live) * 100 + 0.5)}% for {word} playing {status} with {_article(b)} {b} "
+                f"({live_n} games).") if live < 0 else (f"Projection up {int(live * 100 + 0.5)}% for {word} playing {status} "
+                                                         f"with {_article(b)} {b} ({live_n} games).")
     return {"body_part": injury_impact.normalize_body_part(body_part), "practice": practice if practice in PRACTICE_WORD else None,
             "return": return_state if return_state in RETURN_WORD else None, "n": quoted["n"],
             "pct": round(quoted["value"], 3), "pct_applied": round(pct, 3) if applied else None,
-            "applied": bool(applied), "note": note}
+            "pct_live": None if live is None else round(live, 3), "applied": bool(applied), "note": note}
 
 
 def refine_on():
