@@ -169,5 +169,104 @@ class PageOrder(unittest.TestCase):
         self.assertAlmostEqual(out["p_in"], lc.outscore_prob("a", "b", samples, players), places=3)
 
 
+LAB_JS = r"""
+global.document = { addEventListener() {}, querySelector() { return null; } };
+global.window = { document: { getElementById() { return 1; } }, addEventListener() {}, matchMedia() { return { matches: false }; } };
+global.SSTeam = require(%(team)s); window.SSTeam = SSTeam;
+global.SSCompare = require(%(cmp)s);
+const L = require(%(lab)s);
+"""
+
+
+def lab(body):
+    code = LAB_JS % {"team": json.dumps(os.path.join(ROOT, "static/ss-team.js")), "cmp": json.dumps(os.path.join(ROOT, "static/ss-compare.js")),
+                     "lab": json.dumps(os.path.join(ROOT, "static/labs-choice.js"))} + f"console.log(JSON.stringify((() => {{ {body} }})()));"
+    r = subprocess.run(["node", "-e", code], capture_output=True, text=True, timeout=20)
+    if r.returncode:
+        raise AssertionError(r.stderr[-1500:])
+    return json.loads(r.stdout)
+
+
+# One scenario per scoring format: the My Team rows are the numbers; the model rows (/api/startsit) deliberately differ.
+SCENARIOS = {
+    "Full PPR": {"young": (19.0, 7.8, 32.7), "goff": (14.4, 6.5, 24.1), "model": (17.474, 14.646), "p": 0.562},
+    "Half PPR": {"young": (17.2, 6.9, 29.4), "goff": (13.1, 5.8, 22.6), "model": (15.874, 13.346), "p": 0.571},
+}
+
+
+def scene(sc, with_change):
+    y, g = sc["young"], sc["goff"]
+    roster = {
+        "Y": {"player_id": "Y", "player_display_name": "Bryce Young", "position": "QB", "is_starter": False, "PROJ": y[0], "floor": y[1], "ceiling": y[2], "kickoff": "2099-01-01T13:00:00-05:00"},
+        "G": {"player_id": "G", "player_display_name": "Jared Goff", "position": "QB", "is_starter": True, "PROJ": g[0], "floor": g[1], "ceiling": g[2], "kickoff": "2099-01-01T13:00:00-05:00"},
+    }
+    lab_y = {"player_id": "Y", "name": "Bryce Young", "PROJ": y[0], "p10": y[1] - 2, "p90": y[2] - 1}
+    lab_g = {"player_id": "G", "name": "Jared Goff", "PROJ": g[0], "p10": g[1], "p90": g[2] + 1}
+    res = {"mode_used": "balanced", "changes": [{"slot": "QB", "in": "Y", "out": "G", "p_in": sc["p"], "in_row": lab_y, "out_row": lab_g}] if with_change else [],
+           "calls": [{"slot": "QB", "starter": lab_y, "alt": lab_g, "p_starter": sc["p"]}]}
+    model = [{"player_id": "Y", "name": "Bryce Young", "PROJ": sc["model"][0], "floor": 13.2, "ceiling": 20.8, "outcomes": {"p10": 5.6, "p90": 32.5}},
+             {"player_id": "G", "name": "Jared Goff", "PROJ": sc["model"][1], "floor": 14.9, "ceiling": 19.3, "outcomes": {"p10": 6.5, "p90": 24.6}}]
+    return roster, res, model
+
+
+class OneSetOfNumbers(unittest.TestCase):
+    def numbers(self, scname):
+        sc = SCENARIOS[scname]
+        roster, res, model = scene(sc, True)
+        _, res_none, _ = scene(sc, False)
+        out = lab(f"""
+          const roster = {json.dumps(roster)}, res = {json.dumps(res)}, resNone = {json.dumps(res_none)}, model = {json.dumps(model)};
+          const cells = (a, b) => ({{ proj: SSCompare.rows([SSCompare.norm(a), SSCompare.norm(b)]).map(r => r.cells) }});
+          const rec = L.recommendations(res, roster)[0];                         // start Young over Goff
+          const tough = L.toughCalls(resNone, roster)[0];                        // no swap: Goff stays
+          const manual = model.map(m => L.sideFor(roster, m.player_id, m));
+          const byId = (list) => Object.fromEntries(list.map(p => [p.player_id, SSCompare.rows([SSCompare.norm(p)]).map(r => r.cells[0])]));
+          return {{ rec: byId([rec.inRaw, rec.outRaw]), tough: byId([tough.inRaw, tough.outRaw]), manual: byId(manual),
+                   recPct: Math.round(rec.pct), toughKeepPct: Math.round(tough.pct), recGain: rec.gain,
+                   toughs_with_swap: L.toughCalls(res, roster).length }};""")
+        return sc, out
+
+    def test_same_pair_same_projection_range_and_percent_on_all_three_paths(self):
+        for name in SCENARIOS:
+            with self.subTest(scoring=name):
+                sc, o = self.numbers(name)
+                for pid in ("Y", "G"):
+                    self.assertEqual(o["rec"][pid][:2], o["manual"][pid][:2], f"{name} {pid}: card vs manual")
+                    self.assertEqual(o["rec"][pid][:2], o["tough"][pid][:2], f"{name} {pid}: card vs toughest call")
+                self.assertEqual(o["rec"]["Y"][0], f"{sc['young'][0]:.1f}")           # the My Team number, not the model's
+                self.assertEqual(o["recPct"], round(sc["p"] * 100))
+                self.assertEqual(o["toughKeepPct"], 100 - o["recPct"])
+                self.assertEqual(o["recGain"], round(round(sc["young"][0], 1) - round(sc["goff"][0], 1), 1))
+
+    def test_toughest_calls_never_contradict_a_recommended_change(self):
+        _, o = self.numbers("Full PPR")
+        self.assertEqual(o["toughs_with_swap"], 0)                             # Young and Goff are in the swap: not a "keep" call
+
+    def test_to_keep_describes_the_current_starter(self):
+        roster, res, _ = scene(SCENARIOS["Full PPR"], False)
+        out = lab(f"""const t = L.toughCalls({json.dumps(res)}, {json.dumps(roster)})[0];
+          return {{ keep: t.inRaw.player_id, pct: Math.round(t.pct) }};""")
+        self.assertEqual(out["keep"], "G")                                      # Goff is the synced starter
+        self.assertEqual(out["pct"], 44)                                        # 100 - 56
+
+    def test_win_chance_delta_is_worded_as_percent_not_points(self):
+        js = read("static/labs-choice.js")
+        self.assertIn('% win chance vs now', js)
+        self.assertNotIn('" pts vs now', js)
+
+    def test_page_reads_the_my_team_numbers_for_the_manual_compare_and_its_details(self):
+        js = read("static/app.js")
+        self.assertIn("LabsChoice.sideFor(roster, p.player_id, p)", js)
+        self.assertIn("p.outcomes.p10 = r.floor", js)
+
+
+class TrackRecordGuard(unittest.TestCase):
+    def test_automatic_comparisons_are_not_logged_and_repeats_are_deduped(self):
+        js, srv = read("static/app.js"), read("server.py")
+        self.assertIn("scoring: scoringDict(), track: false", js)
+        self.assertIn("req.track", srv)
+        self.assertIn("_LOGGED_COMPARISONS", srv)
+
+
 if __name__ == "__main__":
     unittest.main()

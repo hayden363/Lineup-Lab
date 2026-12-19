@@ -1080,6 +1080,8 @@ class StartSitRequest(BaseModel):
     scoring: Optional[dict] = None
     mode: str = "balanced"   # balanced | safe | upside
     week: Optional[int] = Field(None, ge=1, le=25)
+    # False for comparisons the page runs by itself (picking two players): those never reach the track record.
+    track: bool = True
 
 
 # The compare UI holds at most 4 players. Each one costs a full decision-layer
@@ -1123,6 +1125,9 @@ def _startsit_comparison(req, user, scoring):
                            season=bundle["season"], week=req.week)
 
 
+_LOGGED_COMPARISONS = set()
+
+
 @app.post("/api/startsit")
 def api_startsit(req: StartSitRequest, user=Depends(current_user)):
     _check_startsit_size(req)
@@ -1133,7 +1138,7 @@ def api_startsit(req: StartSitRequest, user=Depends(current_user)):
     # anonymous comparison to), and only players this actually has a real
     # tier + a real upcoming week for — see engine/db.py's log_predictions
     # docstring for why this is graded later, not right now.
-    if user and not any(p.get("hypothetical") for p in result["players"]):
+    if user and req.track and not any(p.get("hypothetical") for p in result["players"]):
         try:
             schedule = load_bundle()["schedule"]
             active_week = waivers_layer.target_week(schedule)
@@ -1144,7 +1149,14 @@ def api_startsit(req: StartSitRequest, user=Depends(current_user)):
                 and active_week is not None and p.get("week") == active_week
                 and not locks.is_locked(schedule, p.get("recent_team"), active_week)
             ]
-            if loggable:
+            # db.log_predictions has no de-duplication (every call inserts a fresh group), so the same comparison for the
+            # same week is logged once per process: repeated taps cannot pile up copies of one pick in the track record.
+            key = (user["id"], result["season"], active_week, json.dumps(scoring, sort_keys=True, default=str),
+                   tuple(sorted(str(p.get("player_id")) for p in loggable)))
+            if loggable and key not in _LOGGED_COMPARISONS:
+                if len(_LOGGED_COMPARISONS) > 5000:
+                    _LOGGED_COMPARISONS.clear()
+                _LOGGED_COMPARISONS.add(key)
                 db.log_predictions(user["id"], loggable, scoring=scoring)
         except Exception as e:
             print(f"[track-record] failed to log start/sit predictions: {e}")

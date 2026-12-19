@@ -124,7 +124,15 @@
   // Degrees the gauge needle/fill is rotated: 0% = -180deg (hidden), 100% = 0deg (full half ring).
   function gaugeAngle(p) { var v = pct(p == null ? null : p / 100); return v == null ? null : -180 + 1.8 * v; }
 
-  var LabsChoice = { rangeBar: rangeBar, scaleMax: scaleMax, weatherText: weatherText, statusText: statusText, matchupText: matchupText,
+  // The ONE source for a player's numbers on Start/Sit: the My Team row (projection and 10th-90th range) laid over the
+  // Lab's row (weather, expert rank, notes). Recommended changes, toughest calls and the manual comparison all use it.
+  function sideFor(roster, pid, labRow) {
+    var r = (roster && roster[pid]) || {}, raw = Object.assign({}, labRow || {}, r);
+    if (r.floor != null && r.ceiling != null) { raw.p10 = null; raw.p90 = null; }
+    return raw;
+  }
+
+  var LabsChoice = { sideFor: sideFor, rangeBar: rangeBar, scaleMax: scaleMax, weatherText: weatherText, statusText: statusText, matchupText: matchupText,
     better: better, callRows: callRows, pct: pct, updatedText: updatedText, waitForImages: waitForImages, shouldAnimate: shouldAnimate,
     makeGate: makeGate, spotlightOf: spotlightOf, gaugeAngle: gaugeAngle };
   if (typeof window !== "undefined") window.LabsChoice = LabsChoice;
@@ -185,12 +193,7 @@
     ((window.SSTeam && SSTeam.current && SSTeam.current()) || []).forEach(function (p) { if (p.is_starter) out[p.player_id] = true; });
     return out;
   }
-  // One side of a card: the Lab's row (weather, expert rank, injury note) under the My Team row (the numbers shown everywhere else).
-  function sideRaw(pid, labRow, roster) {
-    var r = roster[pid] || {}, raw = Object.assign({}, labRow || {}, r);
-    if (r.floor != null && r.ceiling != null) { raw.p10 = null; raw.p90 = null; }
-    return raw;
-  }
+  function sideRaw(pid, labRow, roster) { return sideFor(roster, pid, labRow); }
   function recommendations(res, roster) {
     var out = [];
     (res.changes || []).forEach(function (c) {
@@ -205,13 +208,21 @@
     out.sort(function (x, y) { return (y.gain == null ? -99 : y.gain) - (x.gain == null ? -99 : x.gain); });
     return out;
   }
+  // Toughest calls are close decisions where your CURRENT (synced) starter stays: "to keep" always describes him.
+  // Any player in a lab swap (shown or not) is left out, so this list can never contradict the recommended changes.
   function toughCalls(res, roster) {
-    return (res.calls || []).filter(function (c) {
-      var a = roster[c.starter.player_id], b = roster[c.alt.player_id];
-      return a && b && !SSTeam.started(a) && !SSTeam.started(b);
-    }).map(function (c) {
-      return { c: c, inRaw: sideRaw(c.starter.player_id, c.starter, roster), outRaw: sideRaw(c.alt.player_id, c.alt, roster), pct: c.p_starter == null ? null : c.p_starter * 100, slot: c.slot };
+    var swapped = {};
+    (res.changes || []).forEach(function (c) { swapped[c["in"]] = true; swapped[c.out] = true; });
+    var out = [];
+    (res.calls || []).forEach(function (c) {
+      var ia = c.starter.player_id, ib = c.alt.player_id, a = roster[ia], b = roster[ib];
+      if (!a || !b || swapped[ia] || swapped[ib] || SSTeam.started(a) || SSTeam.started(b)) return;
+      if (!!a.is_starter === !!b.is_starter) return;
+      var keepA = !!a.is_starter, keep = keepA ? c.starter : c.alt, other = keepA ? c.alt : c.starter;
+      var p = c.p_starter == null ? null : (keepA ? c.p_starter : 1 - c.p_starter) * 100;
+      out.push({ c: c, inRaw: sideRaw(keep.player_id, keep, roster), outRaw: sideRaw(other.player_id, other, roster), pct: p, slot: c.slot });
     });
+    return out;
   }
   function gainText(g) { return g == null ? "" : (g > 0 ? "+" : "") + g.toFixed(1) + " pts"; }
 
@@ -273,7 +284,7 @@
     var win = pct(res.after && res.after.win_prob), was = pct(res.before && res.before.win_prob);
     var lvl = win == null ? 100 : win;
     var gauge = gaugeHtml(win == null ? null : win, "Lab win chance", false, "win chance this week");
-    var delta = win != null && was != null && win !== was ? '<span class="lc-delta ' + (win > was ? "up" : "dn") + '">' + (win > was ? "+" : "") + (win - was) + " pts vs now</span>" : "";
+    var delta = win != null && was != null && win !== was ? '<span class="lc-delta ' + (win > was ? "up" : "dn") + '">' + (win > was ? "+" : "") + (win - was) + "% win chance vs now</span>" : "";
     var title = recs.length ? "Recommended changes" : "Your lineup is already the best one";
     var cardHost = sel ? '<div class="lc-h2h" id="lc-h2h">' + cardHtml(sel.kind === "rec" ? recs[sel.i] : calls[sel.i], sel.kind, res) + "</div>"
       : '<div class="lc-none">Nothing to change this week, and no close calls on your roster.</div>';
@@ -292,6 +303,23 @@
       (injAsOf && !isNaN(injAsOf) ? " · latest injury note " + esc(injAsOf.toLocaleDateString([], { month: "short", day: "numeric" })) : "") + "</div>";
   }
 
+  // On a wide card the toughest calls sit in the empty space under the win-chance gauge; on a phone (or a narrow card)
+  // they stay under "Your lineup". One element, moved: never two copies.
+  function homeTough() {
+    var t = $("#ss-tough"), main = $(".ss-main");
+    if (t && main && t.parentNode !== main) main.appendChild(t);
+    if (main) main.classList.remove("solo");
+  }
+  function placeTough() {
+    var t = $("#ss-tough"), main = $(".ss-main"), grid = $("#ss-lineup-advisor .lc-grid"), aside = $("#ss-lineup-advisor .lc-side-col");
+    if (!t || !main || !grid || !aside || t.hidden) return homeTough();
+    var wide = getComputedStyle(grid).gridTemplateColumns.split(" ").length > 1;
+    if (!wide) return homeTough();
+    if (t.parentNode !== aside) aside.appendChild(t);
+    main.classList.add("solo");
+  }
+  window.addEventListener("resize", function () { clearTimeout(placeTough.t); placeTough.t = setTimeout(placeTough, 120); });
+
   // Toughest calls: its own block under "Your lineup"; each one loads into the same comparison card at the top.
   function paintTough() {
     var host = $("#ss-tough");
@@ -301,6 +329,7 @@
     host.hidden = false;
     host.innerHTML = '<div class="lc-sub">Toughest calls <small>close decisions where we keep your starter. These are not recommended changes.</small></div>' +
       toughHtml(calls, lab.sel && lab.sel.kind === "call" ? lab.sel.i : -1);
+    placeTough();
   }
 
   // Builds the whole card off-screen. animate=true marks it for the one-time entrance (hidden until .lc-go).
@@ -329,6 +358,7 @@
   }
 
   function commit(host, el, animate, key) {
+    homeTough();
     host.hidden = false;
     host.classList.remove("lc-sk");
     host.style.minHeight = "";
@@ -348,6 +378,7 @@
 
   // Nothing at all for the first moment, then one skeleton the size of the finished card (no layout jump).
   function showSkeleton(host) {
+    homeTough();
     host.hidden = false;
     host.classList.add("lc-sk");
     host.style.minHeight = (lab.lastH || (window.innerWidth < 760 ? 640 : 520)) + "px";
@@ -355,6 +386,7 @@
   }
 
   function hideHost(host) {
+    homeTough();
     host.hidden = true;
     host.classList.remove("lc-sk");
     host.style.minHeight = "";
@@ -410,6 +442,7 @@
     if (scroll && sel.kind === "call") host.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "nearest" });
   }
 
+  LabsChoice.rosterMap = rosterMap; LabsChoice.recommendations = recommendations; LabsChoice.toughCalls = toughCalls;
   LabsChoice.restored = function () { lab.previewed = false; };
 
   document.addEventListener("click", function (e) {

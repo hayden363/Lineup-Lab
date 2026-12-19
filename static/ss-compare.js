@@ -51,12 +51,12 @@
       player_id: p.player_id, id: p.player_id, player_display_name: name, name: name,
       recent_team: p.recent_team || p.team || null, position: p.position || null, headshot_url: p.headshot_url || null,
       injury_status: inj, on_bye: !!p.on_bye, bye_week: p.bye_week, injury_factor: p.injury_factor, injury_sample_n: p.injury_sample_n, injury_body_part: p.injury_body_part,
-      proj: num(p.PROJ), lo: first(p.p10, p.floor, o.p10), hi: first(p.p90, p.ceiling, o.p90), avg: num(p.fpts_per_game),
+      proj: num(p.PROJ) == null ? null : r1(num(p.PROJ)), lo: first(p.p10, p.floor, o.p10), hi: first(p.p90, p.ceiling, o.p90), avg: num(p.fpts_per_game),
       matchup: p.matchup_tag && MATCHUP_RANK[p.matchup_tag] != null ? p.matchup_tag : null,
       opponent: p.opponent || null, home: p.home, kickoff: p.kickoff || null, p_play: first(p.p_play, o.p_play),
       wx: weatherOf(p),
       mnote: (p.matchup_context && p.matchup_context.note) || null, inote: (p.injury_context && p.injury_context.note) || null,
-      PROJ: num(p.PROJ), player_obj: p
+      PROJ: num(p.PROJ) == null ? null : r1(num(p.PROJ)), player_obj: p
     };
   }
 

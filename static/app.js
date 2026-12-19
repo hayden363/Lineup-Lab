@@ -946,7 +946,7 @@ function playerCellHtml(p) {
   const isTop = p.rank === 1;
   return `<div class="player-cell${isTop ? " player-cell-top" : ""}">
       <img ${headshotAttrs(p)} alt="">
-      <div><div class="player-name">${isTop ? '<span class="top-crown" title="Top of this board">👑</span>' : ""}<span class="pn-text">${esc(p.player_display_name) || "—"}</span>${statusFlagsHtml(p)}</div><div class="player-team">${esc(p.recent_team)}${p.position && state.pos === "ALL" ? ` · <span class="pos-chip pos-${esc(p.position)}">${esc(p.position)}</span>` : ""}</div>${p.stat_line ? `<div class="stat-line">${esc(p.stat_line)}</div>` : ""}</div>
+      <div><div class="player-name">${isTop ? '<span class="top-crown" title="Top of this board">👑</span>' : ""}${playerNameHtml(p)}</div>${p.position && state.pos === "ALL" ? `<div class="player-team"><span class="pos-chip pos-${esc(p.position)}">${esc(p.position)}</span></div>` : ""}${p.stat_line ? `<div class="stat-line">${esc(p.stat_line)}</div>` : ""}</div>
     </div>`;
 }
 
@@ -1033,7 +1033,7 @@ function renderCompareTray() {
   chips.innerHTML = [...state.compareSelected.values()].map((p) => `
     <div class="cmp-chip">
       <img ${headshotAttrs(p)} alt="">
-      <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}</span>
+      <span>${playerNameHtml(p)}</span>
       <button type="button" class="chip-x" data-pid="${esc(p.player_id)}" aria-label="Remove ${esc(p.player_display_name)}">✕</button>
     </div>`).join("");
   chips.querySelectorAll(".chip-x").forEach((b) => {
@@ -1104,8 +1104,8 @@ function cmpCardHtml(p, players, isTopOverall, delayMs) {
   return `<div class="cmp-card kbd-click ${posAccentClass(p.position)}${isTopOverall ? " cmp-top" : ""}" data-pid="${esc(p.player_id)}" role="button" tabindex="0" style="animation-delay:${delayMs}ms">
     ${isTopOverall ? `<span class="badge-recommended cmp-top-badge">TOP OVERALL</span>` : ""}
     <img ${headshotAttrs(p)} alt="">
-    <div class="cmp-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
-    <div class="cmp-meta">${esc(p.position)} · ${esc(p.recent_team)}</div>
+    <div class="cmp-name">${playerNameHtml(p)}</div>
+    <div class="cmp-meta">${esc(p.position)}</div>
     <div class="cmp-rows">${rows}</div>
   </div>`;
 }
@@ -2269,8 +2269,8 @@ function playerCardHtml(p) {
     <div class="pcd-id">
       <div class="pcd-av"><img ${headshotAttrs(p)} alt=""></div>
       <div class="pcd-who">
-        <h2>${esc(p.player_display_name)}${statusFlagsHtml(p)}</h2>
-        <div class="pcd-meta"><span class="pcd-pos" data-pos="${esc(p.position)}">${esc(p.position)}</span><span class="pcd-team">${esc(p.recent_team)}</span>${next}${bye}${beatProjChipHtml(p)}</div>
+        <h2>${playerNameHtml(p)}</h2>
+        <div class="pcd-meta"><span class="pcd-pos" data-pos="${esc(p.position)}">${esc(p.position)}</span>${next}${bye}${beatProjChipHtml(p)}</div>
       </div>
       ${deltaCalloutHtml(p)}
     </div>
@@ -3216,7 +3216,7 @@ async function runStartSit(scroll) {
   const request = ++compareVersion;
   const opponents = {};
   state.startsit.forEach((p) => { if (p.opp) opponents[p.player_id] = p.opp; });
-  const body = { week: state.comparisonWeek, player_ids: state.startsit.map((p) => p.player_id), opponents, scoring: scoringDict() };
+  const body = { week: state.comparisonWeek, player_ids: state.startsit.map((p) => p.player_id), opponents, scoring: scoringDict(), track: false };
 
   const results = $("#startsit-results");
   results.innerHTML = `<div class="loading">Comparing…</div>`;
@@ -3224,6 +3224,18 @@ async function runStartSit(scroll) {
   try {
     const data = await api("/api/startsit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (request !== compareVersion) return;
+    // One projection and one 10th-90th range per player on the whole page: the My Team row's numbers replace the
+    // model's own copies here, so the answer card and everything under "See the details" agree with the lineup above.
+    const mineRows = window.LabsChoice && LabsChoice.rosterMap ? LabsChoice.rosterMap() : {};
+    data.players.forEach((p) => {
+      const r = mineRows[p.player_id];
+      if (p.error || !r) return;
+      if (r.PROJ != null) p.PROJ = r.PROJ;
+      if (r.floor != null && r.ceiling != null) {
+        p.floor = r.floor; p.ceiling = r.ceiling;
+        if (p.outcomes && !p.outcomes.out) { p.outcomes.p10 = r.floor; p.outcomes.p90 = r.ceiling; }
+      }
+    });
     const sorted = data.players.slice().sort((a, b) => (b.rank_value ?? b.PROJ ?? -999) - (a.rank_value ?? a.PROJ ?? -999));
     const valid = sorted.filter((p) => !p.error);
     const scaleMin = Math.min(0, ...valid.map((p) => ssRange(p).lo));
@@ -3250,18 +3262,15 @@ async function runStartSit(scroll) {
       ${decided ? `<details class="ss-legacy"><summary>More side-by-side stats</summary>${extra}</details>` : extra}`;
     const runnerUp = decided && heroOrder[1] && heroOrder[1].player_id === data.decision.over;
     const pct = decided && runnerUp && data.decision.win_pct != null ? Number(data.decision.win_pct) : null;
-    // The headline numbers are the ones My Team and the lineup list above already show for the same players, so every
-    // projection and range on the page agrees; the detail cards below come from the full Start/Sit model.
-    const mine = new Map((state.shopRoster || []).map((p) => [p.player_id, p]));
-    const sides = heroOrder.map((p) => {
-      const r = mine.get(p.player_id);
-      return r ? {...p, PROJ: r.PROJ, floor: r.floor ?? p.floor, ceiling: r.ceiling ?? p.ceiling, game_wx: r.game_wx, kickoff: r.kickoff, p_play: r.p_play ?? undefined, fpts_per_game: r.fpts_per_game ?? p.fpts_per_game} : p;
-    });
+    // One source for the numbers: the same My Team rows the recommended changes and toughest calls use, so a pair shows
+    // the same projection and range whichever way it was opened. The detail cards below use the full Start/Sit model.
+    const roster = window.LabsChoice && LabsChoice.rosterMap ? LabsChoice.rosterMap() : {};
+    const sides = heroOrder.map((p) => LabsChoice.sideFor(roster, p.player_id, p));
     const answer = heroOrder.length >= 2 ? SSCompare.html({
       kind: "manual", kicker: "Your comparison · week " + (state.comparisonWeek || ""),
       headline: top ? undefined : "No clear start between these players",
       sure: top ? undefined : (data.summary || "Nobody in this group has a game they can play in this week."),
-      sides, pct, detailsHtml: `<p class="sc-note">The cards below use the full Start/Sit model, so a number can differ slightly from your lineup's.</p>${deeper}`,
+      sides, pct, detailsHtml: deeper,
     }) : "";
     results.innerHTML = `${errors}${answer || deeper}`;
     if (scroll) results.scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: window.innerWidth < 900 ? "start" : "nearest"});
