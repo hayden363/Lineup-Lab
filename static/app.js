@@ -1890,7 +1890,7 @@ function injuryReportHtml(p) {
     back = `<div class="inj-row"><span>Expected back</span><b>No date reported</b></div>`;
   }
   const im = i.impact;
-  const impact = im ? `<div class="inj-line">Players listed ${esc(im.status)} with a ${esc(String(im.body_part).toLowerCase())} injury have scored about <b>${Math.abs(Math.round(im.median_pct_change * 100))}% ${im.median_pct_change < 0 ? "below" : "above"}</b> their usual (${esc(im.real_sample_size)} past cases). It is already in his projection.</div>` : "";
+  const impact = im && im.multiplier != null ? `<div class="inj-line">${esc(injuryCutText(im.status, im.body_part, im.multiplier))}</div>` : "";
   const pc = i.play_chance;
   const chance = pc ? `<div class="inj-row"><span>Chance he plays</span><b>${Math.round(pc.p_play * 100)}%</b><small>${esc(pc.basis)}</small></div>` : "";
   const when = agoText(i.updated);
@@ -2688,11 +2688,19 @@ function isUnavailable(p) {
   return isOnBye(p) || SLATE_UNAVAILABLE.indexOf(p && p.injury_status) !== -1;
 }
 
+// What the injury does to his projection, in words: only the cut that is really applied, never another group's average.
+function injuryCutText(status, bodyPart, multiplier) {
+  const pct = Math.round((multiplier - 1) * 100);
+  const who = `Listed ${status}${bodyPart ? ` (${String(bodyPart).toLowerCase()})` : ""}`;
+  if (pct === 0) return `${who}. His projection is not cut for it.`;
+  return `${who}. His projection is ${pct < 0 ? "cut" : "raised"} ${Math.abs(pct)}%, based on how players in his spot did in past seasons.`;
+}
+
 function injuryFlagHtml(status, factorDetail) {
   if (!status) return "";
   const out = SLATE_UNAVAILABLE.indexOf(status) !== -1;
   const title = factorDetail
-    ? ` title="Historically ${factorDetail.median_pct_change >= 0 ? "+" : ""}${Math.round(factorDetail.median_pct_change * 100)}% for ${esc(factorDetail.body_part)} + ${esc(status)} (real median, n=${factorDetail.real_sample_size} games), already reflected in PROJ"`
+    ? ` title="${esc(injuryCutText(status, factorDetail.body_part, factorDetail.multiplier))}"`
     : ` title="Listed ${esc(status)}"`;
   // data-s is the short form ("Q", "OUT") the phone Big Board shows so a row stays on one line
   const short = { Questionable: "Q", Doubtful: "D", Out: "OUT", "Injured Reserve": "IR", Suspended: "SUS" }[status] || status.toUpperCase().slice(0, 4);
@@ -2701,7 +2709,7 @@ function injuryFlagHtml(status, factorDetail) {
 
 function statusFlagsHtml(p) {
   const factorDetail = (p.injury_factor != null && p.injury_factor !== 1 && p.injury_sample_n != null)
-    ? { median_pct_change: p.injury_factor - 1, body_part: p.injury_body_part, real_sample_size: p.injury_sample_n }
+    ? { multiplier: p.injury_factor, body_part: p.injury_body_part }
     : null;
   const bye = isOnBye(p) ? ' <span class="injury-flag bye-flag unavailable" title="Team is on a bye this week">BYE</span>' : "";
   return bye + injuryFlagHtml(p.injury_status, factorDetail);

@@ -6867,3 +6867,12 @@ button, select, input, textarea { font-family: var(--sans); }
 .sc-table th, .sc-table td { white-space: normal; }
 .sst-bench-chip { align-items: center; align-self: flex-start; }
 @media (max-width: 480px) { .sst-bench-chip .sst-tag.q { display: none; } }
+/* On phones, and in the narrow My Team columns, the injury tag is the usual one letter, so the player's name stays readable (the full word is still there
+   for screen readers); a bench score never breaks in two. */
+.sst-bench-chip > b { flex: none; white-space: nowrap; }
+.myteam-roster-row .pn-line .injury-flag[data-s]:not(.unavailable) { font-size: 0; letter-spacing: 0; }
+.myteam-roster-row .pn-line .injury-flag[data-s]:not(.unavailable)::after { content: attr(data-s); font-size: 10px; line-height: 1.5; }
+@media (max-width: 480px) {
+  .pn-line .injury-flag[data-s]:not(.unavailable) { font-size: 0; letter-spacing: 0; }
+  .pn-line .injury-flag[data-s]:not(.unavailable)::after { content: attr(data-s); font-size: 10px; line-height: 1.5; }
+}

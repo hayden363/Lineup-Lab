@@ -330,6 +330,16 @@ class TrackRecordGuard(unittest.TestCase):
         self.assertNotIn("wx.text.toLowerCase()", js)
         self.assertIn('.replace(/°f/g, "°F")', js)
 
+    def test_injury_text_states_the_cut_the_projection_really_makes(self):
+        js = read("static/app.js")
+        self.assertNotIn("median_pct_change", js)         # the refined factor has no median: it read as "0% above"
+        fn = js[js.index("function injuryCutText("):js.index("function injuryFlagHtml(")]
+        out = subprocess.run(["node", "-e", fn + """
+            console.log(injuryCutText("Questionable", "Knee", 0.91)); console.log(injuryCutText("Questionable", "Concussion", 1));"""],
+            capture_output=True, text=True, check=True).stdout.strip().split("\n")
+        self.assertEqual(out[0], "Listed Questionable (knee). His projection is cut 9%, based on how players in his spot did in past seasons.")
+        self.assertEqual(out[1], "Listed Questionable (concussion). His projection is not cut for it.")
+
     def test_page_tracks_only_what_the_user_settles_on(self):
         js, srv = read("static/app.js"), read("server.py")
         self.assertIn("scoring: scoringDict(), track: false", js)
