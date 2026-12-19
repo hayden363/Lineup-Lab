@@ -251,13 +251,13 @@ def player_seasons(player_id, position, scoring, current):
 
 
 def player_games(player_id, scoring, current):
-    """Every prior-season game as {season, week, opponent, points}, oldest first."""
+    """Every prior-season game as {season, week, opponent, points, team}, oldest first."""
     df = _scored_skill(scoring, current)
     if df.empty:
         return []
     mine = df[df["player_id"] == player_id].sort_values(["season", "week"])
     return [{"season": int(r.season), "week": int(r.week), "opponent": r.opponent_team,
-             "points": round(float(r.fpts_active), 1)}
+             "points": round(float(r.fpts_active), 1), "team": r.recent_team}
             for r in mine.itertuples(index=False) if isinstance(r.opponent_team, str)]
 
 

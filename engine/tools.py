@@ -20,7 +20,7 @@ from . import consensus as consensus_layer
 from . import lineup as lineup_layer
 from . import profile
 from . import pregame
-from . import context, correlation, data, db, decision, kdef_model, schemas, play_prob, draft_runs, history, trade_engine, locks, trade_reasons, defense_scoring, kicker_scoring, role_baseline, sleeper, waivers, weather
+from . import context, correlation, data, db, decision, injury_context, kdef_model, proj_context, schemas, play_prob, draft_runs, history, trade_engine, locks, trade_reasons, defense_scoring, kicker_scoring, role_baseline, sleeper, waivers, weather
 from .board import (POSITIONS, build_board, load_bundle, rest_of_season_value,
                      project_vs)
 from .flight import HEAVY
@@ -168,7 +168,8 @@ def _scored_games(gsis_id, scoring, bundle):
         mine = wk[wk["player_id"] == gsis_id] if wk is not None else []
         if len(mine):
             scored, _ = apply_scoring(mine, scoring)
-            games = games + [{"season": season, "week": int(r.week), "opponent": r.opponent_team, "points": float(r.fpts_active)}
+            games = games + [{"season": season, "week": int(r.week), "opponent": r.opponent_team, "points": float(r.fpts_active),
+                              "team": getattr(r, "recent_team", None)}
                              for r in scored.itertuples(index=False) if isinstance(getattr(r, "opponent_team", None), str)]
         if len(cache) >= H2H_GAMES_MAX:
             cache.clear()
@@ -176,10 +177,12 @@ def _scored_games(gsis_id, scoring, bundle):
     return games
 
 
-def _head_to_head(gsis_id, opp, scoring, bundle, baseline):
-    """({"factor", "meetings", "avg", "season_avg"}) for his own record against `opp` over the last two seasons and
-    this one (engine/history.h2h_factor), or None with no usable history. The factor is small by design: see the
-    note on H2H_SHRINK in engine/history.py."""
+def _head_to_head(gsis_id, opp, scoring, bundle, baseline, team=None, week=None):
+    """({"factor", "meetings", "avg", "matchup_context"}) for his own record against `opp` over the last two seasons and
+    this one, or None with no usable history. `factor` is history.h2h_factor, or the roster-aware version of it
+    (engine/proj_context.py) when the backtest found that more accurate; `matchup_context` is the short explanation
+    block for the UI, None when there is nothing to say. The factor is small by design: see the note on H2H_SHRINK
+    in engine/history.py."""
     season, wk = bundle.get("season"), bundle.get("wk")
     if not opp or not gsis_id or season is None or not history.available():
         return None
@@ -187,7 +190,39 @@ def _head_to_head(gsis_id, opp, scoring, bundle, baseline):
     meet = history.versus(games, opp, current=season)
     if not meet:
         return None
-    return {"factor": history.h2h_factor(games, opp, baseline, current=season), "meetings": meet["games"], "avg": meet["avg"]}
+    factor, ctx = proj_context.h2h(games, opp, baseline, team, season, week, bundle)
+    return {"factor": factor, "meetings": meet["games"], "avg": meet["avg"], "matchup_context": ctx}
+
+
+def _defense_ease_factor(pos, opp, week, bundle):
+    """Multiplier for the opponent's key defenders being listed out (engine/proj_context.defense_ease). 1.0 unless
+    the backtest switched that piece on."""
+    if not proj_context.piece_on("defense_ease") or not opp or week is None or bundle.get("season") is None:
+        return 1.0
+    try:
+        tables = proj_context.runtime_tables(bundle["season"], bundle)
+        return proj_context.defense_ease(pos, proj_context.defense_out_share(tables, opp, bundle["season"], week))
+    except Exception as e:
+        print(f"[tools] defense-out factor skipped ({e})")
+        return 1.0
+
+
+def _injury_context_for(row, pos, bundle, week, team, pid):
+    """The `injury_context` block (engine/injury_context.py) for a Questionable/Doubtful player with a reported body
+    part, or None. Practice comes from ESPN's note wording, the return state from his games and the schedule."""
+    try:
+        status = _clean_num(row.get("injury_status"))
+        body = _clean_num(row.get("injury_body_part"))
+        if status not in ("Questionable", "Doubtful") or not body:
+            return None
+        report = row.get("injury_report") if isinstance(row.get("injury_report"), dict) else {}
+        practice = play_prob.practice_from_note(report.get("note"), report.get("updated"))
+        practice = None if practice == "out" else practice
+        ret = injury_context.return_state_for(bundle.get("wk"), bundle.get("schedule"), pid, team, week)
+        return injury_context.context(pos, status, body, practice, ret, applied=injury_context.refine_on())
+    except Exception as e:
+        print(f"[tools] injury context skipped ({e})")
+        return None
 
 
 def _game_wx(ctx):
@@ -239,6 +274,9 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
     _opponent_adjusted_proj (team totals, the Projection Breakdown
     endpoint) keeps getting a bare float and doesn't have to change."""
     row = board.loc[[gsis_id]]
+    if info is not None:
+        info.setdefault("matchup_context", None)
+        info.setdefault("injury_context", None)
     recent_team = row["recent_team"].iloc[0] if "recent_team" in row.columns else None
     opp, game_week = None, None
     if recent_team:
@@ -248,9 +286,9 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
     if opp:
         projected = project_vs(row, pos, opp, bundle=bundle, scoring=scoring)
         proj = float(projected["PROJ"].iloc[0])
-        h2h = _head_to_head(gsis_id, opp, scoring, bundle, proj)
+        h2h = _head_to_head(gsis_id, opp, scoring, bundle, proj, team=recent_team, week=game_week)
         if info is not None:       # out-param: the opponent and matchup read, for rows that want to show them
-            info.update({"opponent": opp, "home": _is_home(bundle["schedule"], recent_team, game_week),
+            info.update({"matchup_context": h2h.get("matchup_context") if h2h else None, "opponent": opp, "home": _is_home(bundle["schedule"], recent_team, game_week),
                          "matchup_tag": projected["matchup_tag"].iloc[0] if "matchup_tag" in projected.columns else None,
                          "matchup_factor": _clean_num(projected["matchup_factor"].iloc[0]) if "matchup_factor" in projected.columns else None})
         # The market view of his game (implied team total, script, roof), the same factor Start/Sit and the player
@@ -261,7 +299,7 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
             env_f, _ = context.environment_factor(pos, ctx, _clean_num(row["target_share"].iloc[0]) if "target_share" in row.columns else None)
             if info is not None and ctx:
                 info["game_wx"] = _game_wx(ctx)
-        proj = round(proj * env_f * (h2h["factor"] if h2h else 1.0), 1)
+        proj = round(proj * env_f * (h2h["factor"] if h2h else 1.0) * _defense_ease_factor(pos, opp, game_week, bundle), 1)
         detail = (_clean_num(projected["injury_factor"].iloc[0]), _clean_num(projected["injury_sample_n"].iloc[0]))
     else:
         proj = round(float(rest_of_season_value(row, pos, bundle=bundle, scoring=scoring).iloc[0]), 1)
@@ -270,6 +308,8 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
     # nothing, and one listed Questionable/Doubtful plays only some of the time
     # (the same chance Start/Sit uses), so a team total can't count him in full.
     status = row["injury_status"].iloc[0] if "injury_status" in row.columns else None
+    if info is not None:
+        info["injury_context"] = _injury_context_for(row.iloc[0].to_dict(), pos, bundle, game_week, recent_team, gsis_id)
     if status in decision.WONT_PLAY:
         return 0.0, detail
     report = row["injury_report"].iloc[0] if "injury_report" in row.columns else None
@@ -694,8 +734,8 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         # the projection and its floor/ceiling alike.
         ctx = context.game_context(bundle["schedule"], team, wk_no) if wk_no and not hypothetical and not on_bye else None
         env_f, env_notes = context.environment_factor(pos, ctx, _clean_num(row.get("target_share")))
-        h2h = _head_to_head(pid, opp, scoring, bundle, proj) if opp and not on_bye else None
-        h2h_f = h2h["factor"] if h2h else 1.0
+        h2h = _head_to_head(pid, opp, scoring, bundle, proj, team=team, week=wk_no) if opp and not on_bye else None
+        h2h_f = (h2h["factor"] if h2h else 1.0) * (_defense_ease_factor(pos, opp, wk_no, bundle) if opp and not on_bye and not hypothetical else 1.0)
         base_proj = proj
         proj = proj * env_f * h2h_f
         floor_v, ceil_v = _clean_num(row.get("floor")), _clean_num(row.get("ceiling"))
@@ -728,6 +768,8 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         results.append({
             "base_proj": base_proj, "form_mult": _clean_num(row.get("form_mult")) if opp else None, "consensus": consensus_info, "environment": {"factor": env_f, "notes": env_notes, "game": ctx},
             "head_to_head": h2h,
+            "matchup_context": h2h.get("matchup_context") if h2h else None,
+            "injury_context": None if on_bye else _injury_context_for(row, pos, bundle, wk_no, team, pid),
             "usage": usage, "cv": (spread / proj if spread is not None and proj else None),
             "player_id": pid, "position": pos,
             "player_display_name": row.get("player_display_name"),

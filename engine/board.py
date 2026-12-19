@@ -620,7 +620,34 @@ def matchup_multiplier(position, opp, bundle):
     return defense_layer.composite_multiplier(position, opp, factors)
 
 
-def _injury_multiplier_col(board, position):
+def _refined_injury(board, position, bundle):
+    """(multiplier, sample size) per row from engine/injury_context.py, or None when that piece is off or there is no
+    bundle. The refined number REPLACES the plain one for a row it has a cell for; it is never multiplied with it."""
+    from . import data, injury_context, play_prob, proj_context
+    if bundle is None or not proj_context.piece_on("injury_refine") or "injury_status" not in board.columns \
+            or "injury_body_part" not in board.columns:
+        return None
+    mult = pd.Series(np.nan, index=board.index, dtype="float64")
+    nn = pd.Series(None, index=board.index, dtype="object")
+    for pid, r in board[board["injury_status"].isin(("Questionable", "Doubtful"))].iterrows():
+        if not isinstance(r["injury_body_part"], str):
+            continue
+        try:
+            report = r.get("injury_report") if isinstance(r.get("injury_report"), dict) else {}
+            practice = play_prob.practice_from_note(report.get("note"), report.get("updated"))
+            practice = None if practice == "out" else practice
+            team = r.get("recent_team")
+            _, wk = data.next_opponent(bundle["schedule"], team) if team else (None, None)
+            ret = injury_context.return_state_for(bundle.get("wk"), bundle.get("schedule"), pid, team, wk)
+            pct, quoted = injury_context.estimate(position, r["injury_status"], r["injury_body_part"], practice, ret)
+            if quoted:
+                mult[pid], nn[pid] = round(1.0 + pct, 4), quoted["n"]
+        except Exception as e:
+            print(f"[board] refined injury factor skipped for {pid} ({e})")
+    return mult, nn
+
+
+def _injury_multiplier_col(board, position, bundle=None):
     """Real, historical-data-backed adjustment for a player CURRENTLY
     carrying a live Questionable/Doubtful designation with a reported
     body part — see engine/injury_impact.py for the full real methodology
@@ -630,10 +657,14 @@ def _injury_multiplier_col(board, position):
     what this table actually measures)."""
     if "injury_status" not in board.columns or "injury_body_part" not in board.columns:
         return pd.Series(1.0, index=board.index)
-    return board.apply(
+    plain = board.apply(
         lambda r: injury_impact.injury_multiplier(position, r["injury_status"], r["injury_body_part"]),
         axis=1,
     )
+    refined = _refined_injury(board, position, bundle)
+    if refined is not None:
+        plain = refined[0].where(refined[0].notna(), plain)     # replaces the plain factor, never stacked on it
+    return plain
 
 
 def _availability_col(board, schedule):
@@ -645,7 +676,7 @@ def _availability_col(board, schedule):
     return pd.Series([injuries.availability(r, schedule) for _, r in board.iterrows()], index=board.index)
 
 
-def _injury_sample_col(board, position):
+def _injury_sample_col(board, position, bundle=None):
     """The real sample size (n) backing injury_factor above, or None when
     no real adjustment applied — so the frontend can disclose WHY a
     number moved (a real historical median, over N real games) instead of
@@ -658,7 +689,11 @@ def _injury_sample_col(board, position):
     def _n(r):
         detail = injury_impact.injury_adjustment_detail(position, r["injury_status"], r["injury_body_part"])
         return detail["real_sample_size"] if detail else None
-    return board.apply(_n, axis=1)
+    plain = board.apply(_n, axis=1)
+    refined = _refined_injury(board, position, bundle)
+    if refined is not None:
+        plain = refined[1].where(refined[0].notna(), plain)
+    return plain
 
 
 SHRINK_GAMES = 3.0   # prior counts as this many games of evidence
@@ -739,8 +774,8 @@ def project_vs(board, position, opp, bundle=None, season=None, scoring=None):
     factor = matchup_multiplier(position, opp, bundle)
     breakdown = defense_layer.matchup_breakdown(position, opp, bundle["defense_factors"]) if opp in bundle["defense_factors"].index else []
     form_mult = projmodel.capped_form_multiplier(_rate(board), form_pct(board))
-    injury_mult = _injury_multiplier_col(board, position)
-    injury_n = _injury_sample_col(board, position)
+    injury_mult = _injury_multiplier_col(board, position, bundle)
+    injury_n = _injury_sample_col(board, position, bundle)
     board = board.copy()
     board["opponent"] = opp
     board["matchup_factor"] = factor
