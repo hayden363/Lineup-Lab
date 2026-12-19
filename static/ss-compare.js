@@ -9,6 +9,7 @@
   function first() { for (var i = 0; i < arguments.length; i++) { var n = num(arguments[i]); if (n != null) return n; } return null; }
   function d1(v) { return num(v) == null ? "—" : Number(v).toFixed(1); }
   function r1(v) { return Math.round(v * 10) / 10; }
+  function wxWords(w) { return w.text.toLowerCase().replace(/°f/g, "°F"); }   // weather inside a sentence
   function esc(x) { return typeof window !== "undefined" && window.esc ? window.esc(x) : String(x == null ? "" : x).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
   function lastName(n) { var w = String(n || "").trim().split(/\s+/); return /^(jr\.?|sr\.?|ii|iii|iv)$/i.test(w[w.length - 1]) && w.length > 1 ? w[w.length - 2] : w[w.length - 1] || ""; }
 
@@ -87,7 +88,7 @@
     if (dProj != null && dProj >= 0.5) list.push([10, "Projected for " + d1(dProj) + " more points (" + d1(a.proj) + " vs " + d1(b.proj) + ")."]);
     if (a.matchup && b.matchup && MATCHUP_RANK[a.matchup] > MATCHUP_RANK[b.matchup]) list.push([8, "Easier matchup this week (" + MATCHUP_WORD[a.matchup].toLowerCase() + " vs " + MATCHUP_WORD[b.matchup].toLowerCase() + ")."]);
     if (ha.rank > hb.rank && (hb.rank < 4)) list.push([9, b.name + " is listed " + (b.on_bye ? "on a bye" : hb.text.toLowerCase()) + "; " + a.name + " is " + (ha.rank >= 4 ? "healthy" : ha.text.toLowerCase()) + "."]);
-    if (a.wx && b.wx && !a.wx.bad && b.wx.bad) list.push([5, "Better weather: " + a.wx.text.toLowerCase() + " vs " + b.wx.text.toLowerCase() + "."]);
+    if (a.wx && b.wx && !a.wx.bad && b.wx.bad) list.push([5, "Better weather: " + wxWords(a.wx) + " vs " + wxWords(b.wx) + "."]);
     if (a.lo != null && b.lo != null && a.lo - b.lo >= 1.5) list.push([6, "Safer floor: a bad week is still " + Math.round(a.lo) + " points, vs " + Math.round(b.lo) + "."]);
     if (a.avg != null && b.avg != null && a.avg - b.avg >= 1.5) list.push([4, "Scores more per game this season (" + d1(a.avg) + " vs " + d1(b.avg) + ")."]);
     list.sort(function (x, y) { return y[0] - x[0]; });
@@ -96,7 +97,7 @@
     if (dProj != null && dProj <= -0.5) not.push([10, b.name + " is projected for " + d1(-dProj) + " more points (" + d1(b.proj) + " vs " + d1(a.proj) + ")."]);
     if (a.matchup && b.matchup && MATCHUP_RANK[b.matchup] > MATCHUP_RANK[a.matchup]) not.push([8, b.name + " has the easier matchup."]);
     if (hb.rank > ha.rank && ha.rank < 4) not.push([9, a.name + " is listed " + ha.text.toLowerCase() + "."]);
-    if (b.wx && a.wx && !b.wx.bad && a.wx.bad) not.push([5, "The weather is worse for " + a.name + " (" + a.wx.text.toLowerCase() + ")."]);
+    if (b.wx && a.wx && !b.wx.bad && a.wx.bad) not.push([5, "The weather is worse for " + a.name + " (" + wxWords(a.wx) + ")."]);
     if (a.hi != null && b.hi != null && b.hi - a.hi >= 2) not.push([6, b.name + " has the bigger upside: a big week is " + Math.round(b.hi) + " points, vs " + Math.round(a.hi) + "."]);
     if (a.avg != null && b.avg != null && b.avg - a.avg >= 1.5) not.push([4, b.name + " averages more per game (" + d1(b.avg) + " vs " + d1(a.avg) + ")."]);
     not.sort(function (x, y) { return y[0] - x[0]; });

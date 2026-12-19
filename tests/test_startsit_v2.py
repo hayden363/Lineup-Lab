@@ -325,6 +325,11 @@ class TrackRecordGuard(unittest.TestCase):
             self.assertFalse(db.comparison_logged(9, 2026, 15, ["Y"], None))               # part of a group
             self.assertFalse(db.comparison_logged(9, 2026, 15, ["G", "Z"], None))          # players from two groups
 
+    def test_weather_in_a_sentence_keeps_its_capital_f(self):
+        js = read("static/ss-compare.js")
+        self.assertNotIn("wx.text.toLowerCase()", js)
+        self.assertIn('.replace(/°f/g, "°F")', js)
+
     def test_page_tracks_only_what_the_user_settles_on(self):
         js, srv = read("static/app.js"), read("server.py")
         self.assertIn("scoring: scoringDict(), track: false", js)

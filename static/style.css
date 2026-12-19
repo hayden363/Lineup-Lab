@@ -6862,3 +6862,8 @@ button, select, input, textarea { font-family: var(--sans); }
 }
 .sc-card > .sc-note { padding-inline: 0; }
 .sc-card > .sc-note b { color: var(--text); font-weight: 700; }
+
+/* Start/Sit on phones: weather wraps inside its own cell, and a bench chip never runs past the card */
+.sc-table th, .sc-table td { white-space: normal; }
+.sst-bench-chip { align-items: center; align-self: flex-start; }
+@media (max-width: 480px) { .sst-bench-chip .sst-tag.q { display: none; } }
