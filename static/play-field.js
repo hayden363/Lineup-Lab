@@ -1149,6 +1149,8 @@
         finalState(); endPlay(); return true;
       },
       playing: function () { return !!P; },
+      // True once the ball is caught (or the sack has landed): before that a tap or key must not skip the play.
+      caught: function () { return !!P && P.t >= (P.sack ? P.tEnd * 0.6 : P.tc); },
       // dev only (used by /play?demo=1): freeze the running play at t seconds, or pass null to let it run on.
       seek: function (t) {
         var p = P; if (!p) return; if (t == null) { p.paused = false; need(); return; }
