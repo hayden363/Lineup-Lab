@@ -267,7 +267,8 @@ class InjuryHierarchyTests(unittest.TestCase):
         with mock.patch.object(PC, "_LIVE", {}), mock.patch.object(PC.time, "time", lambda: clock[0]), \
              mock.patch.object(PC, "build_game_tables", side_effect=[RuntimeError("no snaps"), ({}, {})]) as build, \
              mock.patch.object(data, "load_snap_counts"), mock.patch.object(data, "load_pfr_crosswalk", return_value=cw), \
-             mock.patch.object(data, "load_injuries", side_effect=[none, out]):
+             mock.patch.object(PC, "_in_background", lambda fn, *a: fn(*a)), \
+             mock.patch.object(data, "load_injuries", side_effect=lambda s, force=False: out if force else none):
             PC.runtime_tables(2026, {"wk": wk})
             PC.runtime_tables(2026, {"wk": wk})
             self.assertEqual(build.call_count, 1)                # not hammered

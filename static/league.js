@@ -142,7 +142,7 @@
         '<span class="lg-grp-n">' + d1(g.pts) + '</span><em class="lg-grp-d">' + (g.delta_pct == null ? "—" : (g.delta_pct > 0 ? "+" : g.delta_pct < 0 ? "−" : "") + Math.abs(g.delta_pct) + "%") + "</em></div>";
     }).join("");
     var player = function (c) {
-      return '<li class="lg-pl">' + (c.slot ? '<span class="lg-slotname">' + esc(c.slot.replace("SUPER_FLEX", "SFLX").replace("FLEX", "FLX")) + "</span>" : "") +
+      return '<li class="lg-pl">' + (c.slot ? '<span class="lg-slotname">' + esc(slotLabel({ slot: c.slot })) + "</span>" : "") +
         '<span class="lg-pl-name"><b>' + esc(c.name) + "</b><small>" + esc([c.position, c.team].filter(Boolean).join(" · ")) + (c.injury ? ' · <span class="lg-inj">' + esc(c.injury) + "</span>" : "") + "</small></span>" +
         '<span class="lg-pl-proj">' + (c.proj == null ? "—" : d1(c.proj)) + "<small>proj</small></span></li>";
     };

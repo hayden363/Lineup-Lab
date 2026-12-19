@@ -246,18 +246,30 @@ OUT_TTL = 3600       # seconds between re-reads of the injury report
 RETRY_TTL = 600      # seconds before a failed build is tried again
 
 
-def _out_list(season):
-    """{(week, team): {pfr_id}} of players listed Out/Doubtful on the weekly injury report."""
+def _out_list(season, force=False):
+    """{(week, team): {pfr_id}} of players listed Out/Doubtful on the weekly injury report. force=True downloads the
+    report again: without it data.load_injuries hands back the copy this process already holds, however old."""
     from . import data
     cw = data.load_pfr_crosswalk()
     gsis_to_pfr = dict(zip(cw["gsis_id"], cw["pfr_id"]))
-    inj = data.load_injuries(season)
+    inj = data.load_injuries(season, force=force)
     inj = inj[inj["report_status"].isin(OUT_STATUSES)]
     out = {}
     for r in inj[["week", "team", "gsis_id"]].itertuples(index=False):
         if r.gsis_id in gsis_to_pfr:
             out.setdefault((int(r.week), r.team), set()).add(gsis_to_pfr[r.gsis_id])
     return out
+
+
+def _refresh_out(tables, season):
+    try:
+        tables.out_pfr = _out_list(season, force=True)
+    except Exception as e:
+        print(f"[proj_context] injury report not refreshed ({e})")
+
+
+def _in_background(fn, *args):
+    threading.Thread(target=fn, args=args, daemon=True).start()
 
 
 def runtime_tables(season, bundle):
@@ -272,15 +284,12 @@ def runtime_tables(season, bundle):
     now = time.time()
     with _LOCK:
         hit = _LIVE.get(key)
-    if hit is not None and now < hit.refresh_at:
-        return hit
+        if hit is not None:
+            if now < hit.refresh_at:
+                return hit
+            hit.refresh_at = now + (OUT_TTL if hit.complete else RETRY_TTL)   # this caller does it; the rest use `hit`
     if hit is not None and hit.complete:
-        try:
-            out = _out_list(season)
-        except Exception as e:
-            print(f"[proj_context] injury report not refreshed ({e})")
-            out = hit.out_pfr
-        hit.out_pfr, hit.refresh_at = out, now + OUT_TTL
+        _in_background(_refresh_out, hit, season)         # no request waits on the download
         return hit
     defense, qb, out, complete = {}, {}, {}, False
     try:

@@ -2384,6 +2384,7 @@ function wirePlayerCard(root, p) {
     });
     panes.forEach((s) => { s.hidden = s.dataset.sec !== key; });
     body.scrollTop = 0;
+    if (key === "ov") showNewestWeeks(card);
   };
   // Any element with data-go (the nav and the Overview teaser) switches tabs.
   card.addEventListener("click", (e) => {
