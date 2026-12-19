@@ -1,0 +1,210 @@
+/* ==========================================================================================================================
+   LAB UI v2 — one type system and a sharper "instrument" finish for the whole app. Loaded after every other stylesheet,
+   so it wins without !important wars. Layout, colors, team themes and the win/loss/projection colors are unchanged.
+
+   Three faces, each with one job:
+     --font-display  page titles, team names and every big number (tabular figures, tight tracking)
+     --font-text     everything you read: names, sentences, buttons
+     --font-data     small machine labels only: eyebrows, section labels, table headers, team tags, game lines, units.
+                     Never used for a big number, so the readouts stay in the display face.
+   One scale: --t-* for text, --n-* for numbers. Change a face in one place (the three tokens below).
+   ========================================================================================================================== */
+:root {
+  --font-display: "Archivo", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-text: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-data: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* text scale (px on purpose: the app is a dense tool, not an article) */
+  --t-title: 34px;    /* page title */
+  --t-h2: 20px;       /* section head */
+  --t-h3: 16px;       /* card title, team name */
+  --t-body: 14px;
+  --t-small: 12.5px;
+  --t-micro: 10.5px;  /* eyebrows, labels, tags (data face, uppercase, tracked) */
+
+  /* number scale (display face, tabular) */
+  --n-hero: 56px;     /* team totals */
+  --n-lg: 24px;       /* a player's projection */
+  --n-md: 17px;
+  --n-sm: 13px;
+
+  --wide: 125%;      /* Archivo's width axis: titles run expanded, like a broadcast graphic */
+  --narrow: 88%;     /* and numbers run slightly condensed, like a scoreboard */
+  --track-tight: -0.035em;   /* big display text and numbers */
+  --track-snug: -0.015em;    /* headings, names */
+  --track-label: 0.14em;     /* uppercase data labels */
+
+  /* finish */
+  --hair: color-mix(in srgb, var(--accent) 22%, rgba(255, 255, 255, .06));
+  --hair-strong: color-mix(in srgb, var(--accent) 48%, transparent);
+  --glass: linear-gradient(180deg, rgba(255, 255, 255, .035), rgba(255, 255, 255, 0) 38%);
+  --scan: repeating-linear-gradient(0deg, rgba(255, 255, 255, .018) 0 1px, transparent 1px 3px);
+}
+
+/* ---- base ---------------------------------------------------------------------------------------------------------- */
+html, body { font-family: var(--font-text); letter-spacing: 0; font-feature-settings: "ss01" 0; text-rendering: optimizeLegibility; }
+body { font-variant-numeric: tabular-nums; }
+:root { --sans: var(--font-text); --tech: var(--font-display); --num: var(--font-display); }
+/* the old token for "readout" text pointed at the body face; now it is the data face, except where a component
+   used it for a big number (those are re-pointed to the display face below) */
+:root { --mono: var(--font-display); }
+
+
+/* ---- page header: index + title + one-line subtitle ------------------------------------------------------------------ */
+.page-header { position: relative; padding-top: 22px; margin-bottom: 22px; }
+.page-header::before {
+  content: attr(data-eyebrow); position: absolute; top: 0; left: 0; display: flex; align-items: center; gap: 8px;
+  font: 500 var(--t-micro)/1 var(--font-data); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--accent);
+}
+.page-header:not([data-eyebrow])::before { content: "Lineup Lab"; }
+.page-header h1 {
+  font-family: var(--font-display); font-weight: 700; font-size: var(--t-title); line-height: 1.05; font-stretch: var(--wide);
+  letter-spacing: -0.02em; text-transform: none; margin: 0 0 8px;
+  background: linear-gradient(180deg, #fff 30%, color-mix(in srgb, var(--text) 72%, var(--accent)));
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.page-header p { font: 400 var(--t-body)/1.5 var(--font-text); color: var(--muted); max-width: 64ch; margin: 0; }
+.page-header::after {
+  content: ""; display: block; height: 1px; margin-top: 18px;
+  background: linear-gradient(90deg, var(--hair-strong), var(--hair) 30%, transparent 85%);
+}
+@media (max-width: 640px) {
+  .page-header { padding-top: 20px; margin-bottom: 16px; }
+  .page-header h1 { font-size: 28px; }
+  .page-header p { font-size: 13.5px; }
+  .page-header::after { margin-top: 14px; }
+}
+
+/* ---- section heads and labels ---------------------------------------------------------------------------------------- */
+.sec-head h2, .wv-head h2, .settings-block h3, .pb-head h2, .lc-head b {
+  font-family: var(--font-display); font-weight: 700; font-stretch: var(--wide); letter-spacing: -0.01em; text-transform: none;
+}
+.sec-head h2, .wv-head h2 { font-size: var(--t-h2); }
+.settings-block h3 { font-size: var(--t-h3); }
+.section-label, .mt-label, .mt-total-lbl, .lc-kicker, .lc-sub, .lc-bugk, .pb-kicker, .sec-head-sub, .sidebar-section-label,
+#sidebar .section-label, .wp-label, .hint-inline, thead th {
+  font-family: var(--font-data); font-weight: 500; font-size: var(--t-micro); letter-spacing: var(--track-label); text-transform: uppercase;
+}
+.section-label .muted, .section-label .hint-inline { letter-spacing: .04em; text-transform: none; font-size: var(--t-micro); }
+.myteam-card .mt-label::before { content: "▸ "; color: var(--accent); }
+.hint { font-family: var(--font-text); }
+.hint.mt-hint { font: 400 var(--t-small)/1.5 var(--font-data); letter-spacing: .01em; color: var(--muted); }
+
+/* ---- numbers: one face, tabular, tight ------------------------------------------------------------------------------- */
+.proj-num, .mt-total, .mt-total-sub, .lc-num, .tvc-net-num, .lc-delta, .wp-read b, .sb-score, .mg-stat, .mt-who .rec,
+.score-num, .stat-num, .num, .pb-score, .pb-seed, .wp-me, .wp-opp, .wp-edge, .fx-float, .lv-main, .lv-sub,
+tbody td:not(:first-child):not(:nth-child(2)) {
+  font-family: var(--font-display); font-stretch: var(--narrow); font-variant-numeric: tabular-nums slashed-zero; font-feature-settings: "tnum" 1, "zero" 1;
+}
+.myteam-card .mt-total { font-size: var(--n-hero); font-weight: 700; letter-spacing: var(--track-tight); line-height: 1; margin: 6px 0 2px; }
+.myteam-card .mt-total-sub { font-weight: 500; letter-spacing: var(--track-snug); }
+.myteam-roster-row .proj-num .lv-main, .myteam-roster-row .proj-num { font-size: var(--n-lg); font-weight: 600; letter-spacing: var(--track-tight); }
+.myteam-roster-row.bench .proj-num .lv-main { font-weight: 500; }
+.proj-range, .lv-sub { font-family: var(--font-data); font-size: 10.5px; letter-spacing: .02em; }
+.wp-me { font-weight: 600; letter-spacing: var(--track-tight); }
+.wp-mid i { font-family: var(--font-data); font-style: normal; }
+.wp-opp, .wp-edge { font-family: var(--font-data); font-size: 11.5px; letter-spacing: .04em; }
+
+/* ---- names and the small tags beside them -------------------------------------------------------------------------- */
+.myteam-card .mt-name { font: 700 var(--t-h3)/1.2 var(--font-display); font-stretch: var(--wide); letter-spacing: -0.005em; }
+.mt-who > span:first-child { font-weight: 500; font-size: 14.5px; letter-spacing: -.01em; }
+.mt-team, .mt-game, .mg-top, .mg-opp, .sb-top, .sb-status {
+  font-family: var(--font-data); font-size: 10.5px; letter-spacing: .06em; text-transform: uppercase;
+}
+.mt-team { border-radius: 3px; padding: 1px 5px; }
+/* the phone duel header is narrow: team names there run at normal width so they don't cut off */
+.mt-duel .mt-name-row .mt-name { font-stretch: 100%; font-size: 13.5px; letter-spacing: -.01em; }
+[data-pos], .pos-chip, .lc-slot, .pos-badge { font-family: var(--font-data); font-weight: 600; letter-spacing: .08em; font-size: 10.5px; }
+
+/* ---- sidebar: brand, labels, active rail --------------------------------------------------------------------------- */
+.brand-name { font: 700 16px/1 var(--font-display); font-stretch: var(--wide); letter-spacing: -0.01em; }
+.nav-label { font: 500 13.5px/1 var(--font-text); letter-spacing: 0; text-transform: none; }
+.nav-item { position: relative; border-radius: 8px; }
+.nav-item.active { color: var(--text); background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 85%);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent); }
+.nav-item.active .nav-icon { color: var(--accent); }
+.nav-item kbd, .cmdk-hint kbd { font: 500 10px/1 var(--font-data); }
+#bottom-nav button span { font-family: var(--font-data); font-weight: 500; letter-spacing: .04em; }
+
+/* ---- buttons, pills, inputs ------------------------------------------------------------------------------------------ */
+.primary-btn { font: 600 var(--t-body)/1 var(--font-text); letter-spacing: 0; text-transform: none; }
+.secondary-btn, button.ghost, .link-btn.boxed, #refresh-roster-btn, .mt-refresh, button[id*="refresh"] {
+  font: 500 var(--t-small)/1 var(--font-data); letter-spacing: .08em; text-transform: uppercase;
+}
+.pill, .tab-btn, .pb-tabs button, .pb-chips button { font-family: var(--font-data); font-weight: 500; letter-spacing: .1em; font-size: 11.5px; text-transform: uppercase; }
+.chip, .lc-chip { font-family: var(--font-data); letter-spacing: .04em; }
+select, input, textarea { font-family: var(--font-text); }
+#myteam-week-select, .week-nav select { font: 600 15px/1 var(--font-display); letter-spacing: var(--track-snug); }
+
+/* ---- cards: a glass top edge and one hairline, instead of a flat panel ------------------------------------------------ */
+.myteam-card, .lab-card, .tr-card, .board-wrap, .settings-block, .lc, .pb-entry, .gc-card, .wv-card, .news-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 1px 0 rgba(0, 0, 0, .4), 0 24px 48px -32px rgba(0, 0, 0, .8);
+}
+.myteam-roster-row { background-image: var(--glass); border: 1px solid rgba(255, 255, 255, .045); }
+.myteam-roster-row:hover { border-color: var(--hair); }
+
+/* ---- tables: a readout header and quiet rows -------------------------------------------------------------------------- */
+thead th { color: var(--muted-dim); }
+tbody td { font-size: var(--t-body); }
+
+/* ---- the app canvas: a faint field grid behind everything (static, no motion) ------------------------------------------ */
+#app {
+  background-image:
+    radial-gradient(900px 420px at 20% -10%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    linear-gradient(rgba(255, 255, 255, .018) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, .018) 1px, transparent 1px);
+  background-size: auto, 48px 48px, 48px 48px;
+  background-position: 0 0, -1px -1px, -1px -1px;
+  background-attachment: local, local, local;
+}
+
+/* ==========================================================================================================================
+   COMMAND BAR (static/lab-ui.js) — press / or Ctrl/Cmd+K anywhere: jump to a tab or search any player.
+   ========================================================================================================================== */
+.cmdk-hint {
+  flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: calc(100% - 20px); margin: 4px 10px 10px; padding: 0 10px; height: 36px;
+  border: 1px solid var(--hair); border-radius: 8px; background: rgba(255, 255, 255, .02); color: var(--muted);
+  font: 400 13px/1 var(--font-text); cursor: pointer; transition: border-color .15s, color .15s, background-color .15s;
+}
+.cmdk-hint:hover { border-color: var(--hair-strong); color: var(--text); background: rgba(255, 255, 255, .04); }
+.cmdk-hint svg { width: 15px; height: 15px; flex: none; }
+.cmdk-hint span { flex: 1; text-align: left; }
+.cmdk-hint kbd, .cmdk kbd {
+  padding: 3px 6px; border-radius: 4px; border: 1px solid rgba(255, 255, 255, .1); background: rgba(255, 255, 255, .04); color: var(--muted);
+}
+body.sidebar-collapsed .cmdk-hint span, body.sidebar-collapsed .cmdk-hint kbd { display: none; }
+@media (max-width: 900px) { .cmdk-hint { display: none; } }
+
+.cmdk-backdrop { position: fixed; inset: 0; z-index: 9000; background: rgba(4, 7, 12, .62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  display: flex; align-items: flex-start; justify-content: center; padding: 12vh 16px 16px; }
+.cmdk-backdrop[hidden] { display: none; }
+.cmdk {
+  width: min(620px, 100%); border-radius: 14px; overflow: hidden; color: var(--text);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 5%, var(--panel)), var(--panel));
+  border: 1px solid var(--hair-strong);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .4), 0 30px 80px -20px rgba(0, 0, 0, .85), 0 0 60px -30px var(--accent-glow);
+  animation: cmdkIn .18s var(--ease, ease-out) both;
+}
+@keyframes cmdkIn { from { opacity: 0; transform: translateY(-6px) scale(.985); } to { opacity: 1; transform: none; } }
+.cmdk-top { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid rgba(255, 255, 255, .06); }
+.cmdk-top svg { width: 18px; height: 18px; color: var(--accent); flex: none; }
+.cmdk-input { flex: 1; min-height: 56px !important; border: 0 !important; background: transparent !important; outline: none !important; box-shadow: none !important;
+  color: var(--text); font: 400 17px/1 var(--font-text) !important; padding: 0 !important; }
+.cmdk-input::placeholder { color: var(--muted-dim); }
+.cmdk-list { max-height: min(56vh, 440px); overflow-y: auto; padding: 6px; margin: 0; list-style: none; }
+.cmdk-group { padding: 12px 10px 6px; font: 500 var(--t-micro)/1 var(--font-data); letter-spacing: var(--track-label); text-transform: uppercase; color: var(--muted-dim); }
+.cmdk-item { display: flex; align-items: center; gap: 12px; padding: 0 10px; min-height: 44px; border-radius: 8px; cursor: pointer; color: var(--text); }
+.cmdk-item[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: inset 2px 0 0 var(--accent); }
+.cmdk-item .ci-ic { width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; flex: none;
+  background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .06); color: var(--muted); }
+.cmdk-item[aria-selected="true"] .ci-ic { color: var(--accent); border-color: var(--hair-strong); }
+.cmdk-item .ci-ic svg { width: 16px; height: 16px; }
+.cmdk-item .ci-ic img { width: 28px; height: 28px; border-radius: 7px; object-fit: cover; }
+.cmdk-item .ci-t { flex: 1; min-width: 0; font: 500 14px/1.2 var(--font-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cmdk-item .ci-m { font: 500 10.5px/1 var(--font-data); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.cmdk-empty { padding: 22px 12px; color: var(--muted); font: 400 13px/1.4 var(--font-text); text-align: center; }
+.cmdk-foot { display: flex; gap: 16px; padding: 10px 16px; border-top: 1px solid rgba(255, 255, 255, .06);
+  font: 400 11px/1 var(--font-data); letter-spacing: .04em; color: var(--muted-dim); }
+.cmdk-foot span { display: inline-flex; align-items: center; gap: 6px; }
+
+@media (prefers-reduced-motion: reduce) { .cmdk { animation: none; } }

@@ -478,12 +478,12 @@ function Bell(){
     <svg viewBox=${'0 0 '+W+' '+H} className="w-full mt-3" role="img" aria-label="Score distribution">
       <defs><linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7CF2A6" stop-opacity=".35"/><stop offset="1" stop-color="#7CF2A6" stop-opacity="0"/></linearGradient>
         <filter id="glow"><feGaussianBlur stdDeviation="3.5" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
-      ${[80,100,120,140,160,180].map(v=>html`<g key=${v}><line x1=${X(v)} x2=${X(v)} y1=${pad.t} y2=${H-pad.b} stroke="rgba(255,255,255,.06)"/><text x=${X(v)} y=${H-10} fill="#5E7A6C" font-size="10" text-anchor="middle" font-family="JetBrains Mono">${v}</text></g>`)}
+      ${[80,100,120,140,160,180].map(v=>html`<g key=${v}><line x1=${X(v)} x2=${X(v)} y1=${pad.t} y2=${H-pad.b} stroke="rgba(255,255,255,.06)"/><text x=${X(v)} y=${H-10} fill="#5E7A6C" font-size="10" text-anchor="middle" font-family="Geist Mono">${v}</text></g>`)}
       <path d=${'M'+ghost.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' L')} fill="none" stroke="rgba(255,255,255,.28)" stroke-width="1.5" stroke-dasharray="4 5" style=${{opacity:opt?1:0,transition:'opacity .4s'}}/>
       <path d=${area} fill="url(#bg1)"/>
       <path d=${tailPath} fill="rgba(124,242,166,.5)"/>
       <line x1=${X(T)} x2=${X(T)} y1=${pad.t} y2=${H-pad.b} stroke="#fff" stroke-width="1" stroke-dasharray="3 4" opacity=".6"/>
-      <text x=${X(T)+5} y=${pad.t+10} fill="#fff" font-size="10" font-family="JetBrains Mono">150 pts</text>
+      <text x=${X(T)+5} y=${pad.t+10} fill="#fff" font-size="10" font-family="Geist Mono">150 pts</text>
       <${motion.path} d=${line} fill="none" stroke="#7CF2A6" stroke-width="2.6" stroke-linecap="round" filter="url(#glow)" initial=${{pathLength:0}} animate=${inView?{pathLength:1}:{pathLength:0}} transition=${{duration:1.6,ease:'easeInOut'}}/>
     </svg>
     <div className="grid grid-cols-3 gap-2 mt-auto pt-3">
@@ -555,11 +555,11 @@ function FloorCeiling(){
     <h3 className="font-extrabold text-[22px] leading-tight tracking-tight">See each player's bad week and big week, not just one number</h3>
     <svg viewBox=${'0 0 '+W+' '+H} className="w-full mt-3" role="img" aria-label="Scatter of projected points versus ceiling">
       <rect x=${X(8)} y=${Y(38)} width=${X(26)-X(8)} height=${Y(30)-Y(38)} rx="10" fill="rgba(124,242,166,.08)" stroke="rgba(124,242,166,.35)" stroke-dasharray="4 5"/>
-      <text x=${X(8)+8} y=${Y(38)+16} fill="#7CF2A6" font-size="10" font-family="JetBrains Mono">30+ POINT CEILING</text>
-      ${[10,14,18,22,26].map(v=>html`<g key=${'x'+v}><line x1=${X(v)} x2=${X(v)} y1=${pad.t} y2=${H-pad.b} stroke="rgba(255,255,255,.05)"/><text x=${X(v)} y=${H-18} fill="#5E7A6C" font-size="10" text-anchor="middle" font-family="JetBrains Mono">${v}</text></g>`)}
-      ${[20,25,30,35].map(v=>html`<g key=${'y'+v}><line y1=${Y(v)} y2=${Y(v)} x1=${pad.l} x2=${W-pad.r} stroke="rgba(255,255,255,.05)"/><text x=${pad.l-8} y=${Y(v)+3} fill="#5E7A6C" font-size="10" text-anchor="end" font-family="JetBrains Mono">${v}</text></g>`)}
-      <text x=${(pad.l+W-pad.r)/2} y=${H-3} fill="#8FA89C" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono">Projected pts</text>
-      <text transform=${`translate(11 ${(pad.t+H-pad.b)/2}) rotate(-90)`} fill="#8FA89C" font-size="10.5" text-anchor="middle" font-family="JetBrains Mono">Ceiling pts</text>
+      <text x=${X(8)+8} y=${Y(38)+16} fill="#7CF2A6" font-size="10" font-family="Geist Mono">30+ POINT CEILING</text>
+      ${[10,14,18,22,26].map(v=>html`<g key=${'x'+v}><line x1=${X(v)} x2=${X(v)} y1=${pad.t} y2=${H-pad.b} stroke="rgba(255,255,255,.05)"/><text x=${X(v)} y=${H-18} fill="#5E7A6C" font-size="10" text-anchor="middle" font-family="Geist Mono">${v}</text></g>`)}
+      ${[20,25,30,35].map(v=>html`<g key=${'y'+v}><line y1=${Y(v)} y2=${Y(v)} x1=${pad.l} x2=${W-pad.r} stroke="rgba(255,255,255,.05)"/><text x=${pad.l-8} y=${Y(v)+3} fill="#5E7A6C" font-size="10" text-anchor="end" font-family="Geist Mono">${v}</text></g>`)}
+      <text x=${(pad.l+W-pad.r)/2} y=${H-3} fill="#8FA89C" font-size="10.5" text-anchor="middle" font-family="Geist Mono">Projected pts</text>
+      <text transform=${`translate(11 ${(pad.t+H-pad.b)/2}) rotate(-90)`} fill="#8FA89C" font-size="10.5" text-anchor="middle" font-family="Geist Mono">Ceiling pts</text>
       ${pool.map((p,i)=>{const on=big(p);const act=(pin||hover)===p.id;return html`<g key=${p.id} onMouseEnter=${()=>setHover(p.id)} onMouseLeave=${()=>setHover(null)} onClick=${()=>setPin(pin===p.id?null:p.id)} style=${{cursor:'pointer'}} tabIndex="0" role="button" aria-label=${p.name+', projected '+p.proj+', floor '+p.floor+', ceiling '+p.ceil} onKeyDown=${e=>{if(e.key==='Enter')setPin(pin===p.id?null:p.id)}}>
         ${on&&html`<circle cx=${X(p.proj)} cy=${Y(p.ceil)} r="7" fill="none" stroke="#7CF2A6" style=${{transformBox:'fill-box',transformOrigin:'center',animation:'pulse 2.2s infinite',animationDelay:(i%6)*.25+'s'}}/>`}
         <circle cx=${X(p.proj)} cy=${Y(p.ceil)} r=${act?7:4.6} fill=${on?'#7CF2A6':'#1C5E49'} stroke=${act?'#fff':on?'#B8FFD0':'#2C7A60'} stroke-width=${act?2:1}/></g>`})}

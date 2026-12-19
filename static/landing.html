@@ -21,15 +21,16 @@
 <link rel="icon" href="/icons/favicon-32.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* Layout: one long dark scroll. Sticky glass nav, 3D hero stage, bento grid, playable sandbox, closing banner. */
 :root{
   --obsidian:#040A08; --glass:#0B1813; --glass-2:#0F2019; --line:rgba(124,242,166,.14);
   --em-1:#1C5E49; --em-2:#0E3226; --mint:#7CF2A6; --mint-2:#4ADE80; --white:#FFFFFF;
   --muted:#8FA89C; --dim:#5E7A6C; --warn:#F5C26B; --bad:#FF7A7A;
-  --sans:'Plus Jakarta Sans','Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
-  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --sans:'Geist','Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --display:'Archivo','Geist',system-ui,sans-serif;
+  --mono:'Geist Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
   color-scheme:dark;
 }
 html{scroll-behavior:smooth;background:var(--obsidian);overflow-x:clip}
@@ -37,6 +38,7 @@ body{background:var(--obsidian);color:var(--white);font-family:var(--sans);font-
   padding-left:0;padding-right:0;overflow-x:clip;-webkit-font-smoothing:antialiased}
 .gutter{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 .wrap{max-width:1200px;margin:0 auto}
+h1,h2{font-family:var(--display);font-stretch:118%;letter-spacing:-.025em}
 .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:60;background:var(--obsidian)}
 
