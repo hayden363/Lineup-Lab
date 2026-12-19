@@ -8,9 +8,9 @@ struct MoreView: View {
     @State private var showDelete = false
 
     private let tools: [(String, String, String)] = [
-        ("NFL Games", "sportscourt", "/?tab=live"),
+        ("LIVE", "sportscourt", "/?tab=live"),
+        ("News", "newspaper", "/?tab=news"),
         ("Waivers", "chart.line.uptrend.xyaxis", "/?tab=waivers"),
-        ("Trade", "arrow.triangle.2.circlepath", "/?tab=trade"),
         ("Big Board", "chart.bar", "/?tab=board"),
         ("League Chat", "bubble.left.and.bubble.right", "/?tab=chat"),
         ("Settings", "gearshape", "/?tab=settings"),

@@ -1080,6 +1080,8 @@ class StartSitRequest(BaseModel):
     scoring: Optional[dict] = None
     mode: str = "balanced"   # balanced | safe | upside
     week: Optional[int] = Field(None, ge=1, le=25)
+    # False for comparisons the page runs by itself (picking two players): those never reach the track record.
+    track: bool = True
 
 
 # The compare UI holds at most 4 players. Each one costs a full decision-layer
@@ -1123,33 +1125,86 @@ def _startsit_comparison(req, user, scoring):
                            season=bundle["season"], week=req.week)
 
 
+_LOGGED_COMPARISONS = set()
+
+
+def _log_startsit(user, result, scoring, roster=None):
+    """Record one comparison in the user's track record, at most once per player set, week and scoring format.
+
+    db.log_predictions has no de-duplication of its own, so this checks first: against the database when
+    db.comparison_logged exists (it survives deploys), and always against this process's own set.
+    `roster` ({player_id: My Team row}): the comparison is stored the way the page showed it, so the stored
+    projection is My Team's and the one START is the pick the card named (decision.pick, else the recommended player)."""
+    if not user or any(p.get("hypothetical") for p in result["players"]):
+        return False
+    schedule = load_bundle()["schedule"]
+    active_week = waivers_layer.target_week(schedule)
+    loggable = [
+        {**p, "season": result["season"]}
+        for p in result["players"]
+        if "error" not in p and p.get("tier") and p.get("actual_opponent")
+        and active_week is not None and p.get("week") == active_week
+        and not locks.is_locked(schedule, p.get("recent_team"), active_week)
+    ]
+    if roster is not None:
+        pick = (result.get("decision") or {}).get("pick") or next((p["player_id"] for p in loggable if p.get("recommended")), None)
+        for p in loggable:
+            row = roster.get(p.get("player_id")) or {}
+            if row.get("PROJ") is not None:
+                p["PROJ"] = row["PROJ"]
+            if pick is not None:
+                p["tier"] = "START" if p.get("player_id") == pick else ("FLEX" if p.get("tier") == "START" else p["tier"])
+    key = (user["id"], result["season"], active_week, json.dumps(scoring, sort_keys=True, default=str),
+           tuple(sorted(str(p.get("player_id")) for p in loggable)))
+    if not loggable or key in _LOGGED_COMPARISONS:
+        return False
+    if len(_LOGGED_COMPARISONS) > 5000:
+        _LOGGED_COMPARISONS.clear()
+    _LOGGED_COMPARISONS.add(key)
+    seen = getattr(db, "comparison_logged", None)
+    if seen and seen(user["id"], result["season"], active_week, [p["player_id"] for p in loggable], scoring):
+        return False
+    db.log_predictions(user["id"], loggable, scoring=scoring)
+    return True
+
+
 @app.post("/api/startsit")
 def api_startsit(req: StartSitRequest, user=Depends(current_user)):
     _check_startsit_size(req)
     scoring = _effective_scoring(req.scoring, user)
     result = _startsit_comparison(req, user, scoring)
 
-    # Track record: only for a signed-in user (nothing to attach an
-    # anonymous comparison to), and only players this actually has a real
-    # tier + a real upcoming week for — see engine/db.py's log_predictions
-    # docstring for why this is graded later, not right now.
-    if user and not any(p.get("hypothetical") for p in result["players"]):
+    # Track record: only for a signed-in user (nothing to attach an anonymous comparison to), and only players this
+    # has a real tier + a real upcoming week for. Graded later, not right now (see engine/db.py log_predictions).
+    # The page sends track:false for the comparisons it runs by itself and logs the one the user settles on through
+    # /api/startsit/track instead.
+    if user and req.track:
         try:
-            schedule = load_bundle()["schedule"]
-            active_week = waivers_layer.target_week(schedule)
-            loggable = [
-                {**p, "season": result["season"]}
-                for p in result["players"]
-                if "error" not in p and p.get("tier") and p.get("actual_opponent")
-                and active_week is not None and p.get("week") == active_week
-                and not locks.is_locked(schedule, p.get("recent_team"), active_week)
-            ]
-            if loggable:
-                db.log_predictions(user["id"], loggable, scoring=scoring)
+            _log_startsit(user, result, scoring)
         except Exception as e:
             print(f"[track-record] failed to log start/sit predictions: {e}")
 
     return _clean(result)
+
+
+@app.post("/api/startsit/track")
+def api_startsit_track(req: StartSitRequest, user=Depends(require_user)):
+    """The user settled on this comparison (the result stayed on screen, or they opened its details): put it in the
+    track record. The numbers are recomputed here, never taken from the page, and match what the card showed."""
+    _check_startsit_size(req)
+    scoring = _effective_scoring(req.scoring, user)
+    result = _startsit_comparison(req, user, scoring)
+    roster = None
+    try:
+        _, mine = _load_my_team(user, req.week, scoring)
+        roster = {p["player_id"]: p for p in mine["my_team"]["players"] if not p.get("empty")}
+    except Exception as e:
+        print(f"[track-record] My Team numbers unavailable, using the model's: {type(e).__name__}")
+    try:
+        return {"logged": _log_startsit(user, result, scoring, roster)}
+    except Exception as e:
+        print(f"[track-record] failed to log start/sit predictions: {e}")
+        return {"logged": False}
 
 
 @app.post("/api/startsit/analysis")
@@ -1236,6 +1291,15 @@ def _lab_detail(r):
             "fpts_per_game": r.get("fpts_per_game"), "expert_rank": cons.get("rank")}
 
 
+def _lab_change(c, row, samples, players):
+    """One swap the lab makes, with both players' facts and the simulated chance the arrival outscores the leaver
+    (None when either has no simulation, e.g. a kicker or defense)."""
+    pin, pout = c.get("in"), c.get("out")
+    p = labs_choice.outscore_prob(pin, pout, samples, players) if pin in players and pout in players else None
+    return {**c, "p_in": None if p is None else round(p, 3),
+            "in_row": row(pin) if pin in players else None, "out_row": row(pout) if pout in players else None}
+
+
 @app.get("/api/startsit/labs-choice", dependencies=[Depends(lineupadv_rate_limit)])
 def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
                              scoring: Optional[dict] = Depends(scoring_from_query), user=Depends(require_user)):
@@ -1316,7 +1380,7 @@ def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
                    for i, pid in enumerate(chosen)],
         "before": {"projected": mu(cur_ids), "win_prob": cur_wp, "range": total_range(cur_ids) if samples else None},
         "after": {"projected": mu(lab_ids), "win_prob": lab_wp, "range": total_range(lab_ids) if samples else None},
-        "changes": adv["changes"], "locked_slots": adv["locked_slots"],
+        "changes": [_lab_change(c, row, samples, players) for c in adv["changes"]], "locked_slots": adv["locked_slots"],
         "calls": calls, "generated_at": time.time(),
         "injury_report_updated": max((d["updated"] for d in inj), default=None),
     })
@@ -2509,7 +2573,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "live-fx.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "live-fx.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)

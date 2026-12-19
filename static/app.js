@@ -946,7 +946,7 @@ function playerCellHtml(p) {
   const isTop = p.rank === 1;
   return `<div class="player-cell${isTop ? " player-cell-top" : ""}">
       <img ${headshotAttrs(p)} alt="">
-      <div><div class="player-name">${isTop ? '<span class="top-crown" title="Top of this board">👑</span>' : ""}<span class="pn-text">${esc(p.player_display_name) || "—"}</span>${statusFlagsHtml(p)}</div><div class="player-team">${esc(p.recent_team)}${p.position && state.pos === "ALL" ? ` · <span class="pos-chip pos-${esc(p.position)}">${esc(p.position)}</span>` : ""}</div>${p.stat_line ? `<div class="stat-line">${esc(p.stat_line)}</div>` : ""}</div>
+      <div><div class="player-name">${isTop ? '<span class="top-crown" title="Top of this board">👑</span>' : ""}${playerNameHtml(p)}</div>${p.position && state.pos === "ALL" ? `<div class="player-team"><span class="pos-chip pos-${esc(p.position)}">${esc(p.position)}</span></div>` : ""}${p.stat_line ? `<div class="stat-line">${esc(p.stat_line)}</div>` : ""}</div>
     </div>`;
 }
 
@@ -1033,7 +1033,7 @@ function renderCompareTray() {
   chips.innerHTML = [...state.compareSelected.values()].map((p) => `
     <div class="cmp-chip">
       <img ${headshotAttrs(p)} alt="">
-      <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}</span>
+      <span>${playerNameHtml(p)}</span>
       <button type="button" class="chip-x" data-pid="${esc(p.player_id)}" aria-label="Remove ${esc(p.player_display_name)}">✕</button>
     </div>`).join("");
   chips.querySelectorAll(".chip-x").forEach((b) => {
@@ -1104,8 +1104,8 @@ function cmpCardHtml(p, players, isTopOverall, delayMs) {
   return `<div class="cmp-card kbd-click ${posAccentClass(p.position)}${isTopOverall ? " cmp-top" : ""}" data-pid="${esc(p.player_id)}" role="button" tabindex="0" style="animation-delay:${delayMs}ms">
     ${isTopOverall ? `<span class="badge-recommended cmp-top-badge">TOP OVERALL</span>` : ""}
     <img ${headshotAttrs(p)} alt="">
-    <div class="cmp-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
-    <div class="cmp-meta">${esc(p.position)} · ${esc(p.recent_team)}</div>
+    <div class="cmp-name">${playerNameHtml(p)}</div>
+    <div class="cmp-meta">${esc(p.position)}</div>
     <div class="cmp-rows">${rows}</div>
   </div>`;
 }
@@ -2269,11 +2269,12 @@ function playerCardHtml(p) {
     <div class="pcd-id">
       <div class="pcd-av"><img ${headshotAttrs(p)} alt=""></div>
       <div class="pcd-who">
-        <h2>${esc(p.player_display_name)}${statusFlagsHtml(p)}</h2>
-        <div class="pcd-meta"><span class="pcd-pos" data-pos="${esc(p.position)}">${esc(p.position)}</span><span class="pcd-team">${esc(p.recent_team)}</span>${next}${bye}${beatProjChipHtml(p)}</div>
+        <h2>${playerNameHtml(p)}</h2>
+        <div class="pcd-meta"><span class="pcd-pos" data-pos="${esc(p.position)}">${esc(p.position)}</span>${next}${bye}${beatProjChipHtml(p)}</div>
       </div>
       ${deltaCalloutHtml(p)}
     </div>
+    ${window.SSCompare ? SSCompare.notesHtml(p) : ""}
     <div class="pcd-acts">
       <button type="button" class="pcd-btn pri" data-act="compare">${cardIcon("compare")}Compare</button>
       <button type="button" class="pcd-btn" data-act="startsit">${cardIcon("startsit")}Start / Sit</button>
@@ -2589,7 +2590,7 @@ function initPicker(containerId, onAdd) {
       data.results.forEach((p) => {
         const row = el("div", "picker-result");
         row.innerHTML = `<img ${headshotAttrs(p)} alt="">
-          <span>${esc(p.player_display_name)}${statusFlagsHtml(p)} <span class="muted">${esc(p.position)} · ${esc(p.recent_team)}</span></span>`;
+          <span>${playerNameHtml(p)}<span class="muted">${esc(p.position)}</span></span>`;
         row.addEventListener("click", () => {
           onAdd(p);
           input.value = "";
@@ -2611,37 +2612,38 @@ function initPicker(containerId, onAdd) {
 // one (a real vs-style layout, not just a row of small pills) — later
 // picks (3rd/4th, still supported) simply continue filling slots left to
 // right in the order they were clicked.
-function renderStartSitChips() {
+// The players picked for a comparison, as removable pills, plus the one line that says what to do next.
+function renderStartSitChips(run) {
   compareVersion++;
-  $("#startsit-results").innerHTML = '<div class="empty">Choose eligible players and tap Compare.</div>';
-  const row = $("#startsit-chips");
-  row.innerHTML = "";
-  state.startsit.forEach((p, i) => {
-    const slot = el("div", "ss-slot");
-    slot.style.animationDelay = `${i * 70}ms`;
-    slot.innerHTML = `<button class="ss-slot-x" aria-label="Remove ${esc(p.player_display_name)}">✕</button>
-      <img ${headshotAttrs(p)} alt="">
-      <div class="ss-slot-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
-      <div class="ss-slot-meta">${esc(p.position)} · ${esc(p.recent_team)}</div>
-      <span class="ss-slot-game">${p.opponent ? vsAt(p) + " " + esc(p.opponent) : "Schedule pending"}</span>`;
-    slot.querySelector(".ss-slot-x").addEventListener("click", () => {
-      state.startsit = state.startsit.filter((x) => x.player_id !== p.player_id);
-      renderStartSitChips();
-      $(`#startsit-roster-picker .shop-chip[data-pid="${p.player_id}"]`)?.classList.remove("selected");
-    });
-    row.appendChild(slot);
-    if (i === 0 && state.startsit.length > 1) {
-      const vs = el("div", "ss-slot-vs", "VS");
-      row.insertBefore(vs, slot.nextSibling);
-    }
-  });
-  $("#startsit-compare").disabled = state.startsit.length < 2;
+  const results = $("#startsit-results");
+  const row = $("#ss-picked");
+  const help = $("#ss-pick-help");
+  const sel = state.startsit;
+  row.innerHTML = sel.map((p) => `<span class="ss-pk" data-pid="${esc(p.player_id)}">${esc(p.player_display_name)}<button type="button" aria-label="Remove ${esc(p.player_display_name)}">✕</button></span>`).join("") +
+    (sel.length ? `<button type="button" class="sst-btn" id="ss-clear">Clear</button>` : "");
+  row.querySelectorAll(".ss-pk button").forEach((b) => b.addEventListener("click", () => {
+    const pid = b.closest(".ss-pk").dataset.pid;
+    state.startsit = state.startsit.filter((x) => x.player_id !== pid);
+    renderStartSitChips(true);
+  }));
+  const clear = $("#ss-clear");
+  if (clear) clear.addEventListener("click", () => { state.startsit = []; renderStartSitChips(); });
+  help.classList.remove("warn");
+  help.textContent = !sel.length ? "Step 1: tap the first player."
+    : sel.length === 1 ? `Step 2: tap who ${sel[0].player_display_name} is up against. Players who can't fill the same spot are dimmed.`
+    : `Comparing ${sel.length} players. Tap another to add (up to 4), or tap a name to remove it.`;
+  const {options} = comparisonChoices(state.shopRoster || [], state.comparisonSlots || []);
   $("#startsit-roster-picker").querySelectorAll(".shop-chip").forEach((b) => {
-    const picked = state.startsit.some((p) => p.player_id === b.dataset.pid);
+    const p = (state.shopRoster || []).find((x) => x.player_id === b.dataset.pid);
+    const picked = sel.some((x) => x.player_id === b.dataset.pid);
+    const fits = picked || !sel.length || options.some((g) => g.includes(p.position) && sel.every((x) => g.includes(x.position)));
     b.classList.toggle("selected", picked);
+    b.classList.toggle("cant", !fits || (!picked && sel.length >= 4));
     b.setAttribute("aria-pressed", String(picked));
-    b.disabled = !picked && state.startsit.length >= 4;
+    b.setAttribute("aria-disabled", String(!fits || (!picked && sel.length >= 4)));
   });
+  if (sel.length < 2) results.innerHTML = "";
+  else if (run) runStartSit(true);
 }
 
 // Real numbers turned into a sentence — no external AI call, just the same
@@ -2703,6 +2705,15 @@ function statusFlagsHtml(p) {
     : null;
   const bye = isOnBye(p) ? ' <span class="injury-flag bye-flag unavailable" title="Team is on a bye this week">BYE</span>' : "";
   return bye + injuryFlagHtml(p.injury_status, factorDetail);
+}
+
+// One name line for every player row: name, then his team, then any injury / bye tag, always in that order on one line.
+// The name truncates with an ellipsis before the team or the tag is pushed off; the team opens his team page.
+function playerNameHtml(p, extra) {
+  const name = p.player_display_name || p.name || "";
+  const team = p.recent_team || p.team || "";
+  const t = team ? `<span class="pn-team" data-team-page="${esc(team)}" role="link" tabindex="0" title="Open the ${esc(team)} team page">${esc(team)}</span>` : "";
+  return `<span class="pn-line"><span class="pn-name">${esc(name)}</span>${t}${statusFlagsHtml(p)}${extra || ""}</span>`;
 }
 
 function statChipsHtml(p) {
@@ -2791,8 +2802,8 @@ function startSitCardHtml(p, scaleMin, scaleMax, i, recommended, hideRing) {
     <div class="ss-card-top">
       <img ${headshotAttrs(p)} alt="">
       <div>
-        <div class="ss-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
-        <div class="ss-meta">${esc(p.position)} · ${esc(p.recent_team)}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) + " (" + esc(p.matchup_tag) + ")" : p.on_bye ? " · BYE week, no game" : " · rest-of-season blend"}</div>
+        <div class="ss-name">${playerNameHtml(p)}</div>
+        <div class="ss-meta">${esc(p.position)}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) + " (" + esc(p.matchup_tag) + ")" : p.on_bye ? " · BYE week, no game" : " · rest-of-season blend"}</div>
       </div>
       ${hideRing ? "" : confidenceRingHtml(p, tierClass)}
     </div>
@@ -3200,27 +3211,48 @@ async function ssLoadWriteUp(body) {
 }
 
 let compareVersion = 0;
-async function runStartSit() {
+// A comparison counts toward the track record only once the user has settled on it: the result stays on screen for
+// 5 seconds, or they open its details. The server recomputes it and logs each distinct pair once per week.
+let trackTimer = null;
+function watchComparison(request, body) {
+  clearTimeout(trackTimer);
+  let sent = false;
+  const send = () => {
+    if (sent || request !== compareVersion) return;
+    sent = true;
+    clearTimeout(trackTimer);
+    const {track: _t, ...rest} = body;
+    api("/api/startsit/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rest) })
+      .then((r) => { if (r && r.logged) loadTrackRecord(); }).catch(() => {});
+  };
+  trackTimer = setTimeout(send, 5000);
+  $("#startsit-results").querySelectorAll("details.sc-more").forEach((d) => d.addEventListener("toggle", () => { if (d.open) send(); }));
+}
+async function runStartSit(scroll) {
   if (state.startsit.length < 2) return;
   const request = ++compareVersion;
   const opponents = {};
   state.startsit.forEach((p) => { if (p.opp) opponents[p.player_id] = p.opp; });
-  const body = { week: state.comparisonWeek, player_ids: state.startsit.map((p) => p.player_id), opponents, scoring: scoringDict() };
-
-  // "locking in" flash on the slot cards themselves before the results
-  // land — the animation the compare click is supposed to trigger.
-  document.querySelectorAll("#startsit-chips .ss-slot").forEach((slot, i) => {
-    slot.classList.remove("confirming");
-    void slot.offsetWidth; // restart the animation if clicked more than once
-    slot.style.animationDelay = `${i * 90}ms`;
-    slot.classList.add("confirming");
-  });
+  const body = { week: state.comparisonWeek, player_ids: state.startsit.map((p) => p.player_id), opponents, scoring: scoringDict(), track: false };
 
   const results = $("#startsit-results");
   results.innerHTML = `<div class="loading">Comparing…</div>`;
+  if (scroll) results.scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: window.innerWidth < 900 ? "start" : "nearest"});
   try {
     const data = await api("/api/startsit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (request !== compareVersion) return;
+    // One projection and one 10th-90th range per player on the whole page: the My Team row's numbers replace the
+    // model's own copies here, so the answer card and everything under "See the details" agree with the lineup above.
+    const mineRows = window.LabsChoice && LabsChoice.rosterMap ? LabsChoice.rosterMap() : {};
+    data.players.forEach((p) => {
+      const r = mineRows[p.player_id];
+      if (p.error || !r) return;
+      if (r.PROJ != null) p.PROJ = r.PROJ;
+      if (r.floor != null && r.ceiling != null) {
+        p.floor = r.floor; p.ceiling = r.ceiling;
+        if (p.outcomes && !p.outcomes.out) { p.outcomes.p10 = r.floor; p.outcomes.p90 = r.ceiling; }
+      }
+    });
     const sorted = data.players.slice().sort((a, b) => (b.rank_value ?? b.PROJ ?? -999) - (a.rank_value ?? a.PROJ ?? -999));
     const valid = sorted.filter((p) => !p.error);
     const scaleMin = Math.min(0, ...valid.map((p) => ssRange(p).lo));
@@ -3241,12 +3273,24 @@ async function runStartSit() {
     const heroCards = heroOrder.map((p, i) => startSitCardHtml(p, scaleMin, scaleMax, i, p === top, !!decided)).join("");
     const extra = `${valid.length >= 2 ? ssBreakdownPanelHtml(heroOrder) : ""}
       ${top ? ssNarrativeHtml(top, (decided && valid.find((x) => x.player_id === data.decision.over)) || valid.find((x) => x.player_id !== top.player_id), valid, decided ? data.decision.why : null) : ""}`;
-    results.innerHTML = `
-      ${errors}
-      ${ssDecisionHtml(data, heroOrder)}
+    // Everything deeper than the answer lives behind one closed "See the details".
+    const deeper = `${ssDecisionHtml(data, heroOrder)}
       <div class="ss-hero-row${isHeadToHead ? " head-to-head" : ""}">${heroCards}</div>
-      ${decided ? `<details class="ss-legacy"><summary>More side-by-side stats</summary>${extra}</details>` : extra}
-    `;
+      ${decided ? `<details class="ss-legacy"><summary>More side-by-side stats</summary>${extra}</details>` : extra}`;
+    const runnerUp = decided && heroOrder[1] && heroOrder[1].player_id === data.decision.over;
+    const pct = decided && runnerUp && data.decision.win_pct != null ? Number(data.decision.win_pct) : null;
+    // One source for the numbers: the same My Team rows the recommended changes and toughest calls use, so a pair shows
+    // the same projection and range whichever way it was opened. The detail cards below use the full Start/Sit model.
+    const roster = window.LabsChoice && LabsChoice.rosterMap ? LabsChoice.rosterMap() : {};
+    const sides = heroOrder.map((p) => LabsChoice.sideFor(roster, p.player_id, p));
+    const answer = heroOrder.length >= 2 ? SSCompare.html({
+      kind: "manual", kicker: "Your comparison · week " + (state.comparisonWeek || ""),
+      headline: top ? undefined : "No clear start between these players",
+      sure: top ? undefined : (data.summary || "Nobody in this group has a game they can play in this week."),
+      sides, pct, detailsHtml: deeper,
+    }) : "";
+    results.innerHTML = `${errors}${answer || deeper}`;
+    if (scroll) results.scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: window.innerWidth < 900 ? "start" : "nearest"});
 
     results.querySelectorAll(".ss-card").forEach((card) => {
       const p = valid.find((x) => x.player_id === card.dataset.pid);
@@ -3264,7 +3308,7 @@ async function runStartSit() {
     // This comparison just logged fresh predictions server-side (see
     // /api/startsit) — refresh so "N pending" reflects them right away,
     // rather than waiting for the next tab visit.
-    loadTrackRecord();
+    watchComparison(request, body);
   } catch (e) {
     if (request !== compareVersion) return;
     results.replaceChildren(retryBox(e.message, runStartSit));
@@ -3306,28 +3350,33 @@ function comparisonChoices(roster, slots) {
   return {playable, options};
 }
 
-function renderStartSitPicker(preferred) {
-  const picker = $("#startsit-roster-picker"), filter = $("#ss-position");
+function renderStartSitPicker() {
+  const picker = $("#startsit-roster-picker");
   const {playable, options} = comparisonChoices(state.shopRoster, state.comparisonSlots || []);
-  const labels = options.map((g) => g.join("/"));
-  const chosen = preferred || filter.value;
-  filter.innerHTML = labels.map((key) => `<option value="${esc(key)}">${key.includes("/") ? (key.includes("QB") ? "Superflex · " : "Flex · ") : ""}${esc(key)}</option>`).join("");
-  if (labels.includes(chosen)) filter.value = chosen;
-  filter.disabled = !labels.length;
-  const group = filter.value.split("/");
-  const players = playable.filter((p) => group.includes(p.position));
-  state.startsit = state.startsit.map((p) => players.find((x) => x.player_id === p.player_id)).filter(Boolean);
+  const players = playable.filter((p) => options.some((g) => g.includes(p.position)))
+    .sort((x, y) => POSITIONS.indexOf(x.position) - POSITIONS.indexOf(y.position) || (y.PROJ || 0) - (x.PROJ || 0));
+  state.startsit = state.startsit.map((p) => players.find((x) => x.player_id === p.player_id)).filter(Boolean).map((p) => ({...p, opp: ""}));
   picker.innerHTML = players.map((p) => `<button type="button" class="shop-chip" data-pid="${esc(p.player_id)}">
     <img ${headshotAttrs(p)} alt=""><span class="pos-badge">${esc(slotLabel(p))}</span>
-    <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""}</small></span>
+    <span>${playerNameHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</small></span>
   </button>`).join("") || '<div class="empty">No eligible pair on this roster this week.</div>';
   picker.querySelectorAll(".shop-chip").forEach((chip) => chip.addEventListener("click", () => {
     const p = players.find((x) => x.player_id === chip.dataset.pid);
-    if (state.startsit.some((x) => x.player_id === p.player_id)) state.startsit = state.startsit.filter((x) => x.player_id !== p.player_id);
-    else if (state.startsit.length < 4) state.startsit.push({...p, opp: ""});
-    renderStartSitChips();
+    if (state.startsit.some((x) => x.player_id === p.player_id)) { state.startsit = state.startsit.filter((x) => x.player_id !== p.player_id); return renderStartSitChips(true); }
+    const help = $("#ss-pick-help");
+    if (state.startsit.length >= 4) { help.textContent = "You can compare up to 4 players. Remove one first."; help.classList.add("warn"); return; }
+    const next = [...state.startsit, p];
+    if (!options.some((g) => next.every((x) => g.includes(x.position)))) {
+      const first = state.startsit[0];
+      help.textContent = `${p.player_display_name} (${p.position}) and ${first.player_display_name} (${first.position}) can't fill the same lineup spot, so they can't be compared.`;
+      help.classList.add("warn");
+      return;
+    }
+    state.startsit = [...state.startsit, {...p, opp: ""}];
+    renderStartSitChips(true);
   }));
-  renderStartSitChips();
+  renderStartSitChips(false);
+  if (state.startsit.length >= 2) runStartSit(false);
 }
 
 async function loadStartSitTab() {
@@ -3347,31 +3396,15 @@ async function loadStartSitTab() {
   loadTrackRecord();
 }
 
-// ---------------------------------------------- top recommendations ----
-function ssSuggestCardHtml(s) {
-  const [a, b] = s.players;
-  if (!a || !b || a.error || b.error) return "";
-  const start = s.recommended_id;
-  if (start !== a.player_id && start !== b.player_id) return "";
-  const row = (p, current) => `<div class="ss-suggest-player">
-    <img ${headshotAttrs(p)} alt=""><div><div class="ss-suggest-name">${esc(p.player_display_name)}</div>
-    <div class="ss-suggest-proj">${current}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</div></div>
-    <b class="${p.player_id === start ? "ll-start" : "muted"}">${p.player_id === start ? "Start" : "Sit"}</b></div>`;
-  return `<button type="button" class="ss-suggest-card" data-starter="${esc(a.player_id)}" data-bench="${esc(b.player_id)}">
-    <div class="ss-suggest-pos">${esc(s.position)}</div>${row(a, "Starter")}${row(b, "Bench")}
-    ${s.why ? `<div class="ss-suggest-why">${esc(s.why)}</div>` : ""}
-    <span class="ll-start">Compare matchups</span></button>`;
-}
-
+// ---------------------------------------------- comparison slots ----
+// The league's real flex-style slots (which positions can swap) come from /api/startsit/suggestions; the picker needs them to
+// say which players can fill the same spot. The suggestion cards themselves are now the recommended changes above.
 let suggestionVersion = 0;
 async function loadStartSitSuggestions(rosterRequest) {
   const version = ++suggestionVersion;
-  const wrap = $("#ss-suggestions"), list = $("#ss-suggestions-list");
-  wrap.style.display = "none";
   state.comparisonSlots = [];
   compareVersion++;
   $("#startsit-results").innerHTML = "";
-  $("#startsit-compare").disabled = true;
   $("#startsit-roster-picker").textContent = "Checking eligible players…";
   const [roster, response] = await Promise.allSettled([rosterRequest, api("/api/startsit/suggestions?" + scoringQS().replace(/^&/, ""))]);
   if (version !== suggestionVersion) return;
@@ -3379,36 +3412,25 @@ async function loadStartSitSuggestions(rosterRequest) {
   state.comparisonWeek = roster.value?.nfl_week;
   state.shopRoster = roster.value?.my_team.players || [];
   state.comparisonSlots = data.comparison_slots || [];
-  renderStartSitPicker(state.requestedPosition);
+  renderStartSitPicker();
   state.requestedPosition = null;
   if (!roster.value) {
     const why = roster.reason && roster.reason.message ? roster.reason.message : "Couldn’t load your players.";
     $("#startsit-roster-picker").replaceChildren(retryBox(why, loadStartSitTab));
   }
-  list.innerHTML = (data.suggestions || []).map(ssSuggestCardHtml).join("");
-  // The Lab's Choice "Toughest calls" now covers these; the old list only shows when that view has no calls to show.
-  if (list.children.length && !document.querySelector("#ss-hero .lc-call")) wrap.style.display = "";
-  list.querySelectorAll(".ss-suggest-card").forEach((card) => card.addEventListener("click", () =>
-    loadSuggestionIntoCompare(card.dataset.starter, card.dataset.bench)));
 }
 
 function loadSuggestionIntoCompare(starterId, benchId) {
   const pair = [starterId, benchId].map((id) => state.shopRoster.find((p) => p.player_id === id));
   const {playable, options} = comparisonChoices(state.shopRoster, state.comparisonSlots || []);
-  const slot = options.find((group) => pair.every((p) => playable.includes(p) && group.includes(p.position)));
+  const slot = pair.every(Boolean) && options.find((group) => pair.every((p) => playable.includes(p) && group.includes(p.position)));
   if (!slot) return showToast("This pair is no longer eligible. Refresh your roster.");
   state.startsit = pair.map((p) => ({...p, opp: ""}));
-  renderStartSitPicker(slot.join("/"));
-  runStartSit();
-  $("#startsit-results").scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
+  renderStartSitPicker();
+  runStartSit(true);
 }
 
 function initStartSit() {
-  $("#ss-position").addEventListener("change", () => { state.startsit = []; renderStartSitPicker(); });
-  $("#startsit-compare").addEventListener("click", () => {
-    runStartSit();
-    $("#startsit-results").scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
-  });
   initSSScoringToggle();
 }
 
@@ -3429,7 +3451,7 @@ function renderTradeChips(side) {
   state[listKey].forEach((p) => {
     const chip = el("div", "chip");
     chip.innerHTML = `<img ${headshotAttrs(p)} alt="">
-      <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}</span><button class="chip-x" aria-label="Remove ${esc(p.player_display_name)}">✕</button>`;
+      <span>${playerNameHtml(p)}</span><button class="chip-x" aria-label="Remove ${esc(p.player_display_name)}">✕</button>`;
     chip.querySelector(".chip-x").addEventListener("click", () => {
       state[listKey] = state[listKey].filter((x) => x.player_id !== p.player_id);
       renderTradeChips(side);
@@ -3541,7 +3563,7 @@ function tradeSideCardHtml(sideKey, rec, teamName, touchedPositions, delayMs) {
 function tradePlayerCardHtml(p) {
   if (p.error) return `<div class="tp-row"><span class="tp-name">${esc(p.player_id)}: ${esc(p.error)}</span></div>`;
   return `<div class="tp-row">
-    <div class="tp-name">${esc(p.player_display_name)}${statusFlagsHtml(p)}<small>${esc(p.position)} · ${esc(p.recent_team)} · PVS ${FMT.d1(p.SCORE)}</small></div>
+    <div class="tp-name">${playerNameHtml(p)}<small>${esc(p.position)} · PVS ${FMT.d1(p.SCORE)}</small></div>
     <div class="tp-val"><b>${FMT.d1(p.value)}</b><small>value</small></div>
   </div>`;
 }
@@ -3695,8 +3717,8 @@ function tradeRosterRowHtml(p, selected) {
   return `<div class="trade-roster-row kbd-click${selected ? " selected" : ""}" data-pid="${esc(p.player_id)}" role="button" tabindex="0" aria-pressed="${selected}">
     <img ${headshotAttrs(p)} alt="">
     <div>
-      <div class="name">${esc(p.player_display_name)}${statusFlagsHtml(p)}</div>
-      <div class="meta">${esc(p.position)} · ${esc(p.recent_team)}</div>
+      <div class="name">${playerNameHtml(p)}</div>
+      <div class="meta">${esc(p.position)}</div>
     </div>
     <span class="proj-num">${FMT.d1(p.PROJ)}</span>
     <span class="check">${selected ? "✓" : ""}</span>
@@ -4309,8 +4331,8 @@ function wvSmartCardHtml(s, i) {
     <div class="wv-card-top">
       <img ${headshotAttrs(wvPlayer(s))} alt="">
       <div class="wv-card-id">
-        <div class="wv-name kbd-click" data-pid="${esc(s.player_id)}" role="button" tabindex="0">${esc(s.name)}${statusFlagsHtml(s)}</div>
-        <div class="wv-meta"><span class="pos-chip pos-${esc(s.position)}">${esc(s.position)}</span>${esc(s.team)} · next 4 <span class="wv-grade g-${esc(s.schedule.grade.toLowerCase())}">${esc(s.schedule.grade)}</span>${wvBadgeHtml(s)}</div>
+        <div class="wv-name kbd-click" data-pid="${esc(s.player_id)}" role="button" tabindex="0">${playerNameHtml(s)}</div>
+        <div class="wv-meta"><span class="pos-chip pos-${esc(s.position)}">${esc(s.position)}</span>next 4 <span class="wv-grade g-${esc(s.schedule.grade.toLowerCase())}">${esc(s.schedule.grade)}</span>${wvBadgeHtml(s)}</div>
       </div>
       <div class="wv-ring" style="--p:${Math.round(s.wps)}" title="Waiver Priority Score: 35% need + 30% value over replacement (VORP) + 25% usage + 10% schedule"><b>${Math.round(s.wps)}</b><span>WPS</span></div>
     </div>
@@ -4330,8 +4352,8 @@ function wvPlayerCellHtml(p, extras) {
   const q = wvPlayer(p);
   return `<div class="player-cell wv-pcell${isTop ? " player-cell-top" : ""}">
       <img ${headshotAttrs(q)} alt="">
-      <div><div class="player-name">${isTop ? '<span class="top-crown" title="Top of this list">👑</span>' : ""}${esc(p.name)}${statusFlagsHtml(p)}${extras || ""}</div>
-      <div class="player-team">${esc(p.team || "")} · <span class="pos-chip pos-${esc(p.position)}">${esc(p.position)}</span></div></div>
+      <div><div class="player-name">${isTop ? '<span class="top-crown" title="Top of this list">👑</span>' : ""}${playerNameHtml(p)}${extras || ""}</div>
+      <div class="player-team"><span class="pos-chip pos-${esc(p.position)}">${esc(p.position)}</span></div></div>
     </div>`;
 }
 
@@ -4705,7 +4727,7 @@ function rosterRowHtml(p, isBench, idx) {
   return `<div class="myteam-roster-row${isBench ? " bench" : ""}${p.final ? " played" : ""}${unscored ? " unscored" : " kbd-click"}" style="--i:${idx || 0}" data-pid="${esc(p.player_id)}"${p.matchup_tag ? ` data-tag="${esc(p.matchup_tag)}"` : ""}${p.game_wx ? ` data-wx="${esc(JSON.stringify(p.game_wx))}"` : ""} ${unscored ? 'data-unscored="1"' : 'role="button" tabindex="0"'}>
     <img ${headshotAttrs(p)} alt="">
     <span class="pos-badge">${esc(slotLabel(p))}</span>
-    <span class="mt-who"><span>${esc(p.player_display_name)}${p.recent_team ? ` <span class="mt-team" data-team-page="${esc(p.recent_team)}" role="link" tabindex="0" title="Open the ${esc(p.recent_team)} team page">${esc(p.recent_team)}</span>` : ""}${statusFlagsHtml(p)}</span><span class="mt-game"></span></span>
+    <span class="mt-who">${playerNameHtml(p)}<span class="mt-game"></span></span>
     ${num}
   </div>`;
 }
@@ -5336,7 +5358,7 @@ function renderDraftBoard(d) {
         <span class="rank-cell">${i + 1}</span>
         <img ${headshotAttrs(p)} alt="">
         <span class="pos-badge">${esc(p.position)}</span>
-        <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}${needBadge(p.need_multiplier)}${runBadge(p.run_multiplier)}</span>
+        <span>${playerNameHtml(p)}${needBadge(p.need_multiplier)}${runBadge(p.run_multiplier)}</span>
         <span class="proj-num">${FMT.d1(p.ADJ_SCORE)}</span>
       </div>`).join("");
     html += `<div class="draft-columns">
@@ -5441,7 +5463,7 @@ function playerChipsHtml(players) {
   return players.map((p) => `
     <div class="ts-player">
       <img ${headshotAttrs(p)} alt="">
-      <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}</span>
+      <span>${playerNameHtml(p)}</span>
     </div>`).join("");
 }
 
@@ -5693,7 +5715,7 @@ async function renderShopPicker() {
     <button type="button" class="shop-chip${state.shopSelected.has(p.player_id) ? " selected" : ""}" data-pid="${esc(p.player_id)}">
       <img ${headshotAttrs(p)} alt="">
       <span class="pos-badge">${esc(p.position)}</span>
-      <span>${esc(p.player_display_name)}${statusFlagsHtml(p)}</span>
+      <span>${playerNameHtml(p)}</span>
     </button>
   `).join("");
   picker.querySelectorAll(".shop-chip").forEach((chip) => {
