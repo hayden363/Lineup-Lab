@@ -9,9 +9,12 @@ struct MoreView: View {
 
     private let tools: [(String, String, String)] = [
         ("LIVE", "sportscourt", "/?tab=live"),
+        ("My League", "trophy", "/?tab=league"),
         ("News", "newspaper", "/?tab=news"),
         ("Waivers", "chart.line.uptrend.xyaxis", "/?tab=waivers"),
+        ("Stats", "chart.bar.xaxis", "/?tab=stats"),
         ("Big Board", "chart.bar", "/?tab=board"),
+        ("Mock Draft", "list.number", "/?tab=mockdraft"),
         ("League Chat", "bubble.left.and.bubble.right", "/?tab=chat"),
         ("Settings", "gearshape", "/?tab=settings"),
     ]
@@ -36,6 +39,9 @@ struct MoreView: View {
                      : "Once a day, only if you haven't played yet.")
             }
             Section("About") {
+                if let youtube = URL(string: "https://www.youtube.com/@Lineup_Lab_App") {
+                    Link(destination: youtube) { Label("Watch on YouTube", systemImage: "play.rectangle") }
+                }
                 NavigationLink { WebTab(path: "/support", title: "Support") } label: { Label("Support", systemImage: "questionmark.circle") }
                 NavigationLink { WebTab(path: "/legal/privacy", title: "Privacy Policy") } label: { Label("Privacy Policy", systemImage: "hand.raised") }
                 NavigationLink { WebTab(path: "/legal/terms", title: "Terms of Service") } label: { Label("Terms of Service", systemImage: "doc.text") }

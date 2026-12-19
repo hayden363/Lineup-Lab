@@ -27,6 +27,7 @@ from . import profile
 from . import consensus
 from . import aging, pvs
 from . import value as value_layer
+from . import name_match
 from . import weekly_proj
 from . import projmodel
 from .flight import FLIGHT
@@ -888,10 +889,14 @@ def search_players(query, season=None, limit=20):
     q = query.strip().lower()
     if not q:
         return []
-    mask = (last["player_display_name"].str.lower().str.contains(q, na=False) |
-            last["recent_team"].str.lower().str.contains(q, na=False))
+    # regex=False: what people type is text. "D.J." or a stray "(" is not a pattern.
+    mask = (last["player_display_name"].str.lower().str.contains(q, na=False, regex=False) |
+            last["recent_team"].str.lower().str.contains(q, na=False, regex=False))
     cols = ["player_id", "player_display_name", "position", "recent_team", "headshot_url"]
-    return last[mask][cols].head(limit).to_dict(orient="records")
+    found = last[mask]
+    if found.empty:             # nothing spelled that way: the closest names, if any are close
+        found = last.iloc[name_match.closest(q, last["player_display_name"])[:limit]]
+    return found[cols].head(limit).to_dict(orient="records")
 
 
 def player_detail(player_id, season=None, scoring=None):

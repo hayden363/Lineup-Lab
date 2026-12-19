@@ -373,7 +373,8 @@ def context_payload(ctx, applied, factor_plain, factor_roster):
     note = f"Faced {opp} {n} times since {first}." if n != 1 else f"Faced {opp} once ({first}); too few to count."
     extra = []
     if known:
-        extra.append(f"{last['defenders_back']} of their {last['defenders_total']} main defenders are back.")
+        extra.append(f"{last['defenders_back']} of their {last['defenders_total']} main defenders "
+                     f"{'is' if last['defenders_back'] == 1 else 'are'} back.")
     if last["same_team"] is False:
         extra.append("He was on another team then.")
     elif last["same_qb"] is False:
