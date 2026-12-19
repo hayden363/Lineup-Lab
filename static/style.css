@@ -5419,12 +5419,19 @@ body { font-variant-numeric: tabular-nums; background: var(--bg); }
 /* phones: a bottom tab bar replaces the floating menu button */
 #bottom-nav { display: none; }
 @media (max-width: 900px) {
-  #bottom-nav { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: rgba(16, 21, 32, 0.94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--border); }
-  #bottom-nav button { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; background: none; border: 0; border-radius: 12px; color: var(--muted); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0; white-space: nowrap; cursor: pointer; }
+  #bottom-nav { display: flex; align-items: stretch; gap: 4px; position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: rgba(16, 21, 32, 0.94); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid var(--border); }
+  #bottom-nav :is(button, .bn-link) { position: relative; flex: 0 0 auto; min-width: 64px; box-sizing: border-box; text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 2px; background: none; border: 0; border-radius: 12px; color: var(--muted); font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0; white-space: nowrap; cursor: pointer; }
   #bottom-nav svg { width: 22px; height: 22px; }
-  #bottom-nav button.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  #bottom-nav :is(button, .bn-link).on { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
   .bn-live-dot { position: absolute; top: 5px; right: calc(50% - 18px); width: 8px; height: 8px; border-radius: 50%; background: #ff3b5c; box-shadow: 0 0 0 2px rgba(255, 59, 92, .25), 0 0 10px 2px rgba(255, 59, 92, .75); animation: liveGlow 1.5s ease-in-out infinite; }
   .bn-live-dot[hidden] { display: none; }
+  /* The tab strip scrolls sideways (snap, no scrollbar); More sits outside it so it is always on screen. A soft fade on whichever edge hides more tabs. */
+  #bottom-nav .bn-scroll { position: relative; flex: 1 1 auto; min-width: 0; display: flex; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; -webkit-overflow-scrolling: touch; --bn-fade-l: 0px; --bn-fade-r: 0px; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 var(--bn-fade-l), #000 calc(100% - var(--bn-fade-r)), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 var(--bn-fade-l), #000 calc(100% - var(--bn-fade-r)), transparent 100%); }
+  #bottom-nav .bn-scroll::-webkit-scrollbar { display: none; }
+  #bottom-nav .bn-scroll.fade-l { --bn-fade-l: 22px; }
+  #bottom-nav .bn-scroll.fade-r { --bn-fade-r: 26px; }
+  #bottom-nav .bn-scroll > * { scroll-snap-align: center; }
+  #bottom-nav .bn-more { flex: 0 0 auto; min-width: 56px; margin-left: 2px; border-left: 1px solid var(--border); border-radius: 0 12px 12px 0; }
   #mobile-menu-btn { display: none !important; }
   #app, main { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
   .toast-root, #toast-root { bottom: calc(84px + env(safe-area-inset-bottom)); }
@@ -6400,7 +6407,7 @@ html.in-app #team-hero .th-name { font-size: 13px; white-space: nowrap; overflow
 .section-label::before { content: ""; width: 14px; height: 2px; background: var(--accent); box-shadow: 0 0 8px var(--accent-glow); flex: none; }
 .section-label::after { content: ""; flex: 1; height: 7px; min-width: 18px; background: repeating-linear-gradient(90deg, var(--hud-dim) 0 1px, transparent 1px 7px) center / 100% 5px no-repeat; opacity: .8; }
 .section-label .muted, .section-label .hint-inline { font-family: var(--sans); letter-spacing: 0; text-transform: none; }
-.nav-label, #bottom-nav button span, .pill, .chip, .tab-btn, button.pb-x ~ * { font-family: var(--tech); }
+.nav-label, #bottom-nav :is(button, .bn-link) span, .pill, .chip, .tab-btn, button.pb-x ~ * { font-family: var(--tech); }
 .nav-label { font-size: 13.5px; font-weight: 600; letter-spacing: .03em; }
 .pill { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 [data-pos], .pos-chip, .lc-slot, .pos-badge { font-family: var(--tech); font-weight: 700; letter-spacing: .06em; }
@@ -6458,11 +6465,11 @@ tbody td:not(:first-child):not(:nth-child(2)), .score-num, .stat-num, .num { fon
 /* ---- bottom nav (phones; hidden by html.in-app so the iOS bar is never doubled) ---- */
 @media (max-width: 900px) {
   #bottom-nav { background: linear-gradient(180deg, rgba(16,21,32,.92), rgba(12,16,26,.98)); border-top: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border)); box-shadow: 0 -10px 24px -14px var(--accent-glow); }
-  #bottom-nav button { font-size: 10px; letter-spacing: .02em; text-transform: uppercase; font-weight: 600; border-radius: 4px 10px 4px 10px; transition: color .16s, background-color .16s, transform .12s var(--ease); }
-  #bottom-nav button:active { transform: scale(.94); }
-  #bottom-nav button.on { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 5%, transparent)); box-shadow: inset 0 1px 0 var(--hud), inset 0 0 14px -6px var(--accent-glow); }
-  #bottom-nav button.on::after { content: ""; position: absolute; top: -7px; left: 50%; width: 18px; height: 2px; margin-left: -9px; background: var(--accent); box-shadow: 0 0 8px var(--accent); border-radius: 2px; }
-  #bottom-nav button.on svg { filter: drop-shadow(0 0 5px var(--accent-glow)); }
+  #bottom-nav :is(button, .bn-link) { font-size: 10px; letter-spacing: .02em; text-transform: uppercase; font-weight: 600; border-radius: 4px 10px 4px 10px; transition: color .16s, background-color .16s, transform .12s var(--ease); }
+  #bottom-nav :is(button, .bn-link):active { transform: scale(.94); }
+  #bottom-nav :is(button, .bn-link).on { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 20%, transparent), color-mix(in srgb, var(--accent) 5%, transparent)); box-shadow: inset 0 1px 0 var(--hud), inset 0 0 14px -6px var(--accent-glow); }
+  #bottom-nav :is(button, .bn-link).on::after { content: ""; position: absolute; top: -7px; left: 50%; width: 18px; height: 2px; margin-left: -9px; background: var(--accent); box-shadow: 0 0 8px var(--accent); border-radius: 2px; }
+  #bottom-nav :is(button, .bn-link).on svg { filter: drop-shadow(0 0 5px var(--accent-glow)); }
 }
 html.in-app #bottom-nav { display: none !important; }
 
@@ -6519,8 +6526,8 @@ tbody tr:hover { box-shadow: inset 2px 0 0 var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .primary-btn, .secondary-btn, .pill, .nav-item, .nav-icon svg, #bottom-nav button, .sb-card, .myteam-roster-row { transition: none !important; }
-  .primary-btn:hover, .primary-btn:active, .pill:active, .sb-card:hover, #bottom-nav button:active { transform: none !important; }
+  .primary-btn, .secondary-btn, .pill, .nav-item, .nav-icon svg, #bottom-nav :is(button, .bn-link), .sb-card, .myteam-roster-row { transition: none !important; }
+  .primary-btn:hover, .primary-btn:active, .pill:active, .sb-card:hover, #bottom-nav :is(button, .bn-link):active { transform: none !important; }
 }
 
 .secondary-btn, button.ghost, #refresh-roster-btn, .mt-refresh, button[id*="refresh"] { white-space: nowrap; }
@@ -6700,12 +6707,12 @@ select, input[type="text"], input[type="number"], input[type="password"], input[
   .pill-group:not(.fill) { flex-wrap: wrap; }
   .pill-group:not(.fill) .pill { flex: 1 1 auto; }
   #bottom-nav { padding: var(--space-1) var(--space-1) calc(var(--space-1) + env(safe-area-inset-bottom)); }
-  #bottom-nav button { min-height: 52px; padding: var(--space-1) 0; gap: 3px; font-size: 10.5px; letter-spacing: 0; line-height: 1.1; }
-  #bottom-nav button span { max-width: 100%; overflow: hidden; text-overflow: clip; }
+  #bottom-nav :is(button, .bn-link) { min-height: 52px; padding: var(--space-1) 10px; gap: 3px; font-size: 10.5px; letter-spacing: 0; line-height: 1.1; }
+  #bottom-nav :is(button, .bn-link) span { max-width: 100%; overflow: hidden; text-overflow: clip; }
   #bottom-nav svg { width: 22px; height: 22px; }
   #app { padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
 }
-@media (max-width: 360px) { #bottom-nav button { font-size: 10px; } }
+@media (max-width: 360px) { #bottom-nav :is(button, .bn-link) { font-size: 10px; } }
 .lg-tab, .lg-refresh { height: auto; }
 @media (max-width: 900px) {
   .lg-tab { min-height: var(--tap); }
@@ -6838,3 +6845,105 @@ body.sidebar-collapsed .nav-badge { position: absolute; top: 6px; right: 14px; m
 .th-badge, .nav-badge, .bn-badge, .tvs-grade, .tvs-stat b, .tvs-bar-row b, .tvs-net, .th-alert-main small { font-variant-numeric: tabular-nums; }
 #trade-tabs.th-entries { max-width: 920px; }
 .th-activity-actions .secondary-btn { color: var(--text); }
+
+/* ---- one player name line everywhere: name, team, then injury tag, on one line ----
+   The name gives way first (ellipsis); the team and the tag keep their size, so the team always sits right after the name. */
+.pn-line { display: flex; align-items: center; flex-wrap: nowrap; gap: 5px; min-width: 0; max-width: 100%; white-space: nowrap; }
+.pn-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pn-team { flex: 0 0 auto; font-size: 10px; font-family: var(--mono); font-weight: 600; line-height: 1.5; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 0 5px; cursor: pointer; }
+.pn-team:hover { color: var(--accent); border-color: var(--accent); }
+.pn-line .injury-flag { flex: 0 0 auto; margin: 0; line-height: 1.5; }
+.pn-line .injury-flag::before { content: none; }
+/* rows that hold a name line next to other things must let it shrink */
+.mt-who, .ss-name, .ss-slot-name, .tp-name, .wv-name, .player-name, .trade-roster-row .name, .shop-chip > span, .ts-player > span, .picker-result > span { min-width: 0; }
+.wv-pcell .player-name, .player-name { flex-wrap: nowrap; }
+.wv-name.kbd-click { max-width: 100%; }
+.shop-chip small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ss-slot-name .pn-line, .tp-name .pn-line { justify-content: center; }
+/* the game line ("Sun 10:00 AM @ CAR" + weather) never wraps; a long live line gives way with an ellipsis */
+.mt-game, .mt-game .mg-top, .mg-top { white-space: nowrap; }
+.mt-game { overflow: hidden; }
+.mt-game > * { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) {
+  .wv-table .wv-pcell .player-name { flex-wrap: nowrap; white-space: nowrap; line-height: 1.2; }
+}
+
+/* ---- Start/Sit v2: lineup range bars, the one comparison card, recommended changes, toughest calls ---- */
+.pn-line > :not(.pn-name) { flex: 0 0 auto; }
+.sst-slot-name .pn-line .sst-tag { margin: 0; }
+.sst-game { display: block; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0; }
+.sst-game:empty { display: none; }
+.sst-rng { grid-column: 3 / -1; position: relative; display: block; height: 5px; border-radius: 3px; background: var(--border); margin-top: -2px; }
+.sst-rng-fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.sst-rng-mark { position: absolute; top: -3px; width: 3px; height: 11px; margin-left: -1.5px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
+.ss-main { display: grid; gap: var(--space-3, 16px); align-items: start; }
+@media (min-width: 1100px) { .ss-main { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); } }
+#ss-tough { margin-bottom: var(--space-3, 16px); }
+#ss-tough .lc-sub { margin-bottom: var(--space-2, 10px); }
+.lc-grid { display: grid; gap: var(--space-3, 16px); align-items: start; }
+@media (min-width: 1000px) { .lc-grid { grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); } }
+.lc-recs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.lc-rec { width: 100%; min-height: var(--tap, 44px); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
+.lc-rec:hover, .lc-rec.on { border-color: var(--accent); }
+.lc-rec.on { background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); }
+.lc-rec-slot { font-family: var(--mono); font-size: 10px; font-weight: 800; color: var(--accent); min-width: 34px; }
+.lc-rec-txt { min-width: 0; display: flex; flex-direction: column; }
+.lc-rec-txt b, .lc-rec-txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-rec-txt small { color: var(--muted); font-size: 12px; }
+.lc-rec-gain { font-family: var(--mono); font-size: 12px; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.lc-rec-gain.up { color: var(--accent); }
+.lc-side-col { display: grid; gap: var(--space-3, 16px); }
+
+/* the one comparison card */
+.sc-card { display: grid; gap: 10px; padding: 14px; border-radius: 16px; border: 1px solid var(--border-bright, var(--border)); background: var(--panel); min-width: 0; }
+.sc-kicker { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.sc-headline { margin: 0; font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
+.sc-sure { margin: 0; font-size: 14px; color: var(--text); }
+.sc-vs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.sc-vs:has(.sc-side.sit ~ .sc-side.sit) { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); }
+.sc-vs:has(.sc-side.sit ~ .sc-side.sit) .sc-vsbadge { display: none; }
+.sc-vsbadge { align-self: center; font-size: 11px; font-weight: 800; letter-spacing: .08em; color: var(--muted); width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); display: grid; place-items: center; background: var(--panel-2); }
+.sc-side { position: relative; display: grid; gap: 6px; justify-items: center; text-align: center; padding: 22px 8px 10px; border-radius: 14px; border: 1px solid transparent; min-width: 0; }
+.sc-side.start { background: color-mix(in srgb, var(--accent) 11%, var(--panel-2)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.sc-side.sit { background: color-mix(in srgb, var(--neg) 9%, var(--panel-2)); border-color: color-mix(in srgb, var(--neg) 35%, transparent); }
+.sc-tag { position: absolute; top: 6px; left: 8px; font-size: 10px; font-weight: 800; letter-spacing: .1em; }
+.sc-side.start .sc-tag { color: var(--accent); } .sc-side.sit .sc-tag { color: var(--neg); }
+.sc-face { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--panel); }
+.sc-who { display: grid; gap: 2px; justify-items: center; max-width: 100%; min-width: 0; font-weight: 700; font-size: 14px; }
+.sc-who .pn-line { justify-content: center; }
+.sc-game { font-size: 11.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.sc-big b { display: block; font-family: var(--mono); font-size: 30px; line-height: 1; }
+.sc-big small { font-size: 11px; color: var(--muted); }
+.sc-note, .sc-facts { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+.sc-facts { padding-left: 16px; display: grid; gap: 2px; }
+.sc-why { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.sc-whynot { margin: 0; font-size: 13px; color: var(--muted); }
+.sc-whynot b { color: var(--text); }
+.sc-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+.sc-table th, .sc-table td { padding: 7px 6px; border-top: 1px solid var(--border); text-align: center; overflow-wrap: anywhere; }
+.sc-table thead th { border-top: 0; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.sc-table thead th.start { color: var(--accent); } .sc-table thead th.sit { color: var(--neg); }
+.sc-table tbody th { text-align: left; width: 32%; font-weight: 600; color: var(--muted); }
+.sc-table td.win { color: var(--accent); font-weight: 800; background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 6px; }
+.sc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.sc-actions .primary-btn, .sc-actions .sst-btn { min-height: var(--tap, 44px); }
+.sc-more > summary { cursor: pointer; min-height: var(--tap, 44px); display: flex; align-items: center; font-weight: 700; color: var(--accent); }
+.sc-more-body { display: grid; gap: 12px; padding-top: 8px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 560px) { .sc-headline { font-size: 19px; } .sc-face { width: 52px; height: 52px; } .sc-big b { font-size: 26px; } }
+
+/* picking players for a manual comparison */
+.ss-pick-help { margin: 0 0 8px; font-size: 13px; color: var(--muted); }
+.ss-pick-help.warn { color: var(--avg); }
+.startsit-picker-grid .shop-chip.cant { opacity: .45; }
+.ss-picked { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.ss-picked:empty { display: none; }
+.ss-picked .ss-pk { display: inline-flex; align-items: center; gap: 8px; min-height: var(--tap, 44px); padding: 4px 4px 4px 10px; border-radius: 999px; border: 1px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel-2)); font-weight: 700; font-size: 13px; }
+.ss-picked .ss-pk button { min-width: 36px; min-height: 36px; border-radius: 50%; border: 0; background: var(--panel); color: var(--text); cursor: pointer; font: inherit; }
+.sc-note { padding-inline: 4px; }
+.pcd-hd ~ .sc-note { margin: 0 var(--space-3, 16px) 6px; }
+#tab-startsit .startsit-picker-grid { gap: 6px; }
+#app .startsit-picker-grid .shop-chip { padding: 6px 8px; min-height: 52px; gap: 8px; }
+#app .startsit-picker-grid .shop-chip .pos-badge { flex: none; }
+#app .startsit-picker-grid .shop-chip > span:last-child { flex: 1; min-width: 0; }
+#app .startsit-picker-grid .shop-chip small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

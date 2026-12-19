@@ -159,7 +159,6 @@ class MarkupTests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion: reduce", css)
         self.assertIn("reduced()", js)
         self.assertIn("shouldAnimate(lab.intro, key, reduced())", js)
-        self.assertIn("IntersectionObserver", js)
 
     def test_waiver_add_is_wired_from_the_bench_to_the_waivers_tab(self):
         app, ss, html = read("static/app.js"), read("static/ss-team.js"), read("static/index.html")

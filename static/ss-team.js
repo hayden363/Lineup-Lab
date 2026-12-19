@@ -174,10 +174,15 @@
 
   // How he is listed (BYE, QUESTIONABLE, OUT, IR, PUP...) from the app's one shared renderer, plus the play chance
   // and a red LIVE marker while his game is on.
-  function flags(p) {
-    var f = window.statusFlagsHtml ? window.statusFlagsHtml(p) : (p.on_bye ? '<span class="sst-tag bye">BYE</span>' : p.injury_status ? '<span class="sst-tag inj">' + esc(p.injury_status) + "</span>" : "");
+  function extraTags(p) {
+    var f = "";
     if (p.p_play != null && !p.on_bye) f += '<span class="sst-tag q">' + Math.round(p.p_play * 100) + "% to play</span>";
     return f + liveMark(p);
+  }
+  // name, team, then the injury tag (the app's one name line), with the play chance and LIVE marker after it
+  function nameLine(p) {
+    if (window.playerNameHtml) return window.playerNameHtml(p, extraTags(p));
+    return esc(p.player_display_name) + (window.statusFlagsHtml ? window.statusFlagsHtml(p) : "") + extraTags(p);
   }
 
   function liveMark(p) {
@@ -185,17 +190,32 @@
     return lt.indexOf(window.LiveTab ? window.LiveTab.key(p.recent_team) : "") !== -1 ? ' <span class="live-mark" title="His game is on now"><i></i>LIVE</span>' : "";
   }
 
-  function starterCard(p) {
-    var range = p.floor != null && p.ceiling != null ? '<small>' + Math.round(p.floor) + "–" + Math.round(p.ceiling) + "</small>" : "";
+  // Thin 10th-to-90th percentile bar with a tick at the projection, drawn on one scale for the whole lineup.
+  function rangeBar(p, max) {
+    var b = window.LabsChoice && window.LabsChoice.rangeBar ? window.LabsChoice.rangeBar(p.floor, p.ceiling, p.PROJ, max) : null;
+    if (!b || unavailable(p)) return "";
+    return '<span class="sst-rng" role="img" aria-label="Typical range ' + Math.round(p.floor) + " to " + Math.round(p.ceiling) + ' points"><i class="sst-rng-fill" style="left:' + b.left + "%;width:" + b.width + '%"></i>' +
+      (b.mark == null ? "" : '<i class="sst-rng-mark" style="left:' + b.mark + '%"></i>') + "</span>";
+  }
+
+  // "vs CAR · Easy matchup" plus the weather icon: the same facts the comparison card uses.
+  function gameBits(p) {
+    if (!p.opponent) return p.on_bye ? "Bye week" : "";
+    var tag = { soft: "easy", tough: "tough", average: "average" }[p.matchup_tag];
+    var w = window.weatherEmoji ? window.weatherEmoji(p.game_wx) : null;
+    return vsAt(p) + " " + esc(p.opponent) + (tag ? " · " + tag : "") + (w ? ' <span class="mg-wx" role="img" aria-label="' + esc(w.title) + '" title="' + esc(w.title) + '">' + w.emoji + "</span>" : "");
+  }
+
+  function starterCard(p, max) {
+    var range = p.floor != null && p.ceiling != null && !unavailable(p) ? '<small>' + Math.round(p.floor) + "–" + Math.round(p.ceiling) + "</small>" : "";
     return '<button type="button" class="sst-slot' + (unavailable(p) ? " down need" : "") + '" data-pid="' + esc(p.player_id) + '" title="' + (unavailable(p) ? "Replace " : "Swap ") + esc(p.player_display_name) + '">' +
       '<span class="sst-slot-label">' + (unavailable(p) ? "FILL" : esc(p.slot || p.position)) + "</span>" + face(p) +
-      '<span class="sst-slot-name">' + esc(p.player_display_name) + flags(p) +
-        (p.opponent ? "<small>" + vsAt(p) + " " + esc(p.opponent) + (p.matchup_tag ? " · " + esc(p.matchup_tag) : "") + "</small>" : "") + "</span>" +
-      '<span class="sst-slot-proj"><b>' + d1(p.PROJ) + "</b>" + range + "</span></button>";
+      '<span class="sst-slot-name">' + nameLine(p) + '<small class="sst-game">' + gameBits(p) + "</small></span>" +
+      '<span class="sst-slot-proj"><b>' + d1(p.PROJ) + "</b>" + range + "</span>" + rangeBar(p, max) + "</button>";
   }
 
   function benchChip(p) {
-    return '<div class="sst-bench-chip' + (unavailable(p) ? " down" : "") + '">' + face(p) + "<span>" + esc(p.player_display_name) +
+    return '<div class="sst-bench-chip' + (unavailable(p) ? " down" : "") + '">' + face(p) + "<span>" + nameLine(p) +
       '<small>' + esc(p.position) + (p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : "") + "</small></span><b>" + d1(p.PROJ) + "</b></div>";
   }
 
@@ -206,7 +226,7 @@
     return '<div class="sst-alert" role="alert">' + gone.map(function (p) {
       if (p.empty) return '<button type="button" class="sst-alert-row" data-pid="' + esc(p.player_id) + '"><b>Your ' + esc(p.slot) +
         " slot is empty</b> and scores 0. Tap to pick who starts there.</button>";
-      return '<button type="button" class="sst-alert-row" data-pid="' + esc(p.player_id) + '"><b>' + esc(p.player_display_name) + "</b>" + (window.statusFlagsHtml ? window.statusFlagsHtml(p) : "") +
+      return '<button type="button" class="sst-alert-row" data-pid="' + esc(p.player_id) + '"><b>' + esc(p.player_display_name) + "</b> " + (window.statusFlagsHtml ? window.statusFlagsHtml(p) : "") +
         ' can\'t play this week. Tap to pick who takes his ' + esc(p.slot || p.position) + " slot.</button>";
     }).join("") + "</div>";
   }
@@ -217,6 +237,7 @@
     if (!model) { host.innerHTML = '<div class="sst-load">' + (window.skeletonRows ? window.skeletonRows(3, 2) : "Loading your team…") + "</div>"; return; }
     var mine = model.mine, opp = model.opp, me = expected(mine, model.inputs), them = opp ? expected(opp, model.inputs) : null;
     var wp = wpShown(winProb(mine, opp, model.inputs)), st = status(mine), label = model.started ? "live projection" : "projected";
+    var rmax = Math.max.apply(null, starters(mine).map(function (p) { return Math.max(+p.ceiling || 0, +p.PROJ || 0); }).concat([1])) * 1.05;
     var bench = mine.filter(function (p) { return !p.is_starter; }).sort(function (a, b) { return (+b.PROJ || 0) - (+a.PROJ || 0); });
     host.innerHTML =
       '<div class="sst-top">' +
@@ -234,7 +255,7 @@
       needAlert(mine) +
       '<div class="sst-lineup">' + layout(mine).map(function (row) {
         return '<div class="sst-row sst-row-' + row.key.toLowerCase() + '" data-cols="' + row.cols.length + '">' +
-          row.cols.map(function (col) { return '<div class="sst-col">' + col.map(starterCard).join("") + "</div>"; }).join("") + "</div>";
+          row.cols.map(function (col) { return '<div class="sst-col">' + col.map(function (p) { return starterCard(p, rmax); }).join("") + "</div>"; }).join("") + "</div>";
       }).join("") +
       "</div>" +
       (bench.length ? '<div class="sst-bench-head">Bench</div><div class="sst-bench">' + bench.map(benchChip).join("") + '<div class="wa-slot" data-wa="1"></div></div>' : "");
@@ -269,8 +290,8 @@
         var compare = !unavailable(s) && ["QB","RB","WR","TE"].includes(s.position) && Number.isFinite(p.PROJ) && Number.isFinite(s.PROJ)
           ? '<button type="button" class="sst-compare" data-compare="' + esc(p.player_id) + '">Compare with ' + esc(p.player_display_name) + '</button>' : "";
         return '<button type="button" class="sst-cand" data-bench="' + esc(p.player_id) + '">' + face(p) +
-          '<span class="sst-cand-main"><b>' + esc(p.player_display_name) + "</b><small>" + esc(p.position) + (p.recent_team ? " · " + esc(p.recent_team) : "") +
-          (p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : "") + (window.statusFlagsHtml ? window.statusFlagsHtml(p) : "") + liveMark(p) + (p.matchup_tag ? ' · <em class="mt-' + esc(p.matchup_tag) + '">' + esc(p.matchup_tag) + " matchup</em>" : "") + "</small>" +
+          '<span class="sst-cand-main"><b>' + nameLine(p) + "</b><small>" + esc(p.position) +
+          (p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : "") + (p.matchup_tag ? ' · <em class="mt-' + esc(p.matchup_tag) + '">' + esc(p.matchup_tag) + " matchup</em>" : "") + "</small>" +
           '<span class="sst-impact ' + (up ? "up" : "dn") + '">' + esc(p.player_display_name) + " (" + (up ? "+" : "") + c.delta.toFixed(1) + " pts) vs " + esc(s.player_display_name) + "</span></span>" +
           '<span class="sst-cand-proj">' + d1(p.PROJ) + "</span></button>" + compare;
       }).join("") : '<div class="empty">No bench player can play ' + esc(s.slot || s.position) + " this week.</div>");
@@ -388,6 +409,15 @@
   });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && drawerFor) closeDrawer(); });
 
+  // The synced roster and the roster as previewed, for the recommended-changes card.
+  SSTeam.roster = function () { return model ? model.synced : []; };
+  SSTeam.current = function () { return model ? model.mine : []; };
+  // Previews one swap (a starter out, a bench player in) exactly as the drawer does.
+  SSTeam.previewSwap = function (starterId, benchId) {
+    if (!model) return;
+    drawerFor = starterId;
+    doSwap(benchId);
+  };
   SSTeam.load = load;
   SSTeam.reset = function () { version++; model = null; if (liveTimer) clearTimeout(liveTimer); closeDrawer(); };
 })();

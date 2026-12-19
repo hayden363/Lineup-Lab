@@ -1236,6 +1236,15 @@ def _lab_detail(r):
             "fpts_per_game": r.get("fpts_per_game"), "expert_rank": cons.get("rank")}
 
 
+def _lab_change(c, row, samples, players):
+    """One swap the lab makes, with both players' facts and the simulated chance the arrival outscores the leaver
+    (None when either has no simulation, e.g. a kicker or defense)."""
+    pin, pout = c.get("in"), c.get("out")
+    p = labs_choice.outscore_prob(pin, pout, samples, players) if pin in players and pout in players else None
+    return {**c, "p_in": None if p is None else round(p, 3),
+            "in_row": row(pin) if pin in players else None, "out_row": row(pout) if pout in players else None}
+
+
 @app.get("/api/startsit/labs-choice", dependencies=[Depends(lineupadv_rate_limit)])
 def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
                              scoring: Optional[dict] = Depends(scoring_from_query), user=Depends(require_user)):
@@ -1316,7 +1325,7 @@ def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
                    for i, pid in enumerate(chosen)],
         "before": {"projected": mu(cur_ids), "win_prob": cur_wp, "range": total_range(cur_ids) if samples else None},
         "after": {"projected": mu(lab_ids), "win_prob": lab_wp, "range": total_range(lab_ids) if samples else None},
-        "changes": adv["changes"], "locked_slots": adv["locked_slots"],
+        "changes": [_lab_change(c, row, samples, players) for c in adv["changes"]], "locked_slots": adv["locked_slots"],
         "calls": calls, "generated_at": time.time(),
         "injury_report_updated": max((d["updated"] for d in inj), default=None),
     })
@@ -2509,7 +2518,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "live-fx.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "live-fx.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)

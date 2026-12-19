@@ -48,6 +48,20 @@
     if (more) more.classList.toggle("on", !!tab && !document.querySelector('#bottom-nav [data-go="' + tab + '"]'));
     var src = document.getElementById("nav-live-dot"), dst = document.getElementById("bn-live-dot");
     if (src && dst) dst.hidden = src.hidden;
+    var on = document.querySelector("#bottom-nav .bn-scroll .on");
+    var strip = document.getElementById("bn-scroll");
+    if (on && strip) {
+      var left = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
+      strip.scrollTo({ left: Math.max(0, left), behavior: strip.dataset.ready ? "smooth" : "auto" });
+      strip.dataset.ready = "1";
+    }
+  }
+
+  function bnFade() {
+    var strip = document.getElementById("bn-scroll");
+    if (!strip) return;
+    strip.classList.toggle("fade-l", strip.scrollLeft > 4);
+    strip.classList.toggle("fade-r", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 4);
   }
 
   function init() {
@@ -71,7 +85,11 @@
     if (side) new MutationObserver(syncBottomNav).observe(side, { attributes: true, subtree: true, attributeFilter: ["class"] });
     var dot = document.getElementById("nav-live-dot");
     if (dot) new MutationObserver(syncBottomNav).observe(dot, { attributes: true, attributeFilter: ["hidden"] });
+    var strip = document.getElementById("bn-scroll");
+    if (strip) { strip.addEventListener("scroll", bnFade, { passive: true }); window.addEventListener("resize", bnFade); }
     syncBottomNav();
+    bnFade();
+    setTimeout(bnFade, 400);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();
