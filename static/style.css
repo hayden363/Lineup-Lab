@@ -2749,7 +2749,7 @@ body.auth-pending .boot-veil { display: flex; }
    cut or added, so neither struck-through nor accent-highlighted-as-a-
    pickup makes sense. confirmed = the real starter that's staying
    (validated, not replaced); compared = the bench alternative that lost
-   the comparison, shown plainly{ color: var(--accent); font-weight: 700; }
+   the comparison, shown plainly, not as a "removed" player. */
 
 .ss-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:12px; color:var(--muted); font-size:14px; }
 #ss-scoring-toggle { min-height:44px; width:auto; max-width:100%; font-size:16px; }
@@ -6851,3 +6851,14 @@ button, select, input, textarea { font-family: var(--sans); }
 #board-table .player-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .cmp-chip .pn-line, .cmp-name .pn-line, .pcd-who h2 .pn-line { min-width: 0; }
 .lc-anim #ss-tough .lc-sub, .lc-anim #ss-tough .lc-rec { opacity: 1; }
+.sc-side { container-type: inline-size; }
+.sc-vs { align-items: start; }
+.sc-who .n-short { display: none; }
+.sc-side .pn-line { justify-content: center; }
+.sc-side .pn-name { font-size: 13.5px; }
+@container (max-width: 175px) {
+  .sc-side .pn-line.tight .n-full { display: none; }
+  .sc-side .pn-line.tight .n-short { display: inline; }
+}
+.sc-card > .sc-note { padding-inline: 0; }
+.sc-card > .sc-note b { color: var(--text); font-weight: 700; }

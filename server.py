@@ -1128,40 +1128,83 @@ def _startsit_comparison(req, user, scoring):
 _LOGGED_COMPARISONS = set()
 
 
+def _log_startsit(user, result, scoring, roster=None):
+    """Record one comparison in the user's track record, at most once per player set, week and scoring format.
+
+    db.log_predictions has no de-duplication of its own, so this checks first: against the database when
+    db.comparison_logged exists (it survives deploys), and always against this process's own set.
+    `roster` ({player_id: My Team row}): the comparison is stored the way the page showed it, so the stored
+    projection is My Team's and the one START is the pick the card named (decision.pick, else the recommended player)."""
+    if not user or any(p.get("hypothetical") for p in result["players"]):
+        return False
+    schedule = load_bundle()["schedule"]
+    active_week = waivers_layer.target_week(schedule)
+    loggable = [
+        {**p, "season": result["season"]}
+        for p in result["players"]
+        if "error" not in p and p.get("tier") and p.get("actual_opponent")
+        and active_week is not None and p.get("week") == active_week
+        and not locks.is_locked(schedule, p.get("recent_team"), active_week)
+    ]
+    if roster is not None:
+        pick = (result.get("decision") or {}).get("pick") or next((p["player_id"] for p in loggable if p.get("recommended")), None)
+        for p in loggable:
+            row = roster.get(p.get("player_id")) or {}
+            if row.get("PROJ") is not None:
+                p["PROJ"] = row["PROJ"]
+            if pick is not None:
+                p["tier"] = "START" if p.get("player_id") == pick else ("FLEX" if p.get("tier") == "START" else p["tier"])
+    key = (user["id"], result["season"], active_week, json.dumps(scoring, sort_keys=True, default=str),
+           tuple(sorted(str(p.get("player_id")) for p in loggable)))
+    if not loggable or key in _LOGGED_COMPARISONS:
+        return False
+    if len(_LOGGED_COMPARISONS) > 5000:
+        _LOGGED_COMPARISONS.clear()
+    _LOGGED_COMPARISONS.add(key)
+    seen = getattr(db, "comparison_logged", None)
+    if seen and seen(user["id"], result["season"], active_week, [p["player_id"] for p in loggable], scoring):
+        return False
+    db.log_predictions(user["id"], loggable, scoring=scoring)
+    return True
+
+
 @app.post("/api/startsit")
 def api_startsit(req: StartSitRequest, user=Depends(current_user)):
     _check_startsit_size(req)
     scoring = _effective_scoring(req.scoring, user)
     result = _startsit_comparison(req, user, scoring)
 
-    # Track record: only for a signed-in user (nothing to attach an
-    # anonymous comparison to), and only players this actually has a real
-    # tier + a real upcoming week for — see engine/db.py's log_predictions
-    # docstring for why this is graded later, not right now.
-    if user and req.track and not any(p.get("hypothetical") for p in result["players"]):
+    # Track record: only for a signed-in user (nothing to attach an anonymous comparison to), and only players this
+    # has a real tier + a real upcoming week for. Graded later, not right now (see engine/db.py log_predictions).
+    # The page sends track:false for the comparisons it runs by itself and logs the one the user settles on through
+    # /api/startsit/track instead.
+    if user and req.track:
         try:
-            schedule = load_bundle()["schedule"]
-            active_week = waivers_layer.target_week(schedule)
-            loggable = [
-                {**p, "season": result["season"]}
-                for p in result["players"]
-                if "error" not in p and p.get("tier") and p.get("actual_opponent")
-                and active_week is not None and p.get("week") == active_week
-                and not locks.is_locked(schedule, p.get("recent_team"), active_week)
-            ]
-            # db.log_predictions has no de-duplication (every call inserts a fresh group), so the same comparison for the
-            # same week is logged once per process: repeated taps cannot pile up copies of one pick in the track record.
-            key = (user["id"], result["season"], active_week, json.dumps(scoring, sort_keys=True, default=str),
-                   tuple(sorted(str(p.get("player_id")) for p in loggable)))
-            if loggable and key not in _LOGGED_COMPARISONS:
-                if len(_LOGGED_COMPARISONS) > 5000:
-                    _LOGGED_COMPARISONS.clear()
-                _LOGGED_COMPARISONS.add(key)
-                db.log_predictions(user["id"], loggable, scoring=scoring)
+            _log_startsit(user, result, scoring)
         except Exception as e:
             print(f"[track-record] failed to log start/sit predictions: {e}")
 
     return _clean(result)
+
+
+@app.post("/api/startsit/track")
+def api_startsit_track(req: StartSitRequest, user=Depends(require_user)):
+    """The user settled on this comparison (the result stayed on screen, or they opened its details): put it in the
+    track record. The numbers are recomputed here, never taken from the page, and match what the card showed."""
+    _check_startsit_size(req)
+    scoring = _effective_scoring(req.scoring, user)
+    result = _startsit_comparison(req, user, scoring)
+    roster = None
+    try:
+        _, mine = _load_my_team(user, req.week, scoring)
+        roster = {p["player_id"]: p for p in mine["my_team"]["players"] if not p.get("empty")}
+    except Exception as e:
+        print(f"[track-record] My Team numbers unavailable, using the model's: {type(e).__name__}")
+    try:
+        return {"logged": _log_startsit(user, result, scoring, roster)}
+    except Exception as e:
+        print(f"[track-record] failed to log start/sit predictions: {e}")
+        return {"logged": False}
 
 
 @app.post("/api/startsit/analysis")

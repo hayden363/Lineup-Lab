@@ -160,8 +160,14 @@
   if (typeof document === "undefined" || typeof window === "undefined" || !window.document.getElementById) return;
 
   // -------------------------------------------------------------- browser ----
+  // Name, team, injury tag on one line. In the narrow phone cards a long name (or one with an injury tag) has a short form
+  // ("B. Young") that takes over when the card is too narrow for the full name.
   function nameLine(s) {
-    return typeof window.playerNameHtml === "function" ? window.playerNameHtml(s) : '<span class="pn-line"><span class="pn-name">' + esc(s.name) + "</span>" + (s.recent_team ? '<span class="pn-team">' + esc(s.recent_team) + "</span>" : "") + "</span>";
+    var parts = String(s.name || "").trim().split(/\s+/), short = parts.length > 1 ? parts[0].charAt(0) + ". " + parts.slice(1).join(" ") : s.name;
+    var flagged = !!(s.injury_status && !/^healthy$/i.test(s.injury_status)) || String(s.name || "").length > 13;
+    var team = s.recent_team ? '<span class="pn-team" data-team-page="' + esc(s.recent_team) + '" role="link" tabindex="0">' + esc(s.recent_team) + "</span>" : "";
+    var flags = typeof window.statusFlagsHtml === "function" ? window.statusFlagsHtml(s.player_obj || s) : "";
+    return '<span class="pn-line' + (flagged ? " tight" : "") + '"><span class="pn-name"><span class="n-full">' + esc(s.name) + '</span><span class="n-short" aria-hidden="true">' + esc(short) + "</span></span>" + team + flags + "</span>";
   }
   function face(s) { return '<img class="sc-face" ' + (window.headshotAttrs ? window.headshotAttrs({ headshot_url: s.headshot_url, player_display_name: s.name }) : "") + ' alt="">'; }
   function gameText(s) {
@@ -171,11 +177,16 @@
     return (when ? when + " " : "") + (s.home === false ? "@" : "vs") + " " + s.opponent;
   }
 
+  // The matchup and injury notes, full width under the reasons, each starting with the player's last name.
+  function cardNote(s) {
+    return [s.mnote, s.inote].filter(Boolean).map(function (t) { return '<p class="sc-note"><b>' + esc(lastName(s.name)) + ":</b> " + esc(t) + "</p>"; }).join("");
+  }
+
   function sideHtml(s, role, i) {
     return '<div class="sc-side ' + role + '" data-pid="' + esc(s.id) + '">' +
       (role === "start" ? '<span class="sc-tag">START</span>' : role === "sit" ? '<span class="sc-tag">SIT</span>' : "") + face(s) +
       '<div class="sc-who">' + nameLine(s) + '<span class="sc-game">' + esc(gameText(s)) + "</span></div>" +
-      '<div class="sc-big"><b>' + d1(s.proj) + "</b><small>projected</small></div>" + notesHtml(s) + "</div>";
+      '<div class="sc-big"><b>' + d1(s.proj) + "</b><small>projected</small></div></div>";
   }
 
   // opts: {kind, kicker, sides: [raw players, the pick first], pct, gain, actionHtml, detailsHtml, headline}
@@ -194,6 +205,7 @@
       '<p class="sc-sure">' + esc(opts.sure || sureLine(a, b, opts.pct, gain)) + "</p>" +
       '<div class="sc-vs">' + sideHtml(a, "start") + '<span class="sc-vsbadge">VS</span>' + sides.slice(1).map(function (s) { return sideHtml(s, "sit"); }).join("") + "</div>" +
       (why.why.length ? '<ul class="sc-why">' + why.why.map(function (t) { return "<li>" + esc(t) + "</li>"; }).join("") + "</ul>" : "") +
+      sides.map(cardNote).join("") +
       (why.whyNot ? '<p class="sc-whynot"><b>Why you might not:</b> ' + esc(why.whyNot) + "</p>" : "") +
       table + (opts.actionHtml ? '<div class="sc-actions">' + opts.actionHtml + "</div>" : "") +
       (opts.detailsHtml ? '<details class="sc-more"><summary>See the details</summary><div class="sc-more-body">' + opts.detailsHtml + "</div></details>" : "") +

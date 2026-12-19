@@ -261,11 +261,65 @@ class OneSetOfNumbers(unittest.TestCase):
 
 
 class TrackRecordGuard(unittest.TestCase):
-    def test_automatic_comparisons_are_not_logged_and_repeats_are_deduped(self):
+    def setUp(self):
+        import server
+        from unittest import mock
+        self.server, self.mock = server, mock
+        server._LOGGED_COMPARISONS.clear()
+        self.user = {"id": 9, "username": "t"}
+        base = {"week": 15, "actual_opponent": "X", "season": 2026}
+        # the model's own copy: Goff 14.6 is START with the higher model PROJ than My Team shows for Young
+        self.result = {"season": 2026, "decision": {"pick": "Y", "over": "G"}, "players": [
+            dict(base, player_id="Y", recent_team="CAR", tier="FLEX", PROJ=17.47, recommended=False),
+            dict(base, player_id="G", recent_team="DET", tier="START", PROJ=14.64, recommended=True)]}
+        self.roster = {"p": {"my_team": {"players": [{"player_id": "Y", "PROJ": 19.0}, {"player_id": "G", "PROJ": 14.4}]}}}
+
+    def call(self, log, comparison_logged=None):
+        s, m = self.server, self.mock
+        req = s.StartSitRequest(player_ids=["Y", "G"], week=15)
+        patches = [m.patch.object(s, "_effective_scoring", return_value=None), m.patch.object(s, "_startsit_comparison", return_value=self.result),
+                   m.patch.object(s, "_load_my_team", return_value=(None, self.roster["p"])), m.patch.object(s, "load_bundle", return_value={"schedule": []}),
+                   m.patch.object(s.waivers_layer, "target_week", return_value=15), m.patch.object(s.locks, "is_locked", return_value=False),
+                   m.patch.object(s.db, "log_predictions", log)]
+        if comparison_logged is not None:
+            patches.append(m.patch.object(s.db, "comparison_logged", comparison_logged, create=True))
+        for pt in patches:
+            pt.start()
+        try:
+            return s.api_startsit_track(req, user=self.user)
+        finally:
+            for pt in patches:
+                pt.stop()
+
+    def test_stored_pick_and_projection_are_the_ones_the_card_showed(self):
+        log = self.mock.MagicMock()
+        self.assertEqual(self.call(log), {"logged": True})
+        stored = {p["player_id"]: p for p in log.call_args.args[1]}
+        self.assertEqual(stored["Y"]["PROJ"], 19.0)            # My Team's number, not the model's 17.47
+        self.assertEqual(stored["G"]["PROJ"], 14.4)
+        self.assertEqual(stored["Y"]["tier"], "START")           # the card named Young; the model had called Goff START
+        self.assertNotEqual(stored["G"]["tier"], "START")
+
+    def test_same_pair_is_logged_once_per_week_and_scoring(self):
+        log = self.mock.MagicMock()
+        self.call(log)
+        self.assertEqual(self.call(log), {"logged": False})
+        log.assert_called_once()
+
+    def test_database_dedupe_survives_a_restart(self):
+        log = self.mock.MagicMock()
+        seen = self.mock.MagicMock(return_value=True)           # db.comparison_logged says it is already there
+        self.assertEqual(self.call(log, comparison_logged=seen), {"logged": False})
+        log.assert_not_called()
+        self.assertEqual(seen.call_args.args[:3], (9, 2026, 15))
+
+    def test_page_tracks_only_what_the_user_settles_on(self):
         js, srv = read("static/app.js"), read("server.py")
         self.assertIn("scoring: scoringDict(), track: false", js)
+        self.assertIn('"/api/startsit/track"', js)
+        self.assertIn("setTimeout(send, 5000)", js)
+        self.assertIn('addEventListener("toggle"', js)
         self.assertIn("req.track", srv)
-        self.assertIn("_LOGGED_COMPARISONS", srv)
 
 
 if __name__ == "__main__":

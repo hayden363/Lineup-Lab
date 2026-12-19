@@ -3211,6 +3211,23 @@ async function ssLoadWriteUp(body) {
 }
 
 let compareVersion = 0;
+// A comparison counts toward the track record only once the user has settled on it: the result stays on screen for
+// 5 seconds, or they open its details. The server recomputes it and logs each distinct pair once per week.
+let trackTimer = null;
+function watchComparison(request, body) {
+  clearTimeout(trackTimer);
+  let sent = false;
+  const send = () => {
+    if (sent || request !== compareVersion) return;
+    sent = true;
+    clearTimeout(trackTimer);
+    const {track: _t, ...rest} = body;
+    api("/api/startsit/track", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(rest) })
+      .then((r) => { if (r && r.logged) loadTrackRecord(); }).catch(() => {});
+  };
+  trackTimer = setTimeout(send, 5000);
+  $("#startsit-results").querySelectorAll("details.sc-more").forEach((d) => d.addEventListener("toggle", () => { if (d.open) send(); }));
+}
 async function runStartSit(scroll) {
   if (state.startsit.length < 2) return;
   const request = ++compareVersion;
@@ -3291,7 +3308,7 @@ async function runStartSit(scroll) {
     // This comparison just logged fresh predictions server-side (see
     // /api/startsit) — refresh so "N pending" reflects them right away,
     // rather than waiting for the next tab visit.
-    loadTrackRecord();
+    watchComparison(request, body);
   } catch (e) {
     if (request !== compareVersion) return;
     results.replaceChildren(retryBox(e.message, runStartSit));

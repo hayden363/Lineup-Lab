@@ -98,7 +98,7 @@
         if (img.complete && img.naturalWidth === 0 && img.src) { if (!fallback(img)) settle(img); }
       });
       timer = setTimeout(function () {                     // a slow or dead image never holds the card back for long
-        imgs.forEach(function (img) { if (!img.__lcDone) { fallback(img); settle(img); } });
+        imgs.forEach(function (img) { if (!img.__lcDone) { if (img.dataset && img.src) img.dataset.late = img.src; fallback(img); settle(img); } });
         done();
       }, timeoutMs == null ? 3500 : timeoutMs);
     });
@@ -364,6 +364,12 @@
     host.style.minHeight = "";
     host.replaceChildren(el);
     lab.intro[key] = true;
+    // A photo that was only slow (not broken) gets its real face back once it arrives, instead of initials for good.
+    el.querySelectorAll("img[data-late]").forEach(function (img) {
+      var real = img.dataset.late, probe = new Image();
+      probe.onload = function () { img.src = real; };
+      probe.src = real;
+    });
     paintTough();
     if (lab.refocus) { lab.refocus = false; var b = el.querySelector("#adv-run"); if (b) b.focus({ preventScroll: true }); }
     requestAnimationFrame(function () { lab.lastH = host.offsetHeight || lab.lastH; });
