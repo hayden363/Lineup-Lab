@@ -218,6 +218,42 @@ local shownChoices: { [string]: boolean } = {}
 -- Challenge results wait here for a quiet moment, so one that arrives during
 -- a match isn't closed by the Hub reopening when the match ends.
 local pendingResults: { Types.ChallengeResult } = {}
+
+-- Every result that earned something (stars, coins, packs, a reward pick or a
+-- chapter) is kept until it has been shown, however many pile up. Only plain
+-- "not this time" results are merged or dropped, so a long Gauntlet run or a
+-- burst of results during a match never loses a reward screen.
+local MAX_PENDING_RESULTS = 30
+
+local function earnedSomething(result: Types.ChallengeResult): boolean
+	return result.completed
+		or result.chapterMastered
+		or result.choiceId ~= nil
+		or (typeof(result.coins) == "number" and result.coins > 0)
+		or (typeof(result.packs) == "table" and #result.packs > 0)
+		or (typeof(result.newStars) == "table" and #result.newStars > 0)
+end
+
+local function queueResult(result: Types.ChallengeResult)
+	if not earnedSomething(result) then
+		-- a newer miss on the same challenge replaces the older miss
+		for i, queued in pendingResults do
+			if queued.challengeId == result.challengeId and not earnedSomething(queued) then
+				pendingResults[i] = result
+				return
+			end
+		end
+	end
+	table.insert(pendingResults, result)
+	if #pendingResults > MAX_PENDING_RESULTS then
+		for i, queued in pendingResults do
+			if not earnedSomething(queued) then
+				table.remove(pendingResults, i)
+				break
+			end
+		end
+	end
+end
 -- Mastery upgrades the server sent, waiting for a quiet moment
 local pendingMastery: { { playId: string, newTier: number, boostLabel: string?, traitName: string? } } = {}
 
@@ -318,9 +354,7 @@ ClientState.onChallengeResult(function(result: Types.ChallengeResult)
 		Toast.show(gui, if result.completed then "Challenge complete!" else "Not this time", "info")
 		return
 	end
-	if #pendingResults < 5 then
-		table.insert(pendingResults, result)
-	end
+	queueResult(result)
 	checkQueue()
 end)
 

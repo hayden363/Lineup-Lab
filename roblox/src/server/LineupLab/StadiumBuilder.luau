@@ -18,8 +18,14 @@
 --       parked cars, cones and a graffiti banner.
 --
 -- The field itself is never moved, resized or changed: everything is built in
--- the field's local frame and parented to a separate model, "LineupLabStadium",
--- in Workspace. A rebuild replaces the previous model.
+-- the field's local frame and parented to a separate model in Workspace:
+-- "LineupLabStadium" for Grand and "LineupLabStadiumLot" for Lot. A rebuild
+-- replaces only the model of the same style, so both can stand at once.
+--
+-- The Lot gets its own field so a Play a Friend game never takes over the
+-- main stadium: findLotField(mainField) returns a part with attribute
+-- LineupLabLotField = true (place one by hand to choose where it goes), or
+-- makes a copy of the main field off to one side.
 --
 -- For the cutscene system the model holds two invisible parts:
 --   WalkOutStart: the tunnel mouth (Grand) or the gate (Lot), facing the field.
@@ -44,7 +50,8 @@ export type BuildOptions = {
 	seed: number?,
 }
 
-local MODEL_NAME = "LineupLabStadium"
+local MODEL_NAMES = { Grand = "LineupLabStadium", Lot = "LineupLabStadiumLot" }
+local LOT_FIELD_NAME = "LineupLabLotField"
 local FIELD_NAMES: { [string]: boolean } = { Field = true, FootballField = true, Pitch = true }
 
 local BLACK = Color3.new(0, 0, 0)
@@ -1728,7 +1735,8 @@ function StadiumBuilder.findField(): BasePart?
 	local best: BasePart? = nil
 	local bestArea = -1
 	for _, inst in Workspace:GetDescendants() do
-		if inst:IsA("BasePart") then
+		-- never pick the Lot's copy of the field (or anything inside it)
+		if inst:IsA("BasePart") and not inst:FindFirstAncestor(LOT_FIELD_NAME) and inst.Name ~= LOT_FIELD_NAME then
 			if inst:GetAttribute("LineupLabField") == true then
 				return inst
 			end
@@ -1761,8 +1769,9 @@ function StadiumBuilder.build(field: BasePart, style: Style, options: BuildOptio
 		then makeCtx(field, math.max(16, width * 0.12), math.max(14, length * 0.05), options, 2026)
 		else makeCtx(field, math.max(10, width * 0.08), math.max(10, length * 0.04), options, 77)
 
+	local modelName = MODEL_NAMES[style]
 	local model = Instance.new("Model")
-	model.Name = MODEL_NAME
+	model.Name = modelName
 	model:SetAttribute("Style", style)
 	model:SetAttribute("FieldLength", length)
 	model:SetAttribute("FieldWidth", width)
@@ -1780,12 +1789,67 @@ function StadiumBuilder.build(field: BasePart, style: Style, options: BuildOptio
 		model.PrimaryPart = start
 	end
 	for _, child in Workspace:GetChildren() do
-		if child.Name == MODEL_NAME then
+		if child.Name == modelName then
 			child:Destroy()
 		end
 	end
 	model.Parent = Workspace
 	return model
+end
+
+-- The name of the model build() makes for `style`.
+function StadiumBuilder.modelName(style: Style): string
+	return MODEL_NAMES[style]
+end
+
+-- The field the Lot is built around. Uses a part with attribute
+-- LineupLabLotField = true if there is one; otherwise copies the main field
+-- (its look, not its scripts) far enough to one side that the two stadiums
+-- never overlap, and reuses that copy from then on.
+function StadiumBuilder.findLotField(mainField: BasePart): BasePart
+	for _, inst in Workspace:GetDescendants() do
+		if inst:IsA("BasePart") and inst:GetAttribute("LineupLabLotField") == true then
+			return inst
+		end
+	end
+
+	local size = mainField.Size
+	local length = math.max(size.X, size.Z)
+	local width = math.min(size.X, size.Z)
+	-- along the field's width, past the Grand bowl, its light towers and the
+	-- Lot's own bleachers and car park
+	local offset = (length + width) * 1.5
+	local across = if size.Z > size.X then Vector3.xAxis else Vector3.zAxis
+	local cf = mainField.CFrame * CFrame.new(across * offset)
+
+	local copy: BasePart
+	local okClone, cloned = pcall(function()
+		return mainField:Clone()
+	end)
+	if okClone and cloned then
+		copy = cloned
+		for _, inst in copy:GetDescendants() do
+			if inst:IsA("LuaSourceContainer") then
+				inst:Destroy()
+			end
+		end
+	else
+		-- the field isn't Archivable: make a plain part that looks the same
+		local part = Instance.new("Part")
+		part.Size = size
+		part.Color = mainField.Color
+		part.Material = mainField.Material
+		part.TopSurface = Enum.SurfaceType.Smooth
+		part.BottomSurface = Enum.SurfaceType.Smooth
+		copy = part
+	end
+	copy.Name = LOT_FIELD_NAME
+	copy:SetAttribute("LineupLabField", nil)
+	copy:SetAttribute("LineupLabLotField", true)
+	copy.Anchored = true
+	copy.CFrame = cf
+	copy.Parent = Workspace
+	return copy
 end
 
 -- Updates every scoreboard in a built stadium.

@@ -1292,22 +1292,34 @@ return function(root: Frame, params: any?): () -> ()
 				card.Parent = grid
 				cards[def.id] = card
 				local hit = PlayCard.button(card)
-				-- "i" opens the detail sheet (Mastery) without toggling the card
+				-- "i" opens the detail sheet (Mastery) without toggling the card.
+				-- The dot stays 26 px, but the tap area is 44 px so it is easy to
+				-- hit on a phone.
 				local infoButton = Kit.new("TextButton", {
 					Name = "Info",
 					AnchorPoint = Vector2.new(0.5, 0.5),
 					Position = UDim2.new(0, 10, 0, 10),
-					Size = UDim2.fromOffset(26, 26),
+					Size = UDim2.fromOffset(44, 44),
 					AutoButtonColor = false,
-					BackgroundColor3 = Theme.Color.Background,
-					BackgroundTransparency = 0.1,
-					Text = "i",
-					FontFace = Theme.Font.Display,
-					TextColor3 = Theme.Color.Text,
-					TextSize = 16,
+					BackgroundTransparency = 1,
+					Text = "",
 					ZIndex = 62,
 					Parent = card,
-				}, { roundAll(), Kit.stroke(Theme.Color.White, 1.5, 0.35) }) :: TextButton
+				}, {
+					Kit.new("TextLabel", {
+						Name = "Dot",
+						AnchorPoint = Vector2.new(0.5, 0.5),
+						Position = UDim2.fromScale(0.5, 0.5),
+						Size = UDim2.fromOffset(26, 26),
+						BackgroundColor3 = Theme.Color.Background,
+						BackgroundTransparency = 0.1,
+						Text = "i",
+						FontFace = Theme.Font.Display,
+						TextColor3 = Theme.Color.Text,
+						TextSize = 16,
+						ZIndex = 62,
+					}, { roundAll(), Kit.stroke(Theme.Color.White, 1.5, 0.35) }),
+				}) :: TextButton
 				Kit.pressable(infoButton, 0.85)
 				infoButton.Activated:Connect(function()
 					openDetail(def)

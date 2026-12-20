@@ -119,8 +119,10 @@ GameModes.onSeason = function(player)
 end
 
 GameModes.onVersus = function(player, friend)
-	GameModes.ensureStadium("Lot") -- the smaller stadium, same field
-	-- start the old game's 1v1 match for `player` and `friend` here
+	local lot = GameModes.ensureStadium("Lot") -- the smaller stadium, its own field
+	-- start the old game's 1v1 match for `player` and `friend` here, on the
+	-- Lot's field (the WalkOutStart and WalkOutEnd parts inside `lot` show
+	-- where it is)
 end
 ```
 
@@ -239,6 +241,12 @@ workspace.Field:SetAttribute("LineupLabField", true)
 
 Without the attribute, the builder uses the biggest part named `Field`,
 `FootballField` or `Pitch`.
+
+The Lot (Play a Friend) has its own field, so a 1v1 never takes over the big
+stadium. By default it copies your field and puts the copy well off to one
+side. To choose the spot yourself, place a field-sized part where you want it
+and give it the Boolean attribute `LineupLabLotField`, ticked. If your 1v1
+code moves players or the ball, use that field for Play a Friend games.
 
 ## 6. Wire the gameplay in (client)
 

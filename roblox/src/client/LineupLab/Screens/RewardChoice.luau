@@ -116,12 +116,20 @@ return function(root: Frame, params: any?): () -> ()
 	end
 	local pending: Types.PendingChoice = choice
 
-	-- Option cards side by side
-	local row = frame({
+	-- Option cards side by side. On narrow phones three cards side by side
+	-- would be tiny, so the row scrolls sideways and each card stays big
+	-- enough to read (see sizeItems below).
+	local row = Kit.new("ScrollingFrame", {
 		Name = "Options",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, inset + 92),
 		Size = UDim2.new(0.92, 0, 1, -(inset + 92) - 92),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		ScrollBarThickness = 0,
+		ElasticBehavior = Enum.ElasticBehavior.WhenScrollable,
+		CanvasSize = UDim2.new(0, 0, 0, 0),
 		Parent = stage,
 	}, {
 		Kit.new("UIListLayout", {
@@ -131,7 +139,8 @@ return function(root: Frame, params: any?): () -> ()
 			Padding = UDim.new(0, 18),
 			SortOrder = Enum.SortOrder.LayoutOrder,
 		}),
-	})
+		Kit.new("UIPadding", { Name = "Pad" }),
+	}) :: ScrollingFrame
 
 	local profile = ClientState.get()
 	local selectedId: string? = nil
@@ -156,6 +165,9 @@ return function(root: Frame, params: any?): () -> ()
 		Parent = stage,
 	})
 
+	-- defined once the cards and the row's sizing exist (below)
+	local centreOn: (id: string) -> ()
+
 	local function pick(id: string)
 		if claiming then
 			return
@@ -171,6 +183,7 @@ return function(root: Frame, params: any?): () -> ()
 		Kit.setEnabled(confirm, true)
 		Kit.pop(confirm)
 		errorLabel.Text = ""
+		centreOn(id)
 	end
 
 	for i, playId in pending.options do
@@ -210,25 +223,72 @@ return function(root: Frame, params: any?): () -> ()
 		end
 	end
 
+	-- Cards narrower than this are hard to read and tap, so below it the row
+	-- scrolls instead of shrinking the cards further.
+	local MIN_CARD_WIDTH = 132
+	local scrolls = false
 	local function sizeItems()
 		local h = row.AbsoluteSize.Y
 		local w = row.AbsoluteSize.X
+		if w <= 0 or h <= 0 then
+			return
+		end
 		local count = math.max(1, #options)
 		-- tighter gaps on narrow phones so the cards stay as big as possible
-		local gap = if w < 420 then 8 else 18
+		local gap = if w < 420 then 10 else 18
 		local layout = row:FindFirstChildOfClass("UIListLayout")
-		if layout then
-			layout.Padding = UDim.new(0, gap)
-		end
+		local pad = row:FindFirstChild("Pad") :: UIPadding?
 		local byHeight = h * 0.86 * Theme.CardAspect
 		local byWidth = (w - gap * (count - 1)) / count
 		local itemWidth = math.floor(math.min(byHeight, byWidth))
+		scrolls = count > 1 and itemWidth < MIN_CARD_WIDTH and byHeight > itemWidth
+		local edge = 0
+		if scrolls then
+			-- each card takes most of the width, and the next one peeks in from
+			-- the side so it is clear there is more to see
+			itemWidth = math.floor(math.min(byHeight, w * 0.62))
+			edge = math.floor((w - itemWidth) / 2)
+		end
+		if layout then
+			layout.Padding = UDim.new(0, gap)
+			layout.HorizontalAlignment = if scrolls
+				then Enum.HorizontalAlignment.Left
+				else Enum.HorizontalAlignment.Center
+		end
+		if pad then
+			pad.PaddingLeft = UDim.new(0, edge)
+			pad.PaddingRight = UDim.new(0, edge)
+		end
 		for _, option in options do
 			option.item.Size = UDim2.new(0, itemWidth, 1, 0)
+		end
+		local total = edge * 2 + itemWidth * count + gap * (count - 1)
+		row.CanvasSize = if scrolls then UDim2.fromOffset(total, 0) else UDim2.new(0, 0, 0, 0)
+		row.ScrollingEnabled = scrolls
+		if not scrolls then
+			row.CanvasPosition = Vector2.zero
 		end
 	end
 	row:GetPropertyChangedSignal("AbsoluteSize"):Connect(sizeItems)
 	sizeItems()
+
+	-- On a scrolling row, picking a card glides it to the middle.
+	centreOn = function(id: string)
+		if not scrolls then
+			return
+		end
+		for _, option in options do
+			if option.id == id then
+				local itemX = option.item.AbsolutePosition.X - row.AbsolutePosition.X + row.CanvasPosition.X
+				local target = itemX + option.item.AbsoluteSize.X / 2 - row.AbsoluteSize.X / 2
+				local maxX = math.max(0, row.AbsoluteCanvasSize.X - row.AbsoluteSize.X)
+				Kit.tween(row, Theme.Motion.Release, {
+					CanvasPosition = Vector2.new(math.clamp(target, 0, maxX), 0),
+				})
+				return
+			end
+		end
+	end
 
 	local function celebrate(id: string)
 		for _, option in options do

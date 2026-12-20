@@ -338,9 +338,22 @@ local function moveToWalkOut(player: Player, stadium: Model)
 	end
 end
 
+-- The stadium the panel last built, else whichever one is standing.
+local lastStadium: Model? = nil
+local STADIUM_MODELS = { "LineupLabStadium", "LineupLabStadiumLot" }
+
 local function currentStadium(): Model?
-	local model = Workspace:FindFirstChild("LineupLabStadium")
-	return if model and model:IsA("Model") then model else nil
+	local last = lastStadium
+	if last and last.Parent then
+		return last
+	end
+	for _, name in STADIUM_MODELS do
+		local model = Workspace:FindFirstChild(name)
+		if model and model:IsA("Model") then
+			return model
+		end
+	end
+	return nil
 end
 
 -- Commands ----------------------------------------------------------------
@@ -562,6 +575,7 @@ commands.stadium = function(player, args)
 	if not stadium then
 		return refuse("The stadium couldn't be built. Check the Output window.")
 	end
+	lastStadium = stadium
 	if bool(args, "teleport") ~= false then
 		moveToWalkOut(player, stadium)
 	end
@@ -589,16 +603,18 @@ commands.lights = function(_player, _args)
 end
 
 commands.clearStadium = function(_player, _args)
-	local stadium = currentStadium()
-	local field = Workspace:FindFirstChild(DEMO_FIELD)
-	if not stadium and not field then
+	-- both stadiums, the Lot's copy of the field and the demo field
+	local removed = 0
+	for _, name in { "LineupLabStadium", "LineupLabStadiumLot", "LineupLabLotField", DEMO_FIELD } do
+		local inst = Workspace:FindFirstChild(name)
+		if inst then
+			inst:Destroy()
+			removed += 1
+		end
+	end
+	lastStadium = nil
+	if removed == 0 then
 		return refuse("Nothing to remove.")
-	end
-	if stadium then
-		stadium:Destroy()
-	end
-	if field then
-		field:Destroy()
 	end
 	local restore = restoreLighting
 	if restore then

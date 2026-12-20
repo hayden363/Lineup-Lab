@@ -2,7 +2,8 @@
 -- Starts the two match modes from the menu.
 --
 --   Next Game (mode "Season"): the big "Grand" stadium.
---   Play a Friend (mode "Versus"): the smaller "Lot" stadium, same field.
+--   Play a Friend (mode "Versus"): the smaller "Lot" stadium, same size field.
+--   Each has its own field and model, so both can be in use at once.
 --
 -- GameModes.onSeason and GameModes.onVersus are hooks. Their defaults only
 -- build the stadium and say that match start still needs wiring. Point them
@@ -19,6 +20,7 @@ local Collection = require(script.Parent:WaitForChild("Collection"))
 type StadiumStyle = "Grand" | "Lot"
 type StadiumBuilderModule = {
 	findField: () -> BasePart?,
+	findLotField: (mainField: BasePart) -> BasePart,
 	build: (field: BasePart, style: StadiumStyle) -> Model,
 }
 
@@ -38,8 +40,9 @@ do
 	end
 end
 
-local currentStadium: Model? = nil
-local currentStyle: StadiumStyle? = nil
+-- One stadium per style, each around its own field, so a Play a Friend game
+-- in the Lot never pulls down the Grand stadium (or the other way round).
+local stadiums: { [StadiumStyle]: Model } = {}
 local building = false
 
 -- Each request can rebuild a whole stadium (thousands of parts) and toast a
@@ -51,16 +54,18 @@ Players.PlayerRemoving:Connect(function(player)
 	lastRequest[player] = nil
 end)
 
--- Builds (or reuses) the stadium of `style` around the field. Returns the
--- model, or nil if there is no builder or no field.
+-- Builds (or reuses) the stadium of `style`: Grand around the main field,
+-- Lot around its own field beside it. Returns the model, or nil if there is
+-- no builder or no field.
 function GameModes.ensureStadium(style: StadiumStyle): Model?
 	-- build() yields across frames, so let one build finish before another
 	-- starts (two at once would both end up in Workspace).
 	while building do
 		task.wait(0.1)
 	end
-	if currentStadium and currentStadium.Parent and currentStyle == style then
-		return currentStadium
+	local existing = stadiums[style]
+	if existing and existing.Parent then
+		return existing
 	end
 	local builder = StadiumBuilder
 	if not builder then
@@ -73,17 +78,22 @@ function GameModes.ensureStadium(style: StadiumStyle): Model?
 		warn("[GameModes] no field found for the stadium")
 		return nil
 	end
+	if style == "Lot" then
+		local okLot, lotField = pcall(builder.findLotField, field)
+		if not okLot or not lotField then
+			building = false
+			warn(`[GameModes] couldn't set up the Lot's field: {lotField}`)
+			return nil
+		end
+		field = lotField
+	end
 	local okBuild, model = pcall(builder.build, field, style)
 	building = false
 	if not okBuild or typeof(model) ~= "Instance" then
 		warn(`[GameModes] stadium build failed: {model}`)
 		return nil
 	end
-	if currentStadium and currentStadium ~= model then
-		currentStadium:Destroy()
-	end
-	currentStadium = model
-	currentStyle = style
+	stadiums[style] = model
 	return model
 end
 
