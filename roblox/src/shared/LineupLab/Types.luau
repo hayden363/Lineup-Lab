@@ -1,0 +1,197 @@
+--!strict
+-- Shared types for Lineup Lab's play cards, packs, playbook and Challenges.
+-- Every other module builds on these, so change them with care.
+
+export type PlayType = "Deep" | "Medium" | "Short" | "Run"
+export type Rarity = "Common" | "Uncommon" | "Rare" | "Epic" | "Legendary"
+
+-- One route on a play card. Points are on a small field drawing:
+-- x from -1 (left sideline) to 1 (right sideline), y from 0 (line of
+-- scrimmage) to 1 (deep downfield). Negative y is behind the line.
+export type Route = {
+	points: { Vector2 },
+	primary: boolean?, -- the main read, drawn brighter
+	kind: ("Route" | "Run" | "Block")?,
+}
+
+export type PlayDef = {
+	id: string,
+	name: string,
+	type: PlayType,
+	rarity: Rarity,
+	formation: string, -- shown on the card, e.g. "Shotgun Trips"
+	blurb: string, -- one short line of flavour/advice
+	routes: { Route },
+	signature: boolean?, -- only from a Challenges chapter
+}
+
+-- A play the player owns. Duplicates add XP and level the play up.
+export type OwnedPlay = {
+	count: number,
+	level: number, -- 1 to Plays.MAX_LEVEL
+	xp: number,
+}
+
+export type StarFlags = { clear: boolean, bonus: boolean, mastery: boolean }
+
+export type ChallengeProgress = {
+	stars: StarFlags,
+	attempts: number,
+}
+
+export type ChapterProgress = {
+	bossCleared: boolean,
+	starRewardsClaimed: { [string]: boolean }, -- "6", "12"
+	mastered: boolean,
+}
+
+export type GauntletRun = {
+	active: boolean,
+	wins: number,
+	losses: number,
+	bestWins: number,
+	completed: boolean,
+}
+
+export type PendingChoice = {
+	id: string,
+	source: string, -- e.g. "chapter:grandma" or "gauntlet"
+	options: { string }, -- play ids, choose one
+}
+
+export type PlayerData = {
+	version: number,
+	coins: number,
+	plays: { [string]: OwnedPlay },
+	packs: { [string]: number }, -- unopened packs by pack id
+	playbook: { string }, -- play ids
+	starterGranted: boolean,
+	dailyDriveDay: number, -- UTC day number of the last Daily Drive reward
+	challenges: { [string]: ChallengeProgress },
+	chapters: { [string]: ChapterProgress },
+	gauntlet: GauntletRun,
+	pendingChoices: { PendingChoice },
+}
+
+-- What a player sees when a card comes out of a pack.
+export type PackCard = {
+	playId: string,
+	rarity: Rarity,
+	isNew: boolean,
+	xpGained: number, -- duplicates only
+	leveledUpTo: number?, -- set when this duplicate levelled the play up
+}
+
+export type PackResult = {
+	ok: boolean,
+	error: string?,
+	packId: string?,
+	cards: { PackCard }?,
+}
+
+-- Challenges ------------------------------------------------------------
+
+-- Gameplay events the game reports to the server (see ChallengeService).
+export type GameEventName =
+	"PassComplete" -- value = yards; details.playType
+	| "Rush" -- value = yards; details.playType = "Run"
+	| "Touchdown" -- details.playType
+	| "FirstDown"
+	| "Sack" -- defense got a sack
+	| "Turnover" -- defense forced a turnover
+	| "DefensiveStop" -- opponent drive ended without points
+	| "PointsAllowed" -- value = points
+	| "PlayCalled" -- details.playType, details.playId
+	| "GameEnd" -- details.won, details.margin
+
+export type GameEventDetails = {
+	playType: PlayType?,
+	playId: string?,
+	won: boolean?,
+	margin: number?,
+}
+
+-- A counter a challenge objective checks. Counted per attempt.
+export type Stat =
+	"touchdowns"
+	| "passTouchdowns"
+	| "runTouchdowns"
+	| "completions"
+	| "deepCompletions" -- completed Deep pass plays
+	| "longCompletions" -- completions of 20+ yards
+	| "passYards"
+	| "rushYards"
+	| "firstDowns"
+	| "sacks"
+	| "turnovers"
+	| "stops"
+	| "pointsAllowed" -- objective passes when at or BELOW target
+	| "playsCalled"
+	| "wins"
+	| "margin" -- winning margin of the attempt's game
+
+export type Objective = {
+	text: string, -- shown to the player, e.g. "Complete 2 Deep passes"
+	stat: Stat,
+	target: number,
+	atMost: boolean?, -- pass when stat <= target (e.g. points allowed)
+}
+
+-- How the game should set up the attempt. The game applies these.
+export type Scenario = {
+	kind: "Drive" | "Half" | "Game",
+	startYardLine: number?, -- own yard line, 1 to 99
+	scoreDiff: number?, -- player's score minus opponent's at kickoff
+	clockSeconds: number?,
+	maxPlays: number?,
+	onlyPlayTypes: { PlayType }?, -- restrict the playbook
+	opponentStyle: string?, -- e.g. "BlitzHeavy", "Prevent"
+}
+
+export type ChallengeDef = {
+	id: string,
+	chapterId: string,
+	order: number, -- 1 to 5 challenges, 6 = boss
+	isBoss: boolean,
+	title: string,
+	intro: string, -- the character's line before the attempt
+	scenario: Scenario,
+	clear: Objective, -- 1 star
+	bonus: Objective, -- 2nd star
+	mastery: Objective, -- 3rd star
+	firstClearCoins: number,
+}
+
+export type Character = {
+	id: string,
+	name: string, -- original parody characters only, never a real name
+	title: string, -- e.g. "Retired Lineman, Current Loudmouth"
+	catchphrase: string,
+	colors: { Color3 }, -- 2 colours for their portrait card
+	initials: string,
+}
+
+export type ChapterDef = {
+	id: string,
+	order: number,
+	character: Character,
+	theme: string, -- what the chapter teaches
+	signaturePlayId: string,
+	challenges: { ChallengeDef },
+}
+
+export type ChallengeResult = {
+	challengeId: string,
+	completed: boolean,
+	newStars: { string }, -- "clear" / "bonus" / "mastery" earned this time
+	coins: number,
+	packs: { string },
+	choiceId: string?,
+	chapterMastered: boolean,
+	stats: { [string]: number },
+}
+
+-- What the client gets about its own profile. Same shape as PlayerData.
+export type Profile = PlayerData
+
+return {}
