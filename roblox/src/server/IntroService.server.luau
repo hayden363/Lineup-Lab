@@ -96,6 +96,7 @@ local function markSeen(player: Player)
 end
 
 CutsceneService.collectMarkers()
+CutsceneService.watchStadiumMarkers()
 
 -- The client says "I finished or skipped the intro". It carries no data and
 -- only ever sets one flag once, so a spammed or forged call can't do harm.

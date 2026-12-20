@@ -1,7 +1,8 @@
 --!strict
 -- The cutscene screen layer: film bars, fade to black, title card, subtitles
 -- and a hold-to-skip button. Everything is sized with Scale so it fits phones
--- and monitors alike.
+-- and monitors alike, text sits inside the picture (never under the film
+-- bars), and the bars follow the screen if a phone is turned.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -16,11 +17,17 @@ local CINEMA_ASPECT = 2.39 -- the widescreen shape of most feature films
 local TYPE_SPEED = 0.035 -- seconds per letter for the location caption
 local SKIP_HOLD_SECONDS = 0.8
 local SKIP_ACTION = "LineupLabCinematicSkip"
+-- a subtitle stays up at least long enough to read at a relaxed pace
+local READ_BASE = 1.1
+local READ_PER_LETTER = 0.045
+local ACCENT = Color3.fromRGB(255, 200, 61) -- Lineup Lab gold
 
 local HEAVY = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
 local MEDIUM = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Medium)
 
 local QUICK = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+
+local Quality = require(script.Parent.Quality)
 
 type Elements = {
 	gui: ScreenGui,
@@ -31,8 +38,11 @@ type Elements = {
 	titleScale: UIScale,
 	titleText: TextLabel,
 	titleSub: TextLabel,
+	titleRule: Frame,
+	titleShade: Frame,
 	subtitle: CanvasGroup,
 	subtitleText: TextLabel,
+	subtitleOffset: UIPadding,
 	skip: CanvasGroup,
 	skipButton: TextButton,
 	skipFill: Frame,
@@ -40,12 +50,15 @@ type Elements = {
 	vignetteY: Frame,
 	flash: Frame,
 	location: TextLabel,
+	locationBar: Frame,
 }
 
 local elements: Elements? = nil
 local skipGeneration = 0
 local fadeTarget = 0 -- where the fade is headed: 1 black, 0 clear
 local liveTweens: { [Instance]: Tween } = {}
+local barsOn = false
+local viewportConnection: RBXScriptConnection? = nil
 
 local function tween(instance: Instance, info: TweenInfo, goal: { [string]: any }): Tween
 	local previous = liveTweens[instance]
@@ -147,18 +160,31 @@ local function build(): Elements
 		ZIndex = 9,
 	}, gui) :: Frame
 
-	-- Typed-out caption, top left under the film bar, clear of subtitles
+	-- Typed-out caption, top left under the film bar, clear of subtitles,
+	-- with a thin gold bar in front of it like a broadcast caption
+	local locationBar = make("Frame", {
+		Name = "LocationBar",
+		BackgroundColor3 = ACCENT,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(0.042, BAR_HEIGHT + 0.04),
+		Size = UDim2.new(0, 3, 0.045, 0),
+		ZIndex = 20,
+	}, gui) :: Frame
 	local location = make("TextLabel", {
 		Name = "Location",
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0, 0),
 		Position = UDim2.fromScale(0.05, BAR_HEIGHT + 0.04),
-		Size = UDim2.fromScale(0.5, 0.045),
+		Size = UDim2.fromScale(0.62, 0.045),
 		FontFace = MEDIUM,
 		TextScaled = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextColor3 = Color3.fromRGB(235, 235, 235),
 		TextTransparency = 1,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		TextStrokeTransparency = 1,
 		Text = "",
 		ZIndex = 20,
 	}, gui) :: TextLabel
@@ -172,6 +198,26 @@ local function build(): Elements
 		BackgroundTransparency = 1,
 		ZIndex = 10,
 	}, gui) :: Frame
+
+	-- A soft dark band behind the title so it reads over bright stadium lights
+	local titleShade = make("Frame", {
+		Name = "TitleShade",
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.46),
+		Size = UDim2.fromScale(1, 0.42),
+		ZIndex = 19,
+	}, gui) :: Frame
+	make("UIGradient", {
+		Rotation = 90,
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.5, 0.55),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, titleShade)
 
 	-- Title card
 	local title = make("CanvasGroup", {
@@ -203,14 +249,14 @@ local function build(): Elements
 	}, title) :: TextLabel
 	make("UITextSizeConstraint", { MaxTextSize = 110, MinTextSize = 28 }, titleText)
 	make("UIStroke", { Thickness = 2, Transparency = 0.55, Color = Color3.new(0, 0, 0) }, titleText)
-	make("Frame", {
+	local titleRule = make("Frame", {
 		Name = "Rule",
-		BackgroundColor3 = Color3.new(1, 1, 1),
-		BackgroundTransparency = 0.3,
+		BackgroundColor3 = ACCENT,
+		BackgroundTransparency = 0.15,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(0.28, 0.012),
 		LayoutOrder = 2,
-	}, title)
+	}, title) :: Frame
 	local titleSub = make("TextLabel", {
 		Name = "Sub",
 		BackgroundTransparency = 1,
@@ -229,18 +275,38 @@ local function build(): Elements
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.fromScale(0.5, 1 - BAR_HEIGHT - 0.03),
-		Size = UDim2.fromScale(0.7, 0.07),
+		Size = UDim2.fromScale(0.8, 0.09),
 		GroupTransparency = 1,
 		ZIndex = 20,
 	}, gui) :: CanvasGroup
+	local subtitleShade = make("Frame", {
+		Name = "Shade",
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+	}, subtitle) :: Frame
+	make("UIGradient", {
+		Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 1),
+			NumberSequenceKeypoint.new(0.2, 0.6),
+			NumberSequenceKeypoint.new(0.8, 0.6),
+			NumberSequenceKeypoint.new(1, 1),
+		}),
+	}, subtitleShade)
+	-- slides the line up a few pixels as it appears
+	local subtitleOffset = make("UIPadding", { PaddingTop = UDim.new(0, 6) }, subtitle) :: UIPadding
 	local subtitleText = make("TextLabel", {
 		Name = "Text",
 		BackgroundTransparency = 1,
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.92, 0.84),
 		FontFace = MEDIUM,
 		TextScaled = true,
 		TextColor3 = Color3.new(1, 1, 1),
 		Text = "",
+		ZIndex = 2,
 	}, subtitle) :: TextLabel
 	make("UITextSizeConstraint", { MaxTextSize = 30, MinTextSize = 14 }, subtitleText)
 	make("UIStroke", { Thickness = 1.5, Transparency = 0.4, Color = Color3.new(0, 0, 0) }, subtitleText)
@@ -294,8 +360,11 @@ local function build(): Elements
 		titleScale = titleScale,
 		titleText = titleText,
 		titleSub = titleSub,
+		titleRule = titleRule,
+		titleShade = titleShade,
 		subtitle = subtitle,
 		subtitleText = subtitleText,
+		subtitleOffset = subtitleOffset,
 		skip = skip,
 		skipButton = skipButton,
 		skipFill = skipFill,
@@ -303,6 +372,7 @@ local function build(): Elements
 		vignetteY = vignetteY,
 		flash = flash,
 		location = location,
+		locationBar = locationBar,
 	}
 end
 
@@ -346,16 +416,45 @@ function Overlay.fade(to: number, time: number): number
 	return time
 end
 
+-- Puts captions just inside the picture for bars of `height`.
+local function placeForBars(e: Elements, height: number)
+	e.subtitle.Position = UDim2.fromScale(0.5, 1 - height - 0.03)
+	e.location.Position = UDim2.fromScale(0.05, height + 0.04)
+	e.locationBar.Position = UDim2.fromScale(0.042, height + 0.04)
+	e.skip.Position = UDim2.fromScale(0.97, 1 - height / 2)
+	e.skip.Size = UDim2.fromScale(0.5, height * 0.62)
+end
+
+local function watchViewport(on: boolean)
+	if viewportConnection then
+		viewportConnection:Disconnect()
+		viewportConnection = nil
+	end
+	if not on then
+		return
+	end
+	-- a phone turned mid-cutscene keeps a proper film frame
+	viewportConnection = workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+		local e = elements
+		if not e or not barsOn then
+			return
+		end
+		local height = barHeight()
+		placeForBars(e, height)
+		set(e.topBar, { Size = UDim2.fromScale(1, height) })
+		set(e.bottomBar, { Size = UDim2.fromScale(1, height) })
+	end)
+end
+
 function Overlay.letterbox(on: boolean, time: number): number
 	local e = get()
+	barsOn = on
+	watchViewport(on)
 	local height = if on then barHeight() else 0
 	local size = UDim2.fromScale(1, height)
 	if on then
 		-- keep captions just above the bottom bar and the skip button inside it
-		e.subtitle.Position = UDim2.fromScale(0.5, 1 - height - 0.03)
-		e.location.Position = UDim2.fromScale(0.05, height + 0.04)
-		e.skip.Position = UDim2.fromScale(0.97, 1 - height / 2)
-		e.skip.Size = UDim2.fromScale(0.5, height * 0.62)
+		placeForBars(e, height)
 	end
 	if time <= 0 then
 		set(e.topBar, { Size = size })
@@ -369,30 +468,64 @@ function Overlay.letterbox(on: boolean, time: number): number
 end
 
 -- Shows a title card and returns how long it stays on screen in total.
+-- The title settles in, the gold rule draws out under it, then the line
+-- underneath fades up, the way a film's title card is built.
 function Overlay.title(text: string, subtext: string?, inTime: number, hold: number): number
 	local e = get()
+	local calm = Quality.reducedMotion()
+	local hasSub = subtext ~= nil and subtext ~= ""
 	e.titleText.Text = text
 	e.titleSub.Text = subtext or ""
-	e.titleSub.Visible = subtext ~= nil and subtext ~= ""
-	e.title.GroupTransparency = 1
-	e.titleScale.Scale = 1.08
-	-- slow settle in, like a film title
+	e.titleSub.Visible = hasSub
+	e.titleRule.Visible = hasSub
+	set(e.title, { GroupTransparency = 1 })
+	set(e.titleScale, { Scale = if calm then 1 else 1.08 })
+	set(e.titleRule, { Size = UDim2.fromScale(0, 0.012) })
+	set(e.titleSub, { TextTransparency = 1 })
+
 	tween(e.title, TweenInfo.new(inTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { GroupTransparency = 0 })
-	tween(e.titleScale, TweenInfo.new(inTime + hold, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 1 })
+	tween(e.titleShade, TweenInfo.new(inTime, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 0,
+	})
+	if not calm then
+		tween(e.titleScale, TweenInfo.new(inTime + hold, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+			Scale = 1,
+		})
+	end
+	if hasSub then
+		local subDelay = math.min(inTime * 0.6, 0.35)
+		tween(e.titleRule, TweenInfo.new(inTime + 0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+			Size = UDim2.fromScale(0.28, 0.012),
+		})
+		task.delay(subDelay, function()
+			if e.titleText.Text == text then
+				tween(e.titleSub, TweenInfo.new(0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), {
+					TextTransparency = 0,
+				})
+			end
+		end)
+	end
 	task.delay(inTime + hold, function()
 		if e.titleText.Text == text then
-			tween(e.title, TweenInfo.new(inTime * 0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.In), {
-				GroupTransparency = 1,
-			})
+			local out = TweenInfo.new(inTime * 0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+			tween(e.title, out, { GroupTransparency = 1 })
+			tween(e.titleShade, out, { BackgroundTransparency = 1 })
 		end
 	end)
 	return inTime * 1.8 + hold
 end
 
+-- Shows a line of dialogue. It stays up at least long enough to read.
 function Overlay.subtitle(text: string, hold: number): number
 	local e = get()
+	local letters = utf8.len(text) or #text
+	hold = math.max(hold, READ_BASE + letters * READ_PER_LETTER)
 	e.subtitleText.Text = text
+	set(e.subtitleOffset, { PaddingTop = UDim.new(0, if Quality.reducedMotion() then 0 else 6) })
 	tween(e.subtitle, QUICK, { GroupTransparency = 0 })
+	tween(e.subtitleOffset, TweenInfo.new(0.5, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+		PaddingTop = UDim.new(0, 0),
+	})
 	task.delay(QUICK.Time + hold, function()
 		if e.subtitleText.Text == text then
 			tween(e.subtitle, QUICK, { GroupTransparency = 1 })
@@ -512,7 +645,8 @@ end
 function Overlay.flash(color: Color3?, time: number): number
 	local e = get()
 	e.flash.BackgroundColor3 = color or Color3.new(1, 1, 1)
-	e.flash.BackgroundTransparency = 0.05
+	-- a gentler flash for players who asked for less motion
+	set(e.flash, { BackgroundTransparency = if Quality.reducedMotion() then 0.55 else 0.05 })
 	tween(e.flash, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 		BackgroundTransparency = 1,
 	})
@@ -526,7 +660,12 @@ function Overlay.location(text: string, hold: number): number
 	local label = e.location
 	label.Text = text
 	label.MaxVisibleGraphemes = 0
-	label.TextTransparency = 0
+	set(label, { TextTransparency = 0, TextStrokeTransparency = 0.65 })
+	set(e.locationBar, { BackgroundTransparency = 1, Size = UDim2.new(0, 3, 0, 0) })
+	tween(e.locationBar, TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 0,
+		Size = UDim2.new(0, 3, 0.045, 0),
+	})
 	local count = utf8.len(text) or #text
 	task.spawn(function()
 		for i = 1, count do
@@ -541,7 +680,8 @@ function Overlay.location(text: string, hold: number): number
 	local typing = count * TYPE_SPEED
 	task.delay(typing + hold, function()
 		if label.Text == text then
-			tween(label, QUICK, { TextTransparency = 1 })
+			tween(label, QUICK, { TextTransparency = 1, TextStrokeTransparency = 1 })
+			tween(e.locationBar, QUICK, { BackgroundTransparency = 1 })
 		end
 	end)
 	return typing + hold + QUICK.Time
@@ -558,25 +698,31 @@ function Overlay.clearText()
 	e.titleText.Text = ""
 	e.subtitleText.Text = ""
 	e.location.Text = ""
-	e.location.TextTransparency = 1
+	set(e.location, { TextTransparency = 1, TextStrokeTransparency = 1 })
+	tween(e.locationBar, QUICK, { BackgroundTransparency = 1 })
 	tween(e.title, QUICK, { GroupTransparency = 1 })
+	tween(e.titleShade, QUICK, { BackgroundTransparency = 1 })
 	tween(e.subtitle, QUICK, { GroupTransparency = 1 })
 end
 
 function Overlay.hide()
 	local e = get()
 	e.gui.Enabled = false
+	barsOn = false
+	watchViewport(false)
 	set(e.topBar, { Size = UDim2.fromScale(1, 0) })
 	set(e.bottomBar, { Size = UDim2.fromScale(1, 0) })
 	set(e.fade, { BackgroundTransparency = 1 })
 	fadeTarget = 0
 	set(e.title, { GroupTransparency = 1 })
+	set(e.titleShade, { BackgroundTransparency = 1 })
 	set(e.subtitle, { GroupTransparency = 1 })
 	set(e.skip, { Visible = false })
 	set(e.vignetteX, { BackgroundTransparency = 1 })
 	set(e.vignetteY, { BackgroundTransparency = 1 })
 	set(e.flash, { BackgroundTransparency = 1 })
-	set(e.location, { TextTransparency = 1 })
+	set(e.location, { TextTransparency = 1, TextStrokeTransparency = 1 })
+	set(e.locationBar, { BackgroundTransparency = 1 })
 end
 
 return Overlay

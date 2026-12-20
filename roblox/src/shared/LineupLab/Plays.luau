@@ -197,12 +197,20 @@ local LIST: { Types.PlayDef } = {
 		post(Z),
 		curl(TE),
 	}),
-	play("moonshot", "Moonshot", "Deep", "Legendary", "Gun Trips Over", "Three deep shots. One of them is open.", {
-		go(X),
-		corner(SR),
-		post(Z, true),
-		wheel(SL),
-	}),
+	play(
+		"moonshot",
+		"Moonshot",
+		"Deep",
+		"Legendary",
+		"Gun Trips Over",
+		"Four deep shots. One of them is always open.",
+		{
+			go(X),
+			corner(SR),
+			post(Z, true),
+			wheel(SL),
+		}
+	),
 
 	-- Medium ---------------------------------------------------------------
 	play(
@@ -243,12 +251,20 @@ local LIST: { Types.PlayDef } = {
 		flat(TE),
 		dig(X),
 	}),
-	play("levels", "Levels", "Medium", "Rare", "Gun Trips", "Two ins stacked at different depths.", {
-		dig(X),
-		r(true, v(SR, 0), v(SR, 0.25), v(-0.1, 0.25)),
-		r(false, v(Z, 0), v(Z, 0.45), v(0.1, 0.45)),
-		rbFlat(-1),
-	}),
+	play(
+		"levels",
+		"Levels",
+		"Medium",
+		"Rare",
+		"Gun Trips",
+		"In routes stacked at three depths. Read them low to high.",
+		{
+			dig(X),
+			r(true, v(SR, 0), v(SR, 0.25), v(-0.1, 0.25)),
+			r(false, v(Z, 0), v(Z, 0.45), v(0.1, 0.45)),
+			rbFlat(-1),
+		}
+	),
 	play(
 		"y_cross",
 		"Y-Cross",

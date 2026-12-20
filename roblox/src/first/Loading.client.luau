@@ -22,14 +22,14 @@ local TIP_SECONDS = 3.4
 local FAILSAFE_SECONDS = MAX_SECONDS + HANDOFF_WAIT_SECONDS + 6
 
 local TIPS = {
-	"Tip: Finish the Daily Drive for a free play pack.",
-	"Tip: A balanced playbook keeps the defense guessing.",
-	"Tip: Short passes move the chains. Deep shots win games.",
-	"Tip: Establish the run early to open up play-action.",
-	"Tip: Rare plays can swing a whole drive. Open every pack.",
-	"Tip: Find the open receiver before the pocket collapses.",
-	"Tip: Challenge a friend head to head in 1v1.",
-	"Tip: Stack wins to climb the season standings.",
+	"Tip: Finish the Daily Drive once a day for a free 1-play pack.",
+	"Tip: A Playbook is 10 to 16 plays: at least 1 Deep, 3 Medium, 3 Short and 3 Run.",
+	"Tip: Use a play in real games to raise its Play Mastery. Coins can't buy it.",
+	"Tip: After your first win, three heroes sign with you. Level them up to 99.",
+	"Tip: Earn coins in Challenges, then spend 750 on a Lab Pack of three plays.",
+	"Tip: Six Lab Legends run the Challenges. Beat a boss for a Rare-or-better play.",
+	"Tip: Play a Friend takes you across the street to the Lot for a scrimmage.",
+	"Tip: Next Game is the next week of Season 1 at Lineup Lab Stadium.",
 }
 
 -- what the label over the bar says as it fills
@@ -416,7 +416,14 @@ gradient(
 	sequence({ { 0, 1 }, { 0.12, 0 }, { 0.88, 0 }, { 1, 1 } })
 )
 
-local tagline = newLabel(lockup, "Tagline", "Build your squad. Own the field.", Fonts.BodyBold, Color.TextSoft, 12)
+local tagline = newLabel(
+	lockup,
+	"Tagline",
+	"Call the plays. Build the playbook. Own the field.",
+	Fonts.BodyBold,
+	Color.TextSoft,
+	12
+)
 tagline.AnchorPoint = Vector2.new(0.5, 0)
 tagline.Position = UDim2.fromScale(0.5, 1.5)
 tagline.Size = UDim2.fromScale(2.3, 0.12)

@@ -368,7 +368,8 @@ end
 
 -- Commands ----------------------------------------------------------------
 
-local CUTSCENES: { [string]: boolean } = { Intro = true, WelcomeBack = true, Kickoff = true, Touchdown = true }
+local CUTSCENES: { [string]: boolean } =
+	{ Intro = true, WelcomeBack = true, Kickoff = true, Touchdown = true, FirstWin = true }
 
 local commands: { [string]: (Player, Args) -> Result } = {}
 

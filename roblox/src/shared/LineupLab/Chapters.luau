@@ -1,10 +1,15 @@
 --!strict
--- Challenges content: six chapters, each hosted by an original parody
--- character. Every chapter has 5 short challenges and a boss, 3 stars per
--- challenge (clear, bonus, mastery), and a signature play for 18 stars.
+-- Challenges content: six chapters, each run by one of the Lab Legends,
+-- retired stars who test every new play-caller (see docs/STORY.md). Every
+-- chapter has 5 short challenges and a boss, 3 stars per challenge (clear,
+-- bonus, mastery), and a signature play for 18 stars.
 --
--- All hosts are made-up characters. They are not based on, named after or
--- meant to sound like any real person.
+-- All Legends are made-up characters. They are not based on, named after or
+-- meant to sound like any real person, and their lines quote no one.
+--
+-- Each intro line must use the scenario's real numbers: yards to go
+-- (100 - startYardLine on offense; on defense, the CPU starts at its own
+-- startYardLine), scoreDiff, clockSeconds, maxPlays and onlyPlayTypes.
 --
 -- Scenario notes for the game (see Types.Scenario):
 --   * startYardLine is the offense's own yard line (1 to 99).
@@ -261,7 +266,7 @@ local GRANDMA = chapter(
 		"#8B5A2B",
 		"GG"
 	),
-	"Run plays: pound the rock and move the chains on the ground.",
+	"The run game, from the handoff to the goal line",
 	signature(
 		"grandma",
 		"Secret Recipe Sweep",
@@ -279,7 +284,7 @@ local GRANDMA = chapter(
 	{
 		{
 			title = "Meat and Potatoes",
-			intro = "Back in my day we didn't even HAVE forward passes. Show me a real drive, dear.",
+			intro = "Sixty yards, eight plays. Back in my day we only HAD the run. Lean on it and score, dear.",
 			scenario = drive(40, 8, 150),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Rush for 40+ yards", "rushYards", 40),
@@ -287,7 +292,7 @@ local GRANDMA = chapter(
 		},
 		{
 			title = "Second Helpings",
-			intro = "You look hungry. Have another drive. And eat your vegetables: that means run plays.",
+			intro = "You look hungry, dear. Have another drive: 65 yards. Eat your vegetables first. That means runs.",
 			scenario = drive(35, 8, 150),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Get 3 first downs", "firstDowns", 3),
@@ -295,7 +300,7 @@ local GRANDMA = chapter(
 		},
 		{
 			title = "Goal Line Granny",
-			intro = "Ten yards to go. I've crossed the street faster than that. Run it in!",
+			intro = "Ten yards, four plays. I've crossed the street faster than that. Run it in, sweetie!",
 			scenario = drive(90, 4, 90),
 			clear = obj("Score on a run play", "runTouchdowns", 1),
 			bonus = obj("Score in 3 plays or fewer", "playsCalled", 3, true),
@@ -303,7 +308,7 @@ local GRANDMA = chapter(
 		},
 		{
 			title = "Rocking Chair Drive",
-			intro = "Nice and steady, like my rocking chair. Long drive, lots of first downs.",
+			intro = "Seventy yards. Nice and steady, like my rocking chair. Stack up first downs and score.",
 			scenario = drive(30, 10, 180),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Rush for 70+ yards", "rushYards", 70),
@@ -311,15 +316,15 @@ local GRANDMA = chapter(
 		},
 		{
 			title = "No Passing at the Dinner Table",
-			intro = "House rules: no throwing. Not the ball, not the mashed potatoes. Run plays only!",
+			intro = "House rules: no throwing. Not the ball, not the potatoes. Run plays only, all 75 yards!",
 			scenario = drive(25, 10, 180, { onlyPlayTypes = RUN_ONLY }),
-			clear = obj("Score a touchdown using only run plays", "touchdowns", 1),
+			clear = obj("Score a touchdown with only Run plays", "touchdowns", 1),
 			bonus = obj("Rush for 75+ yards", "rushYards", 75),
 			mastery = obj("Score in 7 plays or fewer", "playsCalled", 7, true),
 		},
 		{
 			title = "BOSS: Sunday Dinner Showdown",
-			intro = "My knitting club plays defense. They've never lost. Now pass the gravy and let's play.",
+			intro = "My knitting club stacks eight in the box and has never lost a half. Pass the gravy, then win it.",
 			scenario = half(300, "StackTheBox"),
 			clear = obj("Beat Grandma's team", "wins", 1),
 			bonus = obj("Rush for 100+ yards", "rushYards", 100),
@@ -336,13 +341,13 @@ local PROFESSOR = chapter(
 	character(
 		"professor",
 		"Professor Pigskin",
-		"TV Booth Analyst Who Draws on Everything",
-		"BOOM! Draw it up short and watch the little guy GO!",
+		"Tenured Professor of the Short Pass · Grades in Red Ink",
+		"Short throws, long drives. Class dismissed!",
 		"#2F5D50",
 		"#F2E8C9",
 		"PP"
 	),
-	"Short passing: quick reads, easy completions, keep the chains moving.",
+	"Short passes that keep the chains moving",
 	signature(
 		"professor",
 		"The Pop Quiz",
@@ -360,7 +365,7 @@ local PROFESSOR = chapter(
 	{
 		{
 			title = "Lesson One: Short and Sweet",
-			intro = "Class is in session! A short pass is just a long pass that already finished its homework.",
+			intro = "Class is in session! Lesson one: a short pass is a sure pass. Complete four of them.",
 			scenario = drive(30, 8, 150),
 			clear = obj("Complete 4 passes", "completions", 4),
 			bonus = obj("Score a touchdown", "touchdowns", 1),
@@ -368,7 +373,7 @@ local PROFESSOR = chapter(
 		},
 		{
 			title = "Show Your Work",
-			intro = "I don't just want the answer. I want every step. Every completion. Every first down.",
+			intro = "Don't just give me the answer. Show every step: catch, first down, catch. Then score.",
 			scenario = drive(35, 8, 150),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Complete 5 passes", "completions", 5),
@@ -376,7 +381,7 @@ local PROFESSOR = chapter(
 		},
 		{
 			title = "Extra Credit",
-			intro = "Seventy-five yards of field. I've prepared a slideshow. It has 200 slides. Go!",
+			intro = "Seventy-five yards, ten plays. I made a slideshow about it. It has 200 slides. Go score!",
 			scenario = drive(25, 10, 180),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Throw for 75+ yards", "passYards", 75),
@@ -384,7 +389,7 @@ local PROFESSOR = chapter(
 		},
 		{
 			title = "Third Down Thesis",
-			intro = "My research shows first downs are good. Very good. Peer reviewed by my cat.",
+			intro = "My thesis: first downs are good. Prove it with three in six plays. Peer reviewed by my cat.",
 			scenario = drive(40, 6, 120),
 			clear = obj("Get 3 first downs", "firstDowns", 3),
 			bonus = obj("Score a touchdown", "touchdowns", 1),
@@ -392,15 +397,15 @@ local PROFESSOR = chapter(
 		},
 		{
 			title = "Pop Quiz: Shorts Only",
-			intro = "Surprise test! Short passes only. Pencils down, helmets on.",
+			intro = "Pop quiz! Short passes only, 75 yards to the end zone. Pencils down, helmets on.",
 			scenario = drive(25, 10, 180, { onlyPlayTypes = SHORT_ONLY }),
-			clear = obj("Score a touchdown using only short passes", "touchdowns", 1),
+			clear = obj("Score a touchdown with only Short plays", "touchdowns", 1),
 			bonus = obj("Complete 6 passes", "completions", 6),
 			mastery = obj("Throw for 75+ yards", "passYards", 75),
 		},
 		{
 			title = "BOSS: The Thesis Defense",
-			intro = "My defense is a two-deep zone. I calculated it to be unbeatable. Prove my math wrong.",
+			intro = "My two-deep zone takes away the deep ball. I calculated it unbeatable. Prove my math wrong.",
 			scenario = half(300, "TwoDeepZone"),
 			clear = obj("Beat the Professor's team", "wins", 1),
 			bonus = obj("Complete 10 passes", "completions", 10),
@@ -417,20 +422,20 @@ local SULLY = chapter(
 	character(
 		"sully",
 		"Showtime Sully",
-		"Shutdown Corner · Owns 40 Pairs of Sunglasses",
+		"Retired Shutdown Corner · Owns 40 Pairs of Sunglasses",
 		"Go ahead, throw it deep. I DARE you.",
 		"#FF3EA5",
 		"#00E5FF",
 		"SS"
 	),
-	"Deep shots: take the top off the defense with big plays.",
+	"Deep shots that take the top off a defense",
 	signature(
 		"sully",
 		"Spotlight Bomb",
 		"Deep",
 		"Epic",
 		"Gun Showtime",
-		"Two decoys, one rocket, zero chance he stops talking.",
+		"Three decoys, one rocket, and Sully won't stop talking about it.",
 		{
 			go(Z, true),
 			post(X),
@@ -441,7 +446,7 @@ local SULLY = chapter(
 	{
 		{
 			title = "Prove It",
-			intro = "Nobody throws deep on me. NOBODY. Okay, maybe you can try. Once.",
+			intro = "Nobody throws deep on me. NOBODY. Go on, complete one Deep pass. I'll wait.",
 			scenario = drive(35, 8, 150),
 			clear = obj("Complete a Deep pass", "deepCompletions", 1),
 			bonus = obj("Score a touchdown", "touchdowns", 1),
@@ -449,7 +454,7 @@ local SULLY = chapter(
 		},
 		{
 			title = "Highlight Reel",
-			intro = "I'm filming my highlight tape today. Please do NOT make me look bad.",
+			intro = "I'm filming my highlight tape. Two catches of 20+ yards on me? Don't you dare.",
 			scenario = drive(30, 8, 150),
 			clear = obj("Complete 2 passes of 20+ yards", "longCompletions", 2),
 			bonus = obj("Score a touchdown", "touchdowns", 1),
@@ -457,7 +462,7 @@ local SULLY = chapter(
 		},
 		{
 			title = "Over the Top",
-			intro = "Eighty yards? That's like four of my famous backflips. Let's see you do it.",
+			intro = "Eighty yards, eight plays. That's a whole highlight tape. Score, and make it pretty.",
 			scenario = drive(20, 8, 150),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Complete 2 Deep passes", "deepCompletions", 2),
@@ -465,7 +470,7 @@ local SULLY = chapter(
 		},
 		{
 			title = "Bomb Squad",
-			intro = "Four plays, sixty yards. I already practiced my 'no way!' face.",
+			intro = "Four plays, sixty yards. Score through the air. I already practiced my 'no way!' face.",
 			scenario = drive(40, 4, 90),
 			clear = obj("Score on a pass", "passTouchdowns", 1),
 			bonus = obj("Complete a pass of 20+ yards", "longCompletions", 1),
@@ -473,15 +478,15 @@ local SULLY = chapter(
 		},
 		{
 			title = "Deep or Go Home",
-			intro = "New rule: only deep balls. If it's short, it doesn't count. My rules, my show!",
+			intro = "New rule: Deep plays only, 75 yards. Call anything else and it doesn't count. My show!",
 			scenario = drive(25, 8, 150, { onlyPlayTypes = DEEP_ONLY }),
-			clear = obj("Score a touchdown using only deep passes", "touchdowns", 1),
+			clear = obj("Score a touchdown with only Deep plays", "touchdowns", 1),
 			bonus = obj("Complete 3 Deep passes", "deepCompletions", 3),
 			mastery = obj("Throw for 120+ yards", "passYards", 120),
 		},
 		{
 			title = "BOSS: Sully's Big Show",
-			intro = "Lights! Camera! Press coverage! It's MY show and I'm the star. Try to keep up.",
+			intro = "Lights! Camera! Press coverage! My corners play you tight all half. Beat them over the top.",
 			scenario = half(300, "PressMan"),
 			clear = obj("Beat Sully's team", "wins", 1),
 			bonus = obj("Complete 4 passes of 20+ yards", "longCompletions", 4),
@@ -498,13 +503,13 @@ local GRUMBLES = chapter(
 	character(
 		"grumbles",
 		"Coach Grumbles",
-		"Hooded Genius Coach · Has Never Answered a Question",
-		"We're on to the next drive. Smiling is for people who allow touchdowns.",
+		"Retired Defensive Coach · Last Smiled in 1987",
+		"Hmph. Smiling is for people who allow touchdowns.",
 		"#4B5563",
 		"#E11D48",
 		"CG"
 	),
-	"Getting stops: sacks, takeaways and drives that go nowhere.",
+	"Defense, with sacks, takeaways and stops",
 	signature(
 		"grumbles",
 		"Grumble Rumble",
@@ -522,7 +527,7 @@ local GRUMBLES = chapter(
 	{
 		{
 			title = "Bend, Don't Break",
-			intro = "Hmph. You're on defense. Don't let them score. Don't let them smile. Go.",
+			intro = "Hmph. You're on defense. They start at their own 30. Don't let them score. Don't smile.",
 			scenario = drive(30, 10, 150, { opponentStyle = "DefendDrive", side = "Defense" }),
 			clear = obj("Stop the drive without allowing points", "stops", 1),
 			bonus = obj("Get a sack", "sacks", 1),
@@ -530,7 +535,7 @@ local GRUMBLES = chapter(
 		},
 		{
 			title = "No Fly Zone",
-			intro = "They think they can pass on us. I think they're wrong. I'm always right. Ask anyone.",
+			intro = "They start at their 40 and think they can pass on us. Stop the drive. I'm always right.",
 			scenario = drive(40, 10, 150, { opponentStyle = "DefendDrive", side = "Defense" }),
 			clear = obj("Stop the drive without allowing points", "stops", 1),
 			bonus = obj("Get 2 sacks", "sacks", 2),
@@ -538,7 +543,7 @@ local GRUMBLES = chapter(
 		},
 		{
 			title = "Sack Lunch",
-			intro = "I packed you a lunch. It's sacks. Only sacks. Now go get the quarterback.",
+			intro = "I packed you a lunch. It's a sack. Now go get the quarterback.",
 			scenario = drive(35, 10, 150, { opponentStyle = "DefendDrive", side = "Defense" }),
 			clear = obj("Get a sack", "sacks", 1),
 			bonus = obj("Stop the drive without allowing points", "stops", 1),
@@ -546,23 +551,23 @@ local GRUMBLES = chapter(
 		},
 		{
 			title = "Red Zone Grumpiness",
-			intro = "They're twenty yards from the end zone. Not on my watch. My watch is also grumpy.",
+			intro = "They're twenty yards from the end zone. Keep them out. My watch is grumpy too.",
 			scenario = drive(80, 8, 120, { opponentStyle = "DefendDrive", side = "Defense" }),
-			clear = obj("Don't let them score", "stops", 1),
+			clear = obj("Stop the drive without allowing points", "stops", 1),
 			bonus = obj("Force a turnover", "turnovers", 1),
 			mastery = obj("Get 2 sacks", "sacks", 2),
 		},
 		{
 			title = "Guard the Lead",
-			intro = "We're up by 3. If you blow this lead, I will frown even harder. You don't want that.",
+			intro = "We're up by 3 and they start at their 25. Hold them to zero, or I frown harder.",
 			scenario = drive(25, 12, 180, { opponentStyle = "DefendDrive", side = "Defense", scoreDiff = 3 }),
-			clear = obj("Protect the 3-point lead: stop the drive", "stops", 1),
+			clear = obj("Keep the lead: stop them without allowing points", "stops", 1),
 			bonus = obj("Force a turnover", "turnovers", 1),
 			mastery = obj("Get 3 sacks", "sacks", 3),
 		},
 		{
 			title = "BOSS: The Grudge Match",
-			intro = "My defense blitzes every play. Every. Single. Play. I haven't smiled since 1987. Make me.",
+			intro = "My defense blitzes. A lot. I haven't smiled since 1987. Win this half and maybe I will.",
 			scenario = half(300, "BlitzHeavy"),
 			clear = obj("Beat the Coach's team", "wins", 1),
 			bonus = obj("Allow 7 points or fewer", "pointsAllowed", 7, true),
@@ -585,7 +590,7 @@ local DJ = chapter(
 		"#7C3AED",
 		"DJ"
 	),
-	"Two-minute drill: beat the clock with quick, smart drives.",
+	"The two-minute drill, beating the clock",
 	signature(
 		"dj",
 		"Bass Drop",
@@ -603,7 +608,7 @@ local DJ = chapter(
 	{
 		{
 			title = "Warm-Up Mix",
-			intro = "Check, check, one two! Two minutes on the clock. Let's get this party moving!",
+			intro = "Check, one two! Sixty-five yards, two minutes on the clock. Get this party to the end zone!",
 			scenario = drive(35, nil, 120),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Complete 5 passes", "completions", 5),
@@ -611,7 +616,7 @@ local DJ = chapter(
 		},
 		{
 			title = "Hurry-Up Remix",
-			intro = "Faster! FASTER! This track is 200 beats per minute and so are you!",
+			intro = "Same two minutes, 75 yards this time. Faster! This track is 200 beats a minute and so are you!",
 			scenario = drive(25, nil, 120),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Throw for 100+ yards", "passYards", 100),
@@ -619,7 +624,7 @@ local DJ = chapter(
 		},
 		{
 			title = "Sixty-Second Set",
-			intro = "One minute. Sixty yards. One epic drop. No pressure. Okay, a LITTLE pressure.",
+			intro = "One minute. Sixty yards. One big drop. No pressure. Okay, a LITTLE pressure.",
 			scenario = drive(40, nil, 60),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Complete a pass of 20+ yards", "longCompletions", 1),
@@ -627,7 +632,7 @@ local DJ = chapter(
 		},
 		{
 			title = "Beat the Buzzer",
-			intro = "Eighty yards and the crowd is already counting down. Make some noise!",
+			intro = "Eighty yards, 100 seconds, and the crowd is already counting down. Make some noise!",
 			scenario = drive(20, nil, 100),
 			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Get 5 first downs", "firstDowns", 5),
@@ -635,15 +640,15 @@ local DJ = chapter(
 		},
 		{
 			title = "The Mid-Tempo Mashup",
-			intro = "Tonight's playlist: no runs, no bombs. Just medium and short passes. Bring it!",
+			intro = "Tonight's playlist: no runs, no bombs. Medium and Short plays only, 75 yards in 90 seconds.",
 			scenario = drive(25, nil, 90, { onlyPlayTypes = NO_RUNS_NO_BOMBS }),
-			clear = obj("Score a touchdown using medium and short passes", "touchdowns", 1),
+			clear = obj("Score a touchdown with only Medium and Short plays", "touchdowns", 1),
 			bonus = obj("Complete 6 passes", "completions", 6),
 			mastery = obj("Complete 2 passes of 20+ yards", "longCompletions", 2),
 		},
 		{
 			title = "BOSS: Halftime Headliner",
-			intro = "I'm the headliner and my offense never huddles. Keep up with the beat or get dropped!",
+			intro = "I'm the headliner and my offense never huddles. Outscore them this half or get dropped!",
 			scenario = half(240, "HurryUp"),
 			clear = obj("Beat the DJ's team", "wins", 1),
 			bonus = obj("Score 3 touchdowns", "touchdowns", 3),
@@ -660,13 +665,13 @@ local CAPTAIN = chapter(
 	character(
 		"captain",
 		"Captain Comeback",
-		"Ageless Quarterback · Owns Too Many Rings",
-		"Down by 25? Relax. I've been here before.",
+		"Retired Quarterback · Never Leaves Early",
+		"Behind? Good. Now it's a story.",
 		"#2563EB",
 		"#F97316",
 		"CC"
 	),
-	"Comebacks: score when you're behind and the clock is running out.",
+	"Comebacks when you're behind and time is short",
 	signature(
 		"captain",
 		"Never Say Never",
@@ -685,7 +690,7 @@ local CAPTAIN = chapter(
 	{
 		{
 			title = "Down by Four",
-			intro = "We're losing! Fantastic! I LIVE for this. Score the go-ahead touchdown, partner!",
+			intro = "Down 4, two minutes, 70 yards to go. Fantastic! I LIVE for this. Go take the lead, partner!",
 			scenario = drive(30, nil, 120, { scoreDiff = -4 }),
 			clear = obj("Score the go-ahead touchdown", "touchdowns", 1),
 			bonus = obj("Get 4 first downs", "firstDowns", 4),
@@ -693,7 +698,7 @@ local CAPTAIN = chapter(
 		},
 		{
 			title = "Backed Up",
-			intro = "Our own 5-yard line, down by 3. Everyone's leaving the stadium. Rookie mistake.",
+			intro = "Our own 5, down by 3, and the fans are leaving. Big mistake. Go 95 yards and win it.",
 			scenario = drive(5, nil, 150, { scoreDiff = -3 }),
 			clear = obj("Go 95 yards for the winning touchdown", "touchdowns", 1),
 			bonus = obj("Rush for 30+ yards", "rushYards", 30),
@@ -701,15 +706,15 @@ local CAPTAIN = chapter(
 		},
 		{
 			title = "Fourth Quarter Fever",
-			intro = "Seventy-five seconds, down by 6. My heart rate is perfectly normal. Totally fine.",
+			intro = "Seventy-five seconds, 75 yards, down by 6. We need a touchdown. My heart rate is totally fine.",
 			scenario = drive(25, nil, 75, { scoreDiff = -6 }),
-			clear = obj("Score the winning touchdown", "touchdowns", 1),
+			clear = obj("Score a touchdown", "touchdowns", 1),
 			bonus = obj("Complete a Deep pass", "deepCompletions", 1),
 			mastery = obj("Score in 5 plays or fewer", "playsCalled", 5, true),
 		},
 		{
-			title = "No Timeouts, No Problem",
-			intro = "One minute, no timeouts, down by 5. The other captain is already celebrating. Silly.",
+			title = "One Minute, No Problem",
+			intro = "One minute, 80 yards, down by 5. The other sideline is already celebrating. Silly them.",
 			scenario = drive(20, nil, 60, { scoreDiff = -5 }),
 			clear = obj("Score the winning touchdown", "touchdowns", 1),
 			bonus = obj("Complete 6 passes", "completions", 6),
@@ -717,15 +722,15 @@ local CAPTAIN = chapter(
 		},
 		{
 			title = "The Last Gasp",
-			intro = "Twenty seconds. Fifty yards. Three plays. Down by 4. Air it out. This is our moment!",
+			intro = "Twenty seconds, three plays, fifty yards, down by 4. Deep and Medium plays only. Air it out!",
 			scenario = drive(50, 3, 20, { scoreDiff = -4, onlyPlayTypes = AIR_IT_OUT }),
-			clear = obj("Score the winning touchdown with deep and medium passes", "touchdowns", 1),
+			clear = obj("Score the winning touchdown with only Deep and Medium plays", "touchdowns", 1),
 			bonus = obj("Complete a Deep pass", "deepCompletions", 1),
-			mastery = obj("Win it on a single play", "playsCalled", 1, true),
+			mastery = obj("Score on your first play", "playsCalled", 1, true),
 		},
 		{
 			title = "BOSS: The Impossible Half",
-			intro = "You're down 14 at halftime against my team. Everyone says it's impossible. I say: GO!",
+			intro = "You start this half down 14 against my prevent defense. They say it's impossible. Prove them wrong.",
 			scenario = half(300, "Prevent", -14),
 			clear = obj("Come back and win", "wins", 1),
 			bonus = obj("Score 3 touchdowns", "touchdowns", 3),

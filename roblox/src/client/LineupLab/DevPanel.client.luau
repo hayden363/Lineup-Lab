@@ -737,7 +737,7 @@ end
 do -- Cutscenes
 	local s = section("Cutscenes", "Played by the server, like the real game will.")
 	local row = grid(s, 2)
-	for _, name in { "Intro", "WelcomeBack", "Kickoff", "Touchdown" } do
+	for _, name in { "Intro", "WelcomeBack", "Kickoff", "Touchdown", "FirstWin" } do
 		button(row, if name == "WelcomeBack" then "Welcome Back" else name, "Secondary", function()
 			run("cutscene", { name = name })
 		end)

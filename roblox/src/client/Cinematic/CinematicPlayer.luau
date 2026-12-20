@@ -5,10 +5,14 @@
 --   local result = CinematicPlayer.play(require(Sequences.Intro))
 --   -- result is "Completed", "Skipped" or "Failed"
 --
+--   -- or by name, from ReplicatedStorage.Shared.Cinematic.Sequences:
+--   local sequence = CinematicPlayer.load("FirstWin")
+--
 -- While it plays, the player can't move, the normal game UI is hidden and the
 -- camera is scripted. Whatever happens (finish, skip or an error inside a
--- step), everything is put back, so a broken shot can never leave a player
--- stuck in a cutscene.
+-- step), everything is put back: camera, controls, UI, walk speed, the
+-- character's position if a Place step moved it, and any scoreboard message.
+-- A broken shot can never leave a player stuck in a cutscene.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -39,6 +43,11 @@ type SavedState = {
 	hiddenGuis: { ScreenGui },
 	controlsDisabled: boolean,
 	walkSpeed: number?, -- set while a Walk step has changed it
+	-- where a Place step took the character from (put back at the end)
+	placedFrom: CFrame?,
+	placedCharacter: Model?,
+	-- scoreboard labels a Scoreboard step changed, and what they said before
+	scoreboard: { [TextLabel]: { original: string, shown: string } },
 }
 
 local savedState: SavedState? = nil -- the state of the cutscene now playing
@@ -46,7 +55,44 @@ local savedState: SavedState? = nil -- the state of the cutscene now playing
 local playing = false
 local currentToken: Token? = nil
 local music: Sound? = nil
+local loops: { Sound } = {} -- looped Sound steps (crowd beds), stopped at the end
+local lookOn = false
 local vars: { [string]: string } = {}
+
+local STADIUM_NAME = "LineupLabStadium"
+local SEPARATOR = "·"
+-- stadium marker each automatic stadium shot films from (to stream it in)
+local AUTO_MARKERS: { [string]: string } = {
+	Aerial = "CamAerial",
+	Crowd = "CamCrowd",
+	Scoreboard = "CamScoreboard",
+	Tunnel = "CamTunnel",
+	EndZone = "CamEndZone",
+}
+
+-- Removes spaces and "·" separators left at either end or doubled up after
+-- a missing word was dropped: "  ·  SEASON 1" becomes "SEASON 1".
+local function tidy(text: string): string
+	local result = text
+	local changed = true
+	while changed do
+		changed = false
+		result = string.gsub(result, "^%s+", "")
+		result = string.gsub(result, "%s+$", "")
+		if string.sub(result, 1, #SEPARATOR) == SEPARATOR then
+			result = string.sub(result, #SEPARATOR + 1)
+			changed = true
+		end
+		if #result >= #SEPARATOR and string.sub(result, -#SEPARATOR) == SEPARATOR then
+			result = string.sub(result, 1, #result - #SEPARATOR)
+			changed = true
+		end
+	end
+	for _ = 1, 3 do
+		result = string.gsub(result, SEPARATOR .. "%s*" .. SEPARATOR, SEPARATOR)
+	end
+	return result
+end
 
 -- Fills {words} in braces from the cutscene's vars. Unknown words are
 -- dropped so a missing name never shows up as "{player}" on screen.
@@ -57,10 +103,7 @@ local function fill(text: string?): string
 	local filled = string.gsub(text, "{(%w+)}", function(name: string)
 		return vars[name] or ""
 	end)
-	-- tidy up spacing or separators left behind by a dropped word
-	filled = string.gsub(filled, "^%s+", "")
-	filled = string.gsub(filled, "%s+$", "")
-	return filled
+	return tidy(filled)
 end
 
 -- Waits `seconds`, or less if the cutscene is skipped. Returns false when
@@ -123,6 +166,7 @@ local function newState(): SavedState
 		coreGui = {},
 		hiddenGuis = {},
 		controlsDisabled = false,
+		scoreboard = {},
 	}
 end
 
@@ -185,6 +229,43 @@ local function restoreWalk(state: SavedState)
 	end
 end
 
+-- Puts the character back where it was before a Place step moved it.
+local function restorePlacement(state: SavedState)
+	local from = state.placedFrom
+	local placed = state.placedCharacter
+	state.placedFrom = nil
+	state.placedCharacter = nil
+	if not from or not placed or placed ~= player.Character or not placed.Parent then
+		return
+	end
+	placed:PivotTo(from)
+	local humanoid = placed:FindFirstChildOfClass("Humanoid")
+	local root = humanoid and humanoid.RootPart
+	if humanoid and root then
+		root.AssemblyLinearVelocity = Vector3.zero
+		humanoid:MoveTo(root.Position) -- cancel any walk still under way
+	end
+end
+
+-- Puts back what the stadium scoreboard said, unless the game has changed it
+-- since (a real score always wins).
+local function restoreScoreboard(state: SavedState)
+	for label, entry in state.scoreboard do
+		if label.Parent and label.Text == entry.shown then
+			label.Text = entry.original
+		end
+	end
+	table.clear(state.scoreboard)
+end
+
+-- Everything a cutscene changed in the world, put back. Done while the
+-- screen is black so nobody sees the character jump.
+local function restoreWorld(state: SavedState)
+	pcall(restorePlacement, state)
+	pcall(restoreScoreboard, state)
+	pcall(restoreWalk, state)
+end
+
 local function restoreControlsAndUi(state: SavedState)
 	restoreWalk(state)
 	if state.controlsDisabled then
@@ -203,16 +284,25 @@ local function restoreControlsAndUi(state: SavedState)
 	end
 end
 
+local function fadeOutSound(sound: Sound, fadeTime: number)
+	TweenService:Create(sound, TweenInfo.new(fadeTime, Enum.EasingStyle.Sine), { Volume = 0 }):Play()
+	task.delay(fadeTime, function()
+		sound:Destroy()
+	end)
+end
+
+-- Fades out the music and any looped sound beds.
 local function stopMusic(fadeTime: number)
 	local track = music
 	music = nil
-	if not track then
-		return
+	if track then
+		fadeOutSound(track, fadeTime)
 	end
-	TweenService:Create(track, TweenInfo.new(fadeTime, Enum.EasingStyle.Sine), { Volume = 0 }):Play()
-	task.delay(fadeTime, function()
-		track:Destroy()
-	end)
+	local beds = loops
+	loops = {}
+	for _, bed in beds do
+		fadeOutSound(bed, fadeTime)
+	end
 end
 
 local function makeSound(id: string, volume: number, looped: boolean): Sound
@@ -225,14 +315,26 @@ local function makeSound(id: string, volume: number, looped: boolean): Sound
 	return sound
 end
 
+local function streamAt(position: Vector3)
+	pcall(player.RequestStreamAroundAsync, player, position, 2)
+end
+
 local function streamAround(step: Types.Step)
-	if not workspace.StreamingEnabled or not step.path then
+	if not workspace.StreamingEnabled then
 		return
 	end
-	local first = step.markers and step.markers[1] or "1"
-	local marker = CameraRig.findMarker(step.path .. "/" .. first)
-	if marker then
-		pcall(player.RequestStreamAroundAsync, player, marker.Position, 2)
+	if step.path then
+		local first = step.markers and step.markers[1] or "1"
+		local marker = CameraRig.findMarker(step.path .. "/" .. first)
+		if marker then
+			streamAt(marker.Position)
+			return
+		end
+	end
+	local markerName = step.auto and AUTO_MARKERS[step.auto]
+	local cf = markerName and CameraRig.stadiumMarker(markerName)
+	if cf then
+		streamAt(cf.Position)
 	end
 end
 
@@ -248,8 +350,13 @@ local function preload(sequence: Types.Sequence)
 	-- with streaming on, load the area around each shot before it plays
 	if workspace.StreamingEnabled then
 		for _, step in sequence.steps do
-			if step.kind == "Camera" and step.path then
+			if step.kind == "Camera" then
 				task.spawn(streamAround, step)
+			elseif (step.kind == "Place" or step.kind == "Walk") and step.marker then
+				local cf = CameraRig.markerCFrame(step.marker)
+				if cf then
+					task.spawn(streamAt, cf.Position)
+				end
 			end
 		end
 	end
@@ -271,6 +378,74 @@ local function preload(sequence: Types.Sequence)
 	end
 end
 
+local function flatUnit(v: Vector3): Vector3?
+	local f = Vector3.new(v.X, 0, v.Z)
+	return if f.Magnitude > 1e-3 then f.Unit else nil
+end
+
+-- Puts this player's character on a marker (the tunnel mouth for the
+-- walk-out), facing the way the marker faces. Only when there is floor to
+-- stand on there; the character goes back where it was when the cutscene
+-- ends.
+local function placeCharacter(step: Types.Step): number
+	local state = savedState
+	local character = player.Character
+	local humanoid = ownHumanoid()
+	local root = humanoid and humanoid.RootPart
+	local target = if step.marker then CameraRig.markerCFrame(step.marker) else nil
+	if not state or not character or not humanoid or not root or not target then
+		return 0
+	end
+	if humanoid.Health <= 0 or humanoid.SeatPart ~= nil then
+		return 0
+	end
+	if workspace.StreamingEnabled then
+		streamAt(target.Position)
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	local floor = workspace:Raycast(target.Position + Vector3.new(0, 2, 0), Vector3.new(0, -14, 0), params)
+	if not floor then
+		return 0
+	end
+	if state.placedFrom == nil then
+		state.placedFrom = character:GetPivot()
+		state.placedCharacter = character
+	end
+	-- markers sit about root height above the floor; keep that height
+	local standAt = target.Position
+	if standAt.Y - floor.Position.Y > 6 or standAt.Y - floor.Position.Y < 1.5 then
+		standAt = floor.Position + Vector3.new(0, 3, 0)
+	end
+	local heading = flatUnit(target.LookVector) or flatUnit(root.CFrame.LookVector) or Vector3.new(0, 0, -1)
+	humanoid:MoveTo(standAt)
+	character:PivotTo(CFrame.lookAt(standAt, standAt + heading))
+	root.AssemblyLinearVelocity = Vector3.zero
+	return 0.15
+end
+
+-- Shows `text` on every scoreboard in the stadium, on this screen only.
+local function showOnScoreboard(text: string): number
+	local state = savedState
+	local model = workspace:FindFirstChild(STADIUM_NAME)
+	if not state or not model or text == "" then
+		return 0
+	end
+	for _, inst in model:GetDescendants() do
+		if inst:IsA("TextLabel") and inst.Name == "ScoreLine" then
+			local entry = state.scoreboard[inst]
+			if entry then
+				entry.shown = text
+			else
+				state.scoreboard[inst] = { original = inst.Text, shown = text }
+			end
+			inst.Text = text
+		end
+	end
+	return 0
+end
+
 -- Starts one step and returns how long the sequence should wait for it.
 local function startStep(step: Types.Step): number
 	local kind = step.kind
@@ -281,11 +456,16 @@ local function startStep(step: Types.Step): number
 	elseif kind == "Look" then
 		local time = step.time or 1
 		if step.on == false then
+			lookOn = false
 			FilmLook.off(time)
 			Overlay.vignette(false, time)
 			CameraRig.onFocus(nil)
+		elseif lookOn then
+			-- already on: blend to this scene's grade
+			FilmLook.grade(step.grade, time)
 		else
-			FilmLook.on(time)
+			lookOn = true
+			FilmLook.on(time, step.grade)
 			Overlay.vignette(true, time)
 			CameraRig.onFocus(FilmLook.setFocusDistance)
 		end
@@ -300,7 +480,11 @@ local function startStep(step: Types.Step): number
 		end
 		return 0
 	elseif kind == "Title" then
-		return Overlay.title(fill(step.text), fill(step.subtext), step.time or 0.8, step.hold or 2.5)
+		local text = fill(step.text)
+		if text == "" then
+			return 0
+		end
+		return Overlay.title(text, fill(step.subtext), step.time or 0.8, step.hold or 2.5)
 	elseif kind == "Subtitle" or kind == "Location" then
 		-- a caption whose words all came from missing vars is simply skipped
 		local text = fill(step.text)
@@ -325,7 +509,16 @@ local function startStep(step: Types.Step): number
 		end
 		return 0
 	elseif kind == "Sound" then
-		if step.id and step.id ~= "" then
+		if step.id and step.id ~= "" and step.looped then
+			-- a bed under the scene (crowd, tunnel hum): fades in, and out
+			-- with the music at the end
+			local bed = makeSound(step.id, 0, true)
+			table.insert(loops, bed)
+			bed:Play()
+			TweenService:Create(bed, TweenInfo.new(step.time or 1, Enum.EasingStyle.Sine), {
+				Volume = step.volume or 0.4,
+			}):Play()
+		elseif step.id and step.id ~= "" then
 			local sound = makeSound(step.id, step.volume or 0.7, false)
 			sound.Ended:Once(function()
 				sound:Destroy()
@@ -341,6 +534,8 @@ local function startStep(step: Types.Step): number
 	elseif kind == "Punch" then
 		CameraRig.punch(step.amount or 8, step.time or 0.35)
 		return 0
+	elseif kind == "Place" then
+		return placeCharacter(step)
 	elseif kind == "Walk" then
 		local humanoid = ownHumanoid()
 		local state = savedState
@@ -354,19 +549,22 @@ local function startStep(step: Types.Step): number
 			state.walkSpeed = humanoid.WalkSpeed
 		end
 		humanoid.WalkSpeed = speed
-		-- walk to a placed marker part if there is one, else straight ahead
-		local target: Vector3
-		local endMarker = if step.marker then CameraRig.findMarker(step.marker) else nil
-		if endMarker then
-			target = endMarker.Position
-			distance = math.min((target - root.Position).Magnitude, 80)
-		else
-			local look = root.CFrame.LookVector
-			local flat = Vector3.new(look.X, 0, look.Z).Unit
-			target = root.Position + flat * distance
+		-- head for a marker if there is one close enough, else straight ahead
+		local look = root.CFrame.LookVector
+		local heading = flatUnit(look) or Vector3.new(0, 0, -1)
+		local endCf = if step.marker then CameraRig.markerCFrame(step.marker) else nil
+		if endCf then
+			local toMarker = endCf.Position - root.Position
+			local flatTo = Vector3.new(toMarker.X, 0, toMarker.Z)
+			if flatTo.Magnitude >= 1 and flatTo.Magnitude <= 120 then
+				heading = flatTo.Unit
+				distance = math.min(distance, flatTo.Magnitude)
+			end
 		end
-		humanoid:MoveTo(target)
+		humanoid:MoveTo(root.Position + heading * distance)
 		return distance / speed
+	elseif kind == "Scoreboard" then
+		return showOnScoreboard(fill(step.text))
 	elseif kind == "Wait" then
 		return step.time or 1
 	end
@@ -417,6 +615,22 @@ function CinematicPlayer.releaseBlack()
 	end
 end
 
+-- The sequence module of that name in Shared.Cinematic.Sequences, or nil.
+function CinematicPlayer.load(name: string): Types.Sequence?
+	local folder = ReplicatedStorage:FindFirstChild("Shared")
+	folder = folder and folder:FindFirstChild("Cinematic")
+	folder = folder and folder:FindFirstChild("Sequences")
+	local module = folder and folder:FindFirstChild(name)
+	if not module or not module:IsA("ModuleScript") then
+		return nil
+	end
+	local ok, sequence = pcall(require, module)
+	if ok and typeof(sequence) == "table" and typeof((sequence :: any).steps) == "table" then
+		return sequence :: Types.Sequence
+	end
+	return nil
+end
+
 function CinematicPlayer.isPlaying(): boolean
 	return playing
 end
@@ -438,6 +652,7 @@ function CinematicPlayer.play(sequence: Types.Sequence, context: Types.Context?)
 
 	local token: Token = { cancelled = false, waiters = {} }
 	currentToken = token
+	lookOn = false
 	vars = if context and context.vars then context.vars else {}
 
 	local state = newState()
@@ -475,12 +690,15 @@ function CinematicPlayer.play(sequence: Types.Sequence, context: Types.Context?)
 		pcall(removeSkip)
 	end
 
-	-- Hand back to the game. A skip cuts through black so the jump is hidden.
+	-- Hand back to the game. A skip cuts through black so the jump is hidden,
+	-- and so does a character that has to be put back where it was.
 	local restored = pcall(function()
-		if skipped or not ok then
+		local mustHide = state.placedFrom ~= nil
+		if skipped or not ok or (mustHide and not Overlay.isBlack()) then
 			Overlay.clearText()
 			Overlay.fade(1, 0.25)
 			task.wait(0.25)
+			restoreWorld(state)
 			restoreCamera(state)
 			FilmLook.off(0)
 			Overlay.vignette(false, 0)
@@ -490,6 +708,7 @@ function CinematicPlayer.play(sequence: Types.Sequence, context: Types.Context?)
 			task.wait(0.6)
 		elseif Overlay.isBlack() then
 			-- the sequence ended on black: switch cameras unseen, then fade up
+			restoreWorld(state)
 			restoreCamera(state)
 			FilmLook.off(0)
 			Overlay.vignette(false, 0)
@@ -498,6 +717,7 @@ function CinematicPlayer.play(sequence: Types.Sequence, context: Types.Context?)
 			Overlay.fade(0, 0.6)
 			task.wait(0.6)
 		else
+			restoreWorld(state)
 			restoreCamera(state)
 			FilmLook.off(0.8)
 			Overlay.vignette(false, 0.8)
@@ -508,8 +728,11 @@ function CinematicPlayer.play(sequence: Types.Sequence, context: Types.Context?)
 	end)
 	if not restored then
 		-- last resort: make sure the player can always play again
+		restoreWorld(state)
 		pcall(restoreCamera, state)
+		pcall(stopMusic, 0.3)
 	end
+	lookOn = false
 	pcall(restoreControlsAndUi, state)
 	pcall(Overlay.hide)
 

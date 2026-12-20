@@ -232,7 +232,7 @@ function Collection.grantStarter(player: Player)
 		d.starterGranted = true
 		d.packs[STARTER_PACK] = (d.packs[STARTER_PACK] or 0) + 1
 	end)
-	Collection.toast(player, "Welcome! Open your Rookie Playbook pack in My Team.", "reward")
+	Collection.toast(player, "Welcome to the Lab, rookie! Your first ten plays are in My Team.", "reward")
 end
 
 -- Packs ------------------------------------------------------------------
@@ -396,7 +396,7 @@ function Collection.grantDailyDrive(player: Player): boolean
 		granted = true
 	end)
 	if granted then
-		Collection.toast(player, "Daily Drive done! You earned a Daily Drive Pack.", "reward")
+		Collection.toast(player, "Daily Drive done! A Daily Drive Pack is waiting in My Team.", "reward")
 	end
 	return granted
 end
@@ -439,7 +439,7 @@ function Collection.savePlaybook(
 	local copy = table.clone(ids)
 	if inGame[player] then
 		pendingPlaybook[player] = copy
-		Collection.toast(player, "Playbook saved. It'll be used from your next game.", "info")
+		Collection.toast(player, "Playbook saved. You'll run it from your next game.", "info")
 		return { ok = true, problems = {}, pending = true }
 	end
 	pendingPlaybook[player] = nil

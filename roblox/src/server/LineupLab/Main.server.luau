@@ -228,7 +228,7 @@ end
 local function handle(name: string, handler: (Player, ...any) -> any)
 	Net.func(name).OnServerInvoke = function(player: Player, ...: any): any
 		if rateLimited(player, name) then
-			return { ok = false, error = "Slow down" }
+			return { ok = false, error = "Slow down a little and try again." }
 		end
 		local ok, result = pcall(handler, player, ...)
 		if not ok then
@@ -240,7 +240,7 @@ local function handle(name: string, handler: (Player, ...any) -> any)
 end
 
 local function badRequest(): { ok: boolean, error: string }
-	return { ok = false, error = "Bad request." }
+	return { ok = false, error = "That didn't look right. Try again." }
 end
 
 handle(Net.FUNCTIONS.GetProfile, function(player)

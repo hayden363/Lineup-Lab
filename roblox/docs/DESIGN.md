@@ -5,21 +5,32 @@ research passes (Madden Ultimate Team packs and Solo Challenges, football game
 presentation and playcalling, Roblox football UI and premium mobile UI), 40+
 sources. Sources are listed at the end.
 
+## Story
+
+The story, names, tagline and the order of every scene live in
+[STORY.md](STORY.md). It is the single source of truth: if a line, screen or
+cutscene disagrees with it, the line changes. In short: you are a rookie
+play-caller who signs with Lineup Lab tonight. Plays are cards, heroes sign
+with you after your first win, Next Game is the next week of Season 1 at
+Lineup Lab Stadium, Play a Friend is a scrimmage in the Lot across the street,
+and the six Lab Legends run the Challenges. Tagline: **Call the plays. Build
+the playbook. Own the field.**
+
 ## The big picture
 
 The menu becomes a stadium concourse with four big tiles:
 
 | Tile | What it does |
 | --- | --- |
-| **Next Game** (was Season) | Shows a matchup card for your next opponent, then walks you into the big stadium for the game. |
-| **Play a Friend** (was 1v1) | Pick a friend and play in the smaller "Lot" stadium. Same field size, smaller, rowdier stands. |
-| **Challenges** (was Career) | Chapters hosted by funny original characters. Short drive challenges inside real gameplay, stars, rewards, a boss, then the Gauntlet. |
+| **Next Game** (was Season) | The next week of Season 1. Shows a matchup card for your next opponent, then walks you into Lineup Lab Stadium for the game. |
+| **Play a Friend** (was 1v1) | Pick a friend and scrimmage in the Lot, across the street. Same field size, smaller, rowdier stands. |
+| **Challenges** (was Career) | Six chapters run by the Lab Legends, original retired stars. Short drive challenges inside real gameplay, stars, rewards, a boss, then the Gauntlet. |
 | **My Team** | Collection of play cards, the Playbook builder and your packs. |
 
 ## Plays are cards
 
 - Every play is a card: name, formation, play type (Deep, Medium, Short, Run),
-  rarity, level and a drawn play diagram.
+  rarity, Play Mastery tier and a drawn play diagram.
 - Rarities and colours: Common grey, Uncommon green, Rare blue, Epic purple,
   Legendary gold. The tier name is always printed on the card so colour-blind
   players can read it.
@@ -46,7 +57,7 @@ sold for Robux: every play can be earned by playing.
 skip): the play type badge, then a glow in the rarity colour, then the card
 flips. Epic and Legendary get light beams, a white flash and a holo shine.
 Each card says what it does for you: "New! Fills a Deep slot in your
-Playbook" or "+40 XP: Smash is now level 3".
+Playbook" or "+1 Film Study: your next game with Smash counts double".
 
 ## The Playbook
 
@@ -72,26 +83,31 @@ Playbook" or "+40 XP: Smash is now level 3".
 
 ## Challenges (replaces Career)
 
-**Six chapters, one host character each.** The hosts are parody caricatures
-of famous football personality types, with spoof names and cartoon styling.
-None of them uses a real person's name, photo or face, because Roblox's
-rules don't allow using real people without permission and a game can be
-taken down for it.
+**Six chapters, one Lab Legend each.** The Legends are retired stars who
+still hang around the Lab and test every new play-caller (see STORY.md).
+They are original characters with cartoon styling. None of them is based on,
+named after or meant to sound like a real person, and none uses a real
+person's catchphrase, photo or face, because Roblox's rules don't allow
+using real people without permission and a game can be taken down for it.
 
-| # | Host | The caricature | Teaches |
+| # | Legend | Who they are | Teaches |
 | --- | --- | --- | --- |
-| 1 | Grandma Gridiron | The old-school legend coach | Run plays |
-| 2 | Professor Pigskin | The booth analyst who draws on everything ("BOOM!") | Short passing |
-| 3 | Showtime Sully | The flashy shutdown corner with 40 pairs of sunglasses | Deep shots |
-| 4 | Coach Grumbles | The hooded genius coach who never answers a question | Getting stops (on defense) |
-| 5 | DJ Two-Minute | The halftime show superstar | Two-minute drill |
-| 6 | Captain Comeback | The ageless quarterback with too many rings | Comebacks |
+| 1 | Grandma Gridiron | Old-school legend, undefeated at bingo | The run game |
+| 2 | Professor Pigskin | Tenured professor of the short pass | Short passes |
+| 3 | Showtime Sully | Retired shutdown corner with 40 pairs of sunglasses | Deep shots |
+| 4 | Coach Grumbles | Retired defensive coach who last smiled in 1987 | Defense (you defend the drive) |
+| 5 | DJ Two-Minute | Halftime show superstar | The two-minute drill |
+| 6 | Captain Comeback | Retired quarterback who never leaves early | Comebacks |
+
+Each Legend introduces each challenge with one line, and that line must use
+the challenge's real numbers: yards to go, score, clock, play limit and play
+types.
 
 **Each chapter:** 5 challenges and a boss. Challenges are short drive
 scenarios (about 1 to 2 minutes): "Score from your own 30 in 6 plays",
 "Complete 2 Deep passes of 20+ yards", "Hold them to 10 yards or fewer". The
-5th adds a twist. The boss is a short half against the host with their own
-rules.
+5th adds a twist. The boss is a short half against the Legend's team with
+their own rules.
 
 **Stars:** 3 per challenge: clear, bonus and mastery.
 
@@ -103,8 +119,8 @@ rules.
 | First clear of a challenge | 100 to 200 coins |
 | 6 stars in a chapter | Chapter Pack |
 | 12 stars in a chapter | Chapter Pack |
-| Boss cleared | Choose 1 of 3 Rare-or-better plays |
-| All 18 stars | The host's **signature play** (unique, only from Challenges) |
+| Boss cleared | Choose 1 of 3 Rare-or-better plays, plus a Hero Pack |
+| All 18 stars | The Legend's **signature play** (unique, only from Challenges) |
 
 **The Gauntlet** unlocks when every boss is beaten: 5 short games in a row,
 2 lives. Win it and choose 1 of 3 Epic-or-better plays.

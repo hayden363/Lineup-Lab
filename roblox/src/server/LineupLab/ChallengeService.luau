@@ -345,7 +345,7 @@ local function finishChallenge(player: Player, attempt: Attempt): Types.Challeng
 		safely("offerChoice", function()
 			choiceId = Collection.offerChoice(player, `chapter:{chapterDef.id}`, "Rare", 3)
 		end)
-		Collection.toast(player, `You beat {host}! Pick a Rare-or-better play.`, "reward")
+		Collection.toast(player, `You beat {host}! Pick a Rare-or-better play, plus a Hero Pack.`, "reward")
 	end
 	if justMastered then
 		safely("grantPlay", function()

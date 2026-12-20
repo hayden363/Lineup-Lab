@@ -117,7 +117,7 @@ local function helperFor(pull: Types.HeroPull, def: Types.HeroDef): (string, str
 		if pull.equipped then
 			return "NEW HERO! Added to your lineup", `Boosts your {helps} plays.`, Theme.Color.Field
 		end
-		return "NEW HERO!", "Swap them into your lineup any time on the Heroes screen.", Theme.Color.Field
+		return "NEW HERO!", "Put them in your lineup any time on the Heroes screen.", Theme.Color.Field
 	end
 	if pull.xpGained <= 0 then
 		return "ALREADY MAXED", `{def.nickname} is already rated {pull.ratingTo}.`, Theme.Color.Accent
@@ -234,7 +234,7 @@ return function(root: Frame, params: any?): () -> ()
 	end
 	local subtitle = Kit.label(
 		if firstWin
-			then "MEET YOUR HEROES"
+			then "Three heroes signed with you."
 			elseif pack and pack.count and pack.count > 1 then `{pack.count} NEW HEROES FOR YOUR LINEUP`
 			else "ONE NEW HERO FOR YOUR LINEUP",
 		"Heading",

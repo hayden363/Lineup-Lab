@@ -463,7 +463,7 @@ return function(root: Frame, params: any?): () -> ()
 		small(
 			if count > 0
 				then "Open your hero pack above to meet them."
-				else "Win your first game to open the Rookie Heroes pack.",
+				else "Win your first game and three heroes will sign with you.",
 			"BodyBold",
 			18,
 			{
@@ -639,7 +639,7 @@ return function(root: Frame, params: any?): () -> ()
 		end
 		local panel = Kit.panel({ Name = "Lineup", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, panelH), Parent = s })
 		pad(PANEL_PAD).Parent = panel
-		sectionHead(panel, "YOUR LINEUP", "Each hero boosts the play types under it. Tap one to level it up.")
+		sectionHead(panel, "YOUR LINEUP", "Each hero boosts the play types under it. Tap one to see how it levels up.")
 		local lineup = p.heroLineup or {}
 		for i, role in Heroes.ROLES do
 			local heroId = lineup[role]
@@ -1085,7 +1085,7 @@ return function(root: Frame, params: any?): () -> ()
 				`Up to +{xp.BIG_PLAY_CAP} XP a game from {string.lower(Heroes.HOW_TO_UPGRADE[role])}.`,
 				Theme.Color.Field,
 			},
-			{ "Coach's Trust", `+{xp.STAR} XP for every new challenge star.`, Theme.Color.Accent },
+			{ "Coach's Trust", `+{xp.STAR} XP for every new Challenge star.`, Theme.Color.Accent },
 			{ "Film Room", `+{xp.DUPLICATE} XP when you pull this hero again.`, Color3.fromHex("#FF46AA") },
 		}
 		for _, way in ways do

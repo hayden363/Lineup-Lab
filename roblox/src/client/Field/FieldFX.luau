@@ -54,6 +54,7 @@ local FLAME = ColorSequence.new({
 local FLAME_RING = Color3.fromHex("#FF8A1F")
 local CONTROLLED = Theme.Color.Text
 local TURF_DUST = Color3.fromHex("#C9D2B8")
+local FADE_IN = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
 type BurstConfig = {
 	sparks: number,
@@ -260,8 +261,10 @@ local applySuspended: () -> ()
 local carrierHighlight: Highlight? = nil
 local carrierOuter: CylinderHandleAdornment? = nil
 local carrierInner: CylinderHandleAdornment? = nil
+local carrierHalo: CylinderHandleAdornment? = nil -- High quality only
 local carrierTweens: { Tween } = {}
 local carrierModel: Model? = nil
+local carrierColor: Color3? = nil
 
 local function stopAll(list: { Tween })
 	for _, tween in list do
@@ -271,12 +274,14 @@ local function stopAll(list: { Tween })
 end
 
 -- Outlines the ball carrier in their team colour (AlwaysOnTop, so you can
--- find the ball in a pile) with a pulsing glow ring under their feet.
--- color is optional: the model's "TeamColor" attribute or the player's team
--- is used, else Lineup Lab gold.
+-- find the ball in a pile; it fades in rather than popping when the ball
+-- changes hands) with a pulsing glow ring under their feet and, on High
+-- quality, a faint wider halo. color is optional: the model's "TeamColor"
+-- attribute or the player's team is used, else Lineup Lab gold.
 function FieldFX.setBallCarrier(model: Model?, color: Color3?)
 	stopAll(carrierTweens)
 	carrierModel = model
+	carrierColor = color
 	local part = if model then rootPart(model) else nil
 
 	if not model or not part then
@@ -284,11 +289,10 @@ function FieldFX.setBallCarrier(model: Model?, color: Color3?)
 			carrierHighlight.Enabled = false
 			carrierHighlight.Adornee = nil
 		end
-		if carrierOuter then
-			carrierOuter.Adornee = nil
-		end
-		if carrierInner then
-			carrierInner.Adornee = nil
+		for _, adornment in { carrierOuter, carrierInner, carrierHalo } do
+			if adornment then
+				adornment.Adornee = nil
+			end
 		end
 		return
 	end
@@ -308,9 +312,20 @@ function FieldFX.setBallCarrier(model: Model?, color: Color3?)
 	assert(highlight, "highlight")
 	highlight.FillColor = tint
 	highlight.OutlineColor = tint:Lerp(Theme.Color.White, 0.25)
-	highlight.FillTransparency = if quality == "High" then 0.82 else 0.9
+	local fill = if quality == "High" then 0.82 else 0.9
+	local handedOff = highlight.Adornee ~= model
 	highlight.Adornee = model
 	highlight.Enabled = not suspended
+	if handedOff then
+		highlight.OutlineTransparency = 1
+		highlight.FillTransparency = 1
+		local fadeIn = TweenService:Create(highlight, FADE_IN, { OutlineTransparency = 0, FillTransparency = fill })
+		table.insert(carrierTweens, fadeIn)
+		fadeIn:Play()
+	else
+		highlight.OutlineTransparency = 0
+		highlight.FillTransparency = fill
+	end
 
 	local outer = carrierOuter or ring("CarrierRing", 2.7, 2.35, tint, 0.2)
 	local inner = carrierInner or ring("CarrierGlow", 2.35, 0, tint, 0.85)
@@ -341,6 +356,26 @@ function FieldFX.setBallCarrier(model: Model?, color: Color3?)
 	table.insert(carrierTweens, breathe)
 	popIn:Play()
 	breathe:Play()
+
+	-- A faint, slow halo outside the ring (High only), breathing out of step.
+	if quality == "High" then
+		local halo = carrierHalo or ring("CarrierHalo", 3.6, 2.8, tint, 0.86)
+		carrierHalo = halo
+		halo.Color3 = tint
+		halo.CFrame = cf
+		halo.Adornee = part
+		halo.Radius = 3.6
+		halo.Transparency = 0.86
+		local haloBreathe = TweenService:Create(
+			halo,
+			TweenInfo.new(1.1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+			{ Radius = 3.95, Transparency = 0.95 }
+		)
+		table.insert(carrierTweens, haloBreathe)
+		haloBreathe:Play()
+	elseif carrierHalo then
+		carrierHalo.Adornee = nil
+	end
 	if suspended then
 		applySuspended()
 	end
@@ -350,10 +385,13 @@ end
 
 local controlledRing: CylinderHandleAdornment? = nil
 local controlledChevron: { BoxHandleAdornment } = {}
+local controlledTweens: { Tween } = {}
 
 -- Draws your cursor under the player you control: a thin ring and a gold
--- chevron pointing the way they face. Pass nil to hide it.
+-- chevron pointing the way they face (fading in when you switch players).
+-- Pass nil to hide it.
 function FieldFX.setControlled(model: Model?)
+	stopAll(controlledTweens)
 	local part = if model then rootPart(model) else nil
 	local ringAdornment = controlledRing or ring("ControlledRing", 2.0, 1.72, CONTROLLED, 0.1)
 	controlledRing = ringAdornment
@@ -381,13 +419,26 @@ function FieldFX.setControlled(model: Model?)
 	end
 
 	local drop = -feetDrop(model, part) + 0.08
+	local switched = ringAdornment.Adornee ~= part
 	ringAdornment.CFrame = feetCFrame(model, part)
 	ringAdornment.Adornee = part
+	ringAdornment.Transparency = if switched then 1 else 0.1
+	if switched then
+		local fadeIn = TweenService:Create(ringAdornment, FADE_IN, { Transparency = 0.1 })
+		table.insert(controlledTweens, fadeIn)
+		fadeIn:Play()
+	end
 	-- Two bars meeting in a point just in front of the ring (-Z is forward).
 	for _, box in controlledChevron do
 		local side = box:GetAttribute("Side") :: number
 		box.CFrame = CFrame.new(side * 0.28, drop, -2.55) * CFrame.Angles(0, math.rad(side * -38), 0)
 		box.Adornee = part
+		box.Transparency = if switched then 1 else 0.05
+		if switched then
+			local fadeIn = TweenService:Create(box, FADE_IN, { Transparency = 0.05 })
+			table.insert(controlledTweens, fadeIn)
+			fadeIn:Play()
+		end
 	end
 	if suspended then
 		applySuspended()
@@ -449,18 +500,26 @@ local function buildTrailVisuals(record: TrailRecord)
 	trail.Name = "FieldFX_SpeedTrail"
 	trail.Attachment0 = a0
 	trail.Attachment1 = a1
-	trail.Lifetime = 0.25
+	trail.Lifetime = 0.28
 	trail.MinLength = 0.15
 	trail.FaceCamera = true
 	trail.LightEmission = 0.8
 	trail.LightInfluence = 0
 	trail.Brightness = 2
 	trail.Color = ColorSequence.new(Theme.Color.White, tint)
+	-- A soft start at the runner, brightest just behind them, then a long
+	-- fade and taper: reads as speed without a hard edge.
 	trail.Transparency = NumberSequence.new({
-		NumberSequenceKeypoint.new(0, 0.3),
+		NumberSequenceKeypoint.new(0, 0.55),
+		NumberSequenceKeypoint.new(0.12, 0.28),
+		NumberSequenceKeypoint.new(0.6, 0.75),
 		NumberSequenceKeypoint.new(1, 1),
 	})
-	trail.WidthScale = sequence(1, 0.15)
+	trail.WidthScale = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(0.5, 0.55),
+		NumberSequenceKeypoint.new(1, 0.1),
+	})
 	trail.Enabled = false
 	trail.Parent = torso
 
@@ -1095,7 +1154,7 @@ applySuspended = function()
 	if carrierHighlight then
 		carrierHighlight.Enabled = show and carrierHighlight.Adornee ~= nil
 	end
-	for _, adornment in { carrierOuter, carrierInner, controlledRing } do
+	for _, adornment in { carrierOuter, carrierInner, carrierHalo, controlledRing } do
 		if adornment then
 			adornment.Visible = show
 		end
@@ -1164,7 +1223,11 @@ function FieldFX.setQuality(level: Quality)
 		dropStreakVisuals(record)
 		buildStreakVisuals(record)
 	end
-	if carrierHighlight then
+	-- Re-apply the carrier so the halo and fill match the new quality.
+	local carrier = carrierModel
+	if carrier and carrier:IsDescendantOf(game) then
+		FieldFX.setBallCarrier(carrier, carrierColor)
+	elseif carrierHighlight then
 		carrierHighlight.FillTransparency = if quality == "High" then 0.82 else 0.9
 	end
 end

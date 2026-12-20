@@ -396,7 +396,7 @@ local LIST: { Types.HeroDef } = {
 		"WR",
 		"Legendary",
 		0,
-		"Glows in the dark. Defenses still can't find her.",
+		"Glows in the dark. Defenses can see her fine. They just can't catch her.",
 		{
 			primary = HEX("#020617"),
 			secondary = HEX("#FF46AA"),
@@ -464,7 +464,7 @@ local LIST: { Types.HeroDef } = {
 		"RB",
 		"Epic",
 		44,
-		"You hear him before you see him. Then you see the ceiling.",
+		"You hear him before you see him. Then all you see is sky.",
 		{
 			primary = HEX("#111827"),
 			secondary = HEX("#FACC15"),
@@ -628,7 +628,7 @@ local PACKS: { HeroPackDef } = {
 	{
 		id = "hero",
 		name = "Hero Pack",
-		description = "One hero, Uncommon or better. A hero you have already becomes Film Room XP.",
+		description = "One hero, Uncommon or better. A hero you already have turns into Film Room XP.",
 		count = 1,
 		minimumRarity = "Uncommon",
 		accent = HEX("#FF46AA"),

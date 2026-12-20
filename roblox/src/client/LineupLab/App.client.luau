@@ -9,7 +9,8 @@
 -- Next Game (Matchup), Play a Friend (FriendPicker), Challenges and MyTeam.
 --
 -- Living with the cinematics: this script shares the Client folder with
--- Cinematic/ and IntroController and does not touch them. While the
+-- Cinematic/ and IntroController and only uses them to play the FirstWin
+-- scene before the first Hero Pack opens. While the
 -- cinematic overlay (PlayerGui.CinematicOverlay) is up, the menu is hidden so
 -- the intro and cutscenes play on a clear screen, and the first-pack reveal
 -- waits until the intro is over.
@@ -418,6 +419,44 @@ local function soon()
 	end)
 end
 
+-- First win: the short "FirstWin" cutscene (Client.Cinematic) plays on this
+-- screen before the Rookie Heroes pack opens. It waits for the match to hand
+-- back (and for any cutscene still running); the queue holds the pack while
+-- the cutscene overlay is up, and soon() afterwards opens it whether the
+-- scene played, was skipped or failed.
+local firstWinScenePlayed = false
+local function playFirstWinScene()
+	if firstWinScenePlayed then
+		return
+	end
+	firstWinScenePlayed = true
+	task.spawn(function()
+		local ok, err = pcall(function()
+			local started = os.clock()
+			while inMatch and os.clock() - started < 30 do
+				task.wait(0.25)
+			end
+			local cinematic = Folder.Parent and Folder.Parent:WaitForChild("Cinematic", 5)
+			local module = cinematic and cinematic:FindFirstChild("CinematicPlayer")
+			if inMatch or not module or not module:IsA("ModuleScript") then
+				return
+			end
+			local CinematicPlayer = require(module) :: any
+			while CinematicPlayer.isPlaying() and os.clock() - started < 45 do
+				task.wait(0.25)
+			end
+			local sequence = CinematicPlayer.load("FirstWin")
+			if sequence and not inMatch and not CinematicPlayer.isPlaying() then
+				CinematicPlayer.play(sequence, { vars = { player = player.DisplayName } })
+			end
+		end)
+		if not ok then
+			warn(`[LineupLab] first-win scene skipped: {err}`)
+		end
+		soon()
+	end)
+end
+
 -- (in its own thread: waiting for the remotes must not hold up the menu)
 task.spawn(function()
 	local ok, err = pcall(function()
@@ -434,6 +473,9 @@ task.spawn(function()
 		ClientState.onHeroPackEarned(function(packId: any, reason: any)
 			if typeof(packId) ~= "string" then
 				return
+			end
+			if reason == "FirstWin" then
+				playFirstWinScene()
 			end
 			if packId == "hero_first" then
 				-- a newly earned first-win pack opens by itself again

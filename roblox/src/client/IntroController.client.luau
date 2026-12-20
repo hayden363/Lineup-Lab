@@ -5,7 +5,8 @@
 -- "WelcomeBack". In Studio the full intro always plays, so it's easy to test.
 --
 -- Studio only, for previewing while you place camera shots:
---   F6  Kickoff     F7  Intro     F8  Touchdown (you as the scorer)
+--   F2  FirstWin    F6  Kickoff    F7  Intro    F8  Touchdown (you as the scorer)
+-- (F2 is free in a play test: Studio only uses it to rename in the Explorer.)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -14,7 +15,8 @@ local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local UserInputService = game:GetService("UserInputService")
 
 local CinematicPlayer = require(script.Parent:WaitForChild("Cinematic"):WaitForChild("CinematicPlayer"))
-local Sequences = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cinematic"):WaitForChild("Sequences")
+-- make sure the sequences have replicated before the first load
+ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cinematic"):WaitForChild("Sequences")
 local Remotes = ReplicatedStorage:WaitForChild("CinematicRemotes")
 local IntroFinished = Remotes:WaitForChild("IntroFinished") :: RemoteEvent
 local PlayCutscene = Remotes:WaitForChild("PlayCutscene") :: RemoteEvent
@@ -28,13 +30,8 @@ local MAX_VAR_LENGTH = 40
 local player = Players.LocalPlayer
 local introPending = true -- server cutscenes wait until the join intro is done
 
-local function loadSequence(name: string): any
-	local module = Sequences:FindFirstChild(name)
-	if not module or not module:IsA("ModuleScript") then
-		return nil
-	end
-	local ok, sequence = pcall(require, module)
-	return if ok then sequence else nil
+local function loadSequence(name: string)
+	return CinematicPlayer.load(name)
 end
 
 local function waitForServer()
@@ -135,7 +132,11 @@ end)
 
 if RunService:IsStudio() then
 	local previews: { [Enum.KeyCode]: { name: string, vars: { [string]: string } } } = {
-		[Enum.KeyCode.F6] = { name = "Kickoff", vars = { matchup = "Ducks vs Beavers", stadium = "EUGENE, OREGON" } },
+		[Enum.KeyCode.F2] = { name = "FirstWin", vars = { player = player.DisplayName } },
+		[Enum.KeyCode.F6] = {
+			name = "Kickoff",
+			vars = { matchup = "LAB RATS vs NIGHT OWLS", stadium = "LINEUP LAB STADIUM" },
+		},
 		[Enum.KeyCode.F7] = { name = "Intro", vars = { player = player.DisplayName } },
 		[Enum.KeyCode.F8] = { name = "Touchdown", vars = { player = player.DisplayName, score = "21 - 14" } },
 	}

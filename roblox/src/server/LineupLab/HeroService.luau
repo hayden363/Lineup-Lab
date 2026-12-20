@@ -315,7 +315,7 @@ function HeroService.commitGame(player: Player, won: boolean)
 	announce(player, ups)
 	if earnedFirstPack and player.Parent then
 		Net.event(Net.EVENTS.HeroPackEarned):FireClient(player, "hero_first", "FirstWin")
-		Collection.toast(player, "First win! You earned the Rookie Heroes pack.", "success")
+		Collection.toast(player, "First win! Three heroes want to sign with you.", "success")
 	end
 end
 

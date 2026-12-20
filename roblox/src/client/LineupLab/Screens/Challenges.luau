@@ -166,6 +166,19 @@ local function humanize(word: string): string
 	return (string.gsub(word, "(%l)(%u)", "%1 %2"))
 end
 
+-- What each opponent style looks like on a scenario chip. Styles not listed
+-- fall back to the humanized id.
+local STYLE_CHIPS: { [string]: string } = {
+	Balanced = "Balanced opponent",
+	DefendDrive = "You're on defense",
+	StackTheBox = "Their D: eight in the box",
+	TwoDeepZone = "Their D: two-deep zone",
+	PressMan = "Their D: press man",
+	BlitzHeavy = "Their D: blitzes a lot",
+	HurryUp = "Their O: no huddle",
+	Prevent = "Their D: prevent",
+}
+
 local function scenarioChips(s: Types.Scenario?): { string }
 	local chips: { string } = {}
 	if not s then
@@ -176,10 +189,14 @@ local function scenarioChips(s: Types.Scenario?): { string }
 		if s.kind == "Drive" then "One drive" elseif s.kind == "Half" then "Short half" else "Full game"
 	)
 	if s.startYardLine then
+		-- startYardLine is the offense's own yard line; on defense that's the CPU.
 		local y = s.startYardLine
+		local defending = s.side == "Defense" or s.opponentStyle == "DefendDrive"
+		local near = if defending then "their" else "your"
+		local far = if defending then "your" else "their"
 		table.insert(
 			chips,
-			if y == 50 then "Ball at midfield" elseif y > 50 then `Ball on their {100 - y}` else `Ball on your {y}`
+			if y == 50 then "Ball at midfield" elseif y > 50 then `Ball on {far} {100 - y}` else `Ball on {near} {y}`
 		)
 	end
 	if s.scoreDiff and s.scoreDiff ~= 0 then
@@ -198,7 +215,7 @@ local function scenarioChips(s: Types.Scenario?): { string }
 		table.insert(chips, `{table.concat(s.onlyPlayTypes, " + ")} plays only`)
 	end
 	if s.opponentStyle then
-		table.insert(chips, `Defense: {humanize(s.opponentStyle)}`)
+		table.insert(chips, STYLE_CHIPS[s.opponentStyle] or `Opponent: {humanize(s.opponentStyle)}`)
 	end
 	return chips
 end
@@ -1942,7 +1959,7 @@ return function(root: Frame, _params: any?): () -> ()
 			ZIndex = 8,
 			Parent = body,
 		})
-		Kit.label("The hosts aren't here yet. Check back in a moment.", "Body", 18, {
+		Kit.label("The Legends aren't here yet. Check back in a moment.", "Body", 18, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.52),
 			Size = UDim2.fromScale(0.8, 0.08),

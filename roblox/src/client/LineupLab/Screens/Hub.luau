@@ -542,7 +542,7 @@ return function(root: Frame, _params: any?): () -> ()
 		ZIndex = 31,
 		Parent = playerChip,
 	})
-	Kit.label("HEAD COACH · LINEUP LAB", "BodyBold", 13, {
+	Kit.label("PLAY-CALLER · LINEUP LAB", "BodyBold", 13, {
 		Position = UDim2.new(0, 54, 0, 28),
 		Size = UDim2.new(1, -62, 0, 16),
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -1059,7 +1059,7 @@ return function(root: Frame, _params: any?): () -> ()
 			Color3.fromHex("#E879F9"),
 			Color3.fromHex("#6D28D9"),
 		},
-		"6 HOSTS",
+		"6 LEGENDS",
 		drawTrophy,
 		function()
 			Router.show("Challenges")
@@ -1078,7 +1078,7 @@ return function(root: Frame, _params: any?): () -> ()
 			Router.show("MyTeam")
 		end
 	)
-	tiles.NextGame.subtitle.Text = "Walk out into the big stadium"
+	tiles.NextGame.subtitle.Text = "Season 1 at Lineup Lab Stadium"
 	tiles.MyTeam.subtitle.Text = "Your plays, packs and Playbook"
 
 	-- pack badge on My Team
@@ -1093,7 +1093,7 @@ return function(root: Frame, _params: any?): () -> ()
 	local function updatePlayersHere()
 		local others = #Players:GetPlayers() - 1
 		tiles.Friend.subtitle.Text = if others <= 0
-			then "Same field, smaller, louder stands"
+			then "Same field, smaller stands, louder crowd"
 			elseif others == 1 then "1 other player here now"
 			else `{others} other players here now`
 		tiles.Friend.chip.Text = if others > 0 then `● {others} HERE` else "THE LOT"
@@ -1126,13 +1126,13 @@ return function(root: Frame, _params: any?): () -> ()
 		-- Daily Drive
 		local done = profile.dailyDriveDay == utcDay()
 		if done then
-			dailyText.Text = "Daily Drive pack ready tomorrow"
+			dailyText.Text = "Daily Drive done. Next pack tomorrow"
 			dailyGlyph.Text = "✓"
 			dailyDot.BackgroundColor3 = Theme.Color.Field
 			dailyPulse:Cancel()
 			dailyDot.BackgroundTransparency = 0
 		else
-			dailyText.Text = "Finish today's Daily Drive for a pack"
+			dailyText.Text = "Finish today's Daily Drive for a play pack"
 			dailyGlyph.Text = "!"
 			dailyDot.BackgroundColor3 = Theme.Color.Accent
 			dailyPulse:Play()
@@ -1160,7 +1160,7 @@ return function(root: Frame, _params: any?): () -> ()
 			tiles.Challenges.subtitle.Text = `Chapter {current.order} · {stars}/{#current.challenges * 3} stars`
 			tiles.Challenges.chip.Text = `CHAPTER {current.order}`
 		else
-			tiles.Challenges.subtitle.Text = "Take on the hosts, earn plays"
+			tiles.Challenges.subtitle.Text = "Six Lab Legends, new plays to earn"
 		end
 
 		-- unopened packs
@@ -1247,7 +1247,7 @@ return function(root: Frame, _params: any?): () -> ()
 	end)
 	if not ClientState.get() then
 		dailyText.Text = "Loading your locker..."
-		tiles.Challenges.subtitle.Text = "Take on the hosts, earn plays"
+		tiles.Challenges.subtitle.Text = "Six Lab Legends, new plays to earn"
 	end
 
 	return function()

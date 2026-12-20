@@ -100,7 +100,7 @@ local TASKS: { [Types.PlayType]: { Task } } = {
 		{ text = "Gain 100 yards with it", stat = "yards", target = 100 },
 		{ text = "Convert 3 third downs with it", stat = "thirdDowns", target = 3 },
 		{
-			text = "Score a touchdown and complete it in the two-minute drill",
+			text = "Score a touchdown with it, and complete it in a two-minute drill",
 			stat = "touchdowns",
 			target = 1,
 			alsoStat = "twoMinute",

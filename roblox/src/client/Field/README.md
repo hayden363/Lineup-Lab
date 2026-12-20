@@ -15,8 +15,11 @@ Both use colours from `LineupLab/UI/Theme.luau`.
 ## ReceiverIcons
 
 Madden-style button badges that float small above each eligible receiver's
-head, about 30 px on screen. Each badge sits 2.6 studs above the head and is
-lifted by its own height, so it never covers the player, even far away.
+head, about 30 px on screen: eased up to 8% bigger up close and down to 86%
+far away, so they never jump in size. Each badge sits 2.6 studs above the
+head and is lifted by its own height, so it never covers the player, even far
+away. Badges bob gently (upward only, still when Reduced Motion is on) and
+carry a small drop shadow that stays inside the badge's own box.
 
 | When | Call |
 | --- | --- |
@@ -68,15 +71,17 @@ ReceiverIcons.show(routeRunners, {
 | The game ends | `FieldFX.clear()` |
 
 - The ball carrier gets a team-colour outline that shows through other
-  players, so you can find the ball in a pile, and a glow ring under their
-  feet. The colour comes from the model's `TeamColor` attribute (a Color3),
+  players, so you can find the ball in a pile (it fades in when the ball
+  changes hands), and a glow ring under their feet, plus a faint slow halo on
+  High quality. The colour comes from the model's `TeamColor` attribute (a Color3),
   then the player's Team, then Lineup Lab gold. You can also pass a colour:
   `setBallCarrier(model, color)`.
 - Your controlled player gets a thin white ring and a gold chevron pointing
-  the way they face. It is a different size from the carrier ring, so both
-  can show at once.
+  the way they face, fading in when you switch players. It is a different
+  size from the carrier ring, so both can show at once.
 - Speed trails only appear while a player runs above about 85% of their
-  WalkSpeed, so they mean "breakaway speed" and aren't on all the time.
+  WalkSpeed, so they mean "breakaway speed" and aren't on all the time. They
+  start soft at the runner, are brightest just behind them and taper out.
 - Bursts are sparks, turf dust, a shockwave ring on the ground, a flash of
   light, a camera shake on big hits and picks, confetti and a light column on
   touchdowns. Camera shake is skipped when the player has Reduced Motion on.
@@ -84,7 +89,7 @@ ReceiverIcons.show(routeRunners, {
   ability in Madden. At most 6 players at once.
 - Quality defaults to the player's graphics setting (level 4 or lower is
   Low). On Automatic, phones start on Low. Low means 40% of the particles, no
-  trails, no lights and no light columns.
+  trails, no carrier halo, no lights and no light columns.
 - Bursts use 4 reused rigs, and the number of burst particles alive at once
   is capped (260 on High, 90 on Low). The outline is one Highlight that moves
   between players. Per-player effects are removed when the model leaves the

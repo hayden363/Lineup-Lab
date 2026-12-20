@@ -227,7 +227,7 @@ return function(root: Frame, params: any?): () -> ()
 	local subtitle = if challenge and chapter
 		then `{challenge.title}  ·  {chapter.character.name}`
 		elseif isGauntlet then "The Gauntlet"
-		elseif result.completed then "Nice work, Coach."
+		elseif result.completed then "Nice calling."
 		else "Shake it off and run it back."
 	Kit.label(subtitle, "BodyBold", 17, {
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -256,7 +256,7 @@ return function(root: Frame, params: any?): () -> ()
 		local line = if run and run.completed
 			then "GAUNTLET CHAMPION"
 			elseif run and run.active then `{run.wins} win{if run.wins == 1 then "" else "s"}  ·  keep it going`
-			elseif run then `Run over  ·  best run {run.bestWins} wins`
+			elseif run then `Run over  ·  best run {run.bestWins} win{if run.bestWins == 1 then "" else "s"}`
 			else ""
 		local runLabel = Kit.label(line, "Display", 34, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
@@ -492,7 +492,7 @@ return function(root: Frame, params: any?): () -> ()
 			Kit.tween(bannerScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
 		end)
 	elseif result.choiceId then
-		Kit.label("Boss beaten! Pick your reward play next.", "Heading", 18, {
+		Kit.label("Boss beaten! Pick your play, then open your Hero Pack.", "Heading", 18, {
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.fromScale(0.5, lineY + 0.01),
 			Size = UDim2.fromScale(0.9, 0.07),

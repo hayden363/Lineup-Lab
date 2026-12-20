@@ -101,7 +101,9 @@ local function defaultSeason(player: Player)
 	local stadium = GameModes.ensureStadium("Grand")
 	Collection.toast(
 		player,
-		if stadium then "The stadium is ready. Match start still needs wiring." else "Next Game isn't wired up yet.",
+		if stadium
+			then "Lineup Lab Stadium is ready. Kickoff isn't hooked up yet."
+			else "Next Game isn't hooked up yet.",
 		"info"
 	)
 end
@@ -109,8 +111,8 @@ end
 local function defaultVersus(player: Player, friend: Player)
 	local stadium = GameModes.ensureStadium("Lot")
 	local text = if stadium
-		then "The Lot is ready. Match start still needs wiring."
-		else "Play a Friend isn't wired up yet."
+		then "The Lot is ready. Kickoff isn't hooked up yet."
+		else "Play a Friend isn't hooked up yet."
 	Collection.toast(player, text, "info")
 	Collection.toast(friend, `{player.DisplayName} wants to play you. {text}`, "info")
 end

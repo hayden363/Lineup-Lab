@@ -761,7 +761,7 @@ return function(root: Frame, params: any?): () -> ()
 			TextColor3 = if tier > 0 then PlayCard.tierInk(tier, owned.finish) else Theme.Color.TextDim,
 			Parent = tierPill,
 		})
-		line("Upgrade plays by using them in real games. No coins.", "BodyBold", 14, 18, Theme.Color.TextDim)
+		line("Plays level up by being used in real games, never with coins.", "BodyBold", 14, 18, Theme.Color.TextDim)
 
 		-- the 5-step tier track
 		local track =
@@ -1186,10 +1186,10 @@ return function(root: Frame, params: any?): () -> ()
 				statusText ..= `  You've pulled it {owned.count} times.`
 			end
 		elseif def.signature then
-			statusText = "Signature play. Earn it by mastering its Challenges chapter."
+			statusText = "Signature play. Earn all 18 stars in its Legend's chapter to get it."
 			statusColor = Theme.Color.Accent
 		else
-			statusText = `Not owned yet. {def.rarity} plays come out of every rolled pack.`
+			statusText = `Not owned yet. Open packs for a chance at this {def.rarity} play.`
 			statusColor = Theme.Color.TextDim
 		end
 		Kit.label(statusText, "BodyBold", 15, {
@@ -2106,8 +2106,8 @@ return function(root: Frame, params: any?): () -> ()
 		})
 		local lines = {
 			{ "Daily Drive", "Finish it once a day for a Daily Drive Pack." },
-			{ "Challenges", "Earn stars for Chapter Packs and coins." },
-			{ "Lab Pack", "Spend 750 coins from Challenges on 3 plays." },
+			{ "Challenges", "Earn coins, and Chapter Packs at 6 and 12 stars." },
+			{ "Lab Pack", "Three plays for 750 coins from Challenges." },
 		}
 		for n, line in lines do
 			local y = 0.2 + (n - 1) * 0.27

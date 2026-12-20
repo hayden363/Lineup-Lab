@@ -34,7 +34,7 @@ local function sourceLine(source: string): string
 	if source == "gauntlet" then
 		return "Gauntlet champion! Pick one Epic-or-better play."
 	elseif string.sub(source, 1, 8) == "chapter:" then
-		return "Boss beaten! Pick one play to add to your collection."
+		return "Boss beaten! Pick one Rare-or-better play."
 	end
 	return "Pick one play to add to your collection."
 end

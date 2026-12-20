@@ -10,13 +10,34 @@
 --       vars = { player = scoringPlayer.DisplayName, score = "21 - 14" },
 --   })
 --
--- The name must match a module in ReplicatedStorage.Shared.Cinematic.Sequences.
--- Cutscenes only ever start from the server; clients can't trigger them for
--- other players.
+-- The name must match a module in ReplicatedStorage.Shared.Cinematic.Sequences
+-- (Intro, WelcomeBack, Kickoff, Touchdown, FirstWin). Cutscenes only ever
+-- start from the server or on a player's own screen; clients can't trigger
+-- them for other players. FirstWin is played by the menu itself when the
+-- first-win Hero Pack arrives, so there is nothing to call for it.
+--
+-- The stadium's camera markers (docs/STORY.md) are also copied onto the
+-- stadium model as CFrame attributes, so a player whose device has streamed
+-- the small marker parts out still gets the right shots.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local CutsceneService = {}
+
+local MAX_VARS = 8
+local MAX_VAR_LENGTH = 40
+local STADIUM_NAME = "LineupLabStadium"
+-- marker parts the cutscenes look for inside the stadium model
+local STADIUM_MARKERS = {
+	"WalkOutStart",
+	"WalkOutEnd",
+	"WalkOutTunnelBack",
+	"CamAerial",
+	"CamScoreboard",
+	"CamCrowd",
+	"CamTunnel",
+	"CamEndZone",
+}
 
 export type Options = {
 	subject: Player?,
@@ -31,7 +52,19 @@ local function pack(options: Options?): { [string]: any }
 	if not options then
 		return {}
 	end
-	local packed: { [string]: any } = { vars = options.vars }
+	-- the same limits the client applies, so nothing is cut differently
+	local vars: { [string]: string } = {}
+	local count = 0
+	for key, value in options.vars or {} do
+		if count >= MAX_VARS then
+			break
+		end
+		if typeof(key) == "string" and typeof(value) == "string" then
+			vars[key] = string.sub(value, 1, MAX_VAR_LENGTH)
+			count += 1
+		end
+	end
+	local packed: { [string]: any } = { vars = vars }
 	local subject = options.subject
 	if subject then
 		packed.subjectUserId = subject.UserId
@@ -111,6 +144,46 @@ function CutsceneService.collectMarkers()
 		existing:Destroy()
 	end
 	source.Parent = ReplicatedStorage
+end
+
+-- Copies the stadium's marker parts onto the model as CFrame attributes of
+-- the same name (the model itself always reaches every client, its small
+-- parts may not). Leaves attributes the builder already set alone.
+local function publishMarkers(model: Instance)
+	if not model:IsA("Model") then
+		return
+	end
+	for _, name in STADIUM_MARKERS do
+		local part = model:FindFirstChild(name) or model:FindFirstChild(name, true)
+		if part and part:IsA("BasePart") and model:GetAttribute(name) == nil then
+			model:SetAttribute(name, part.CFrame)
+		end
+	end
+end
+
+local watchingStadium = false
+
+-- Publishes the markers of the stadium now and of every stadium built later.
+function CutsceneService.watchStadiumMarkers()
+	if watchingStadium then
+		return
+	end
+	watchingStadium = true
+	local function consider(child: Instance)
+		if child.Name == STADIUM_NAME then
+			-- the builder parents the finished model in one go; give it a
+			-- moment in case markers are added right after
+			task.delay(1, function()
+				if child.Parent then
+					publishMarkers(child)
+				end
+			end)
+		end
+	end
+	for _, child in workspace:GetChildren() do
+		consider(child)
+	end
+	workspace.ChildAdded:Connect(consider)
 end
 
 return CutsceneService

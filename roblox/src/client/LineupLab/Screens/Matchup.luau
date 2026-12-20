@@ -318,7 +318,7 @@ return function(root: Frame, _params: any?): () -> ()
 	loop(live, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
 		BackgroundTransparency = 0.7,
 	})
-	Kit.label("NEXT GAME  ·  PRIMETIME", "Display", 20, {
+	Kit.label("NEXT GAME  ·  SEASON 1", "Display", 20, {
 		Position = UDim2.new(0, 34, 0, 6),
 		Size = UDim2.new(1, -46, 0, 24),
 		TextXAlignment = Enum.TextXAlignment.Left,

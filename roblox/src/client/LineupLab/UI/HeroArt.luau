@@ -12,10 +12,13 @@
 --   Aurora     Elite and up: a slowly turning tier-coloured glow
 --   Motif      a big emblem behind the player's shoulder: Bolt, Star,
 --              Flame, Comet, Crown, Wave, Gear, Moon, Rocket or Waffle
---   Bust       a chest-up cartoon player: jersey with the number, shoulder
---              pads with trim, a helmet in one of six styles (Classic cage,
---              Visor, Stripe, Wings, Flame decals, Retro single bar) and a
---              face (Grin, Focus, Shades, Beard, Mustache, Wink)
+--   Bust       a chest-up cartoon player: a shaded jersey with a faint
+--              pinstripe weave, sleeve stripes and the number, shoulder pads
+--              with trim, a helmet in one of six styles (Classic cage, Visor,
+--              Stripe, Wings, Flame decals, Retro single bar) with shading, a
+--              gloss and a rim light in the accent colour, a face (Grin,
+--              Focus, Shades, Beard, Mustache, Wink), a soft shadow under the
+--              chin and a metal-sheen face mask that casts a faint shadow
 --   Sweep      Star and up: a light sweep every few seconds
 --   Sparkles   Elite and up: a few sparkles drifting up
 --
@@ -785,12 +788,26 @@ local function drawHelmet(stage: Frame, art: Types.HeroArt, pal: Palette, outlin
 	shell.Name = "Shell"
 	Kit.gradient(WHITE, Color3.fromRGB(165, 165, 182), 120).Parent = shell
 	outline(Kit.stroke(INK, 1), 0.014).Parent = shell
+	-- the shell darkens toward the lower right, and an accent-coloured rim
+	-- light catches its upper-right edge (both drawn inside the shell)
+	local shellShade = box(shell, {
+		Name = "Shade",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = BLACK,
+		ZIndex = Z.Shell,
+	}, { corner(0.5) })
+	fade({ { 0, 1 }, { 0.5, 1 }, { 1, 0.62 } }, 45).Parent = shellShade
+	local rim = box(shell, { Name = "RimLight", Size = UDim2.fromScale(1, 1), ZIndex = Z.Shell }, { corner(0.5) })
+	local rimStroke = outline(Kit.stroke(pal.accent:Lerp(WHITE, 0.35), 2), 0.016, 1.5)
+	fade({ { 0, 1 }, { 0.6, 1 }, { 0.8, 0.1 }, { 1, 0 } }, -25).Parent = rimStroke
+	rimStroke.Parent = rim
 	rect(stage, V(0.37, 0.17), 0.15, 0.06, WHITE, Z.Decal, {
 		corner = 0.5,
 		rotation = -28,
 		transparency = 0.5,
 		name = "Gloss",
 	})
+	disc(stage, V(0.452, 0.142), 0.032, 0.032, WHITE, Z.Decal, 0.4).Name = "Glint"
 
 	if style == "Stripe" then
 		box(stage, {
@@ -839,17 +856,28 @@ local function drawHelmet(stage: Frame, art: Types.HeroArt, pal: Palette, outlin
 
 	drawFace(stage, art, pal)
 
-	-- the facemask
+	-- the facemask: every bar has a metal sheen, and the cross bars cast a
+	-- faint shadow just below them on the face
+	local sheenDark = maskColor:Lerp(INK, 0.35)
+	local function maskBar(a: Vector2, b: Vector2, thickness: number)
+		Kit.gradient(maskColor:Lerp(WHITE, 0.45), sheenDark, 90).Parent = bar(stage, a, b, thickness, WHITE, Z.Mask)
+	end
+	local function maskShadow(y: number, x0: number, x1: number)
+		bar(stage, V(x0, y + 0.014), V(x1, y + 0.014), 0.018, BLACK, Z.Detail, 0.72).Name = "MaskShadow"
+	end
 	if style == "Retro" then
-		bar(stage, V(0.345, 0.535), V(0.655, 0.535), 0.026, maskColor, Z.Mask)
-		bar(stage, V(0.345, 0.485), V(0.345, 0.535), 0.02, maskColor, Z.Mask)
-		bar(stage, V(0.655, 0.485), V(0.655, 0.535), 0.02, maskColor, Z.Mask)
+		maskShadow(0.535, 0.35, 0.65)
+		maskBar(V(0.345, 0.535), V(0.655, 0.535), 0.026)
+		maskBar(V(0.345, 0.485), V(0.345, 0.535), 0.02)
+		maskBar(V(0.655, 0.485), V(0.655, 0.535), 0.02)
 	else
-		bar(stage, V(0.345, 0.525), V(0.655, 0.525), 0.022, maskColor, Z.Mask)
-		bar(stage, V(0.372, 0.567), V(0.628, 0.567), 0.022, maskColor, Z.Mask)
-		bar(stage, V(0.345, 0.47), V(0.357, 0.567), 0.02, maskColor, Z.Mask)
-		bar(stage, V(0.655, 0.47), V(0.643, 0.567), 0.02, maskColor, Z.Mask)
-		bar(stage, V(0.5, 0.525), V(0.5, 0.567), 0.02, maskColor, Z.Mask)
+		maskShadow(0.525, 0.35, 0.65)
+		maskShadow(0.567, 0.377, 0.623)
+		maskBar(V(0.345, 0.525), V(0.655, 0.525), 0.022)
+		maskBar(V(0.372, 0.567), V(0.628, 0.567), 0.022)
+		maskBar(V(0.345, 0.47), V(0.357, 0.567), 0.02)
+		maskBar(V(0.655, 0.47), V(0.643, 0.567), 0.02)
+		maskBar(V(0.5, 0.525), V(0.5, 0.567), 0.02)
 	end
 
 	if style == "Visor" then
@@ -875,11 +903,45 @@ local function drawBust(stage: Frame, def: Types.HeroDef, pal: Palette, outline:
 		ZIndex = Z.Jersey,
 	}, { corner(0.3), Kit.gradient(WHITE, Color3.fromRGB(185, 185, 198), 90) })
 	outline(Kit.stroke(INK, 1), 0.014).Parent = jersey
+	-- darker toward both sides so the chest reads as round, and a faint
+	-- pinstripe weave (both drawn inside the jersey)
+	local jerseyShade = box(jersey, {
+		Name = "Shade",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = BLACK,
+		ZIndex = Z.Jersey,
+	}, { corner(0.3) })
+	fade({ { 0, 0.55 }, { 0.24, 1 }, { 0.76, 1 }, { 1, 0.55 } }).Parent = jerseyShade
+	local weaveKeys = { { 0, 1 } }
+	for _, x in { 0.2, 0.4, 0.6, 0.8 } do
+		table.insert(weaveKeys, { x - 0.012, 1 })
+		table.insert(weaveKeys, { x - 0.005, 0.9 })
+		table.insert(weaveKeys, { x + 0.005, 0.9 })
+		table.insert(weaveKeys, { x + 0.012, 1 })
+	end
+	table.insert(weaveKeys, { 1, 1 })
+	local weave = box(jersey, {
+		Name = "Weave",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = WHITE,
+		ZIndex = Z.Jersey,
+	}, { corner(0.3) })
+	fade(weaveKeys).Parent = weave
+
+	-- team-style stripes round each sleeve, below the pads
+	for _, side in { 1, -1 } do
+		local x = if side == 1 then 0.14 else 0.86
+		rect(stage, V(x, 0.858), 0.11, 0.026, pal.secondary, Z.Trim, { name = "SleeveStripe" })
+		rect(stage, V(x, 0.881), 0.11, 0.009, pal.accent, Z.Trim, { name = "SleeveStripe" })
+	end
 
 	-- collar behind the neck, then the neck
 	rect(stage, V(0.5, 0.672), 0.24, 0.07, pal.secondary, Z.Pads, { corner = 0.5, name = "Collar" })
 	rect(stage, V(0.5, 0.632), 0.17, 0.11, skin, Z.Trim, { corner = 0.25, name = "Neck" })
 	rect(stage, V(0.5, 0.6), 0.17, 0.04, skin:Lerp(BLACK, 0.3), Z.Number, { name = "NeckShade" })
+	-- a soft shadow under the chin, fading down the neck
+	local chin = rect(stage, V(0.5, 0.615), 0.19, 0.045, BLACK, Z.Number, { corner = 0.5, name = "ChinShadow" })
+	fade({ { 0, 0.45 }, { 1, 1 } }, 90).Parent = chin
 
 	-- shoulder pads with two trim stripes each
 	local pad = pal.primary:Lerp(WHITE, 0.12)
@@ -891,6 +953,13 @@ local function drawBust(stage: Frame, def: Types.HeroDef, pal: Palette, outline:
 		p.Name = "Pad"
 		Kit.gradient(WHITE, Color3.fromRGB(190, 190, 205), 100).Parent = p
 		outline(Kit.stroke(INK, 1), 0.014).Parent = p
+		if side == -1 then
+			-- the same accent rim light as the helmet, on the far shoulder
+			local padRim = box(p, { Name = "RimLight", Size = UDim2.fromScale(1, 1), ZIndex = Z.Pads }, { corner(0.5) })
+			local padStroke = outline(Kit.stroke(pal.accent:Lerp(WHITE, 0.35), 2), 0.014, 1.5)
+			fade({ { 0, 1 }, { 0.55, 1 }, { 0.8, 0.15 }, { 1, 0 } }, -45).Parent = padStroke
+			padStroke.Parent = padRim
+		end
 		bar(stage, V(sx(0.07), 0.715), V(sx(0.31), 0.69), 0.022, pal.secondary, Z.Trim)
 		bar(stage, V(sx(0.08), 0.755), V(sx(0.31), 0.73), 0.022, pal.secondary, Z.Trim)
 	end

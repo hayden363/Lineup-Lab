@@ -110,7 +110,7 @@ local function helperFor(
 		local legend = PlayCard.tierPalette(Mastery.MAX_TIER, finish)
 		return {
 			text = if finish then `New finish: {finish}` else "New finish unlocked",
-			sub = `{name} is a Lab Legend, so duplicates roll cosmetic finishes.`,
+			sub = `{name} is fully mastered, so duplicates roll cosmetic finishes.`,
 			color = legend[2]:Lerp(Theme.Color.White, 0.25),
 			tag = if finish then string.upper(finish) else "FINISH",
 			kind = "Finish",
@@ -118,7 +118,7 @@ local function helperFor(
 	end
 	return {
 		text = `+1 Film Study: your next game with {name} counts double`,
-		sub = "Upgrade plays by using them in real games. No coins.",
+		sub = "Plays level up by being used in real games, never with coins.",
 		color = Theme.Color.Accent,
 		tag = "+1 FILM",
 		kind = "Film",

@@ -13,16 +13,19 @@ export type StepKind =
 	| "Cut" -- jump the camera to one marker instantly
 	| "Title" -- big title card
 	| "Subtitle" -- line of text above the bottom bar
-	| "Location" -- small typed-out caption, top left ("EUGENE, OREGON")
+	| "Location" -- small typed-out caption, top left ("LINEUP LAB STADIUM")
 	| "Flash" -- quick white (or coloured) flash, for big moments
 	| "Punch" -- quick zoom kick and shake, like a hit on the beat
+	| "Place" -- put this player's character on a marker (put back at the end)
 	| "Walk" -- this player's character walks or runs forward (walk-outs)
+	| "Scoreboard" -- show a message on the stadium scoreboard (this player only)
 	| "Music" -- start a music track (fades out when the cutscene ends)
-	| "Sound" -- one-shot sound effect
+	| "Sound" -- one-shot sound effect, or a looped bed with `looped = true`
 	| "Wait" -- hold for a moment
 
--- Automatic camera paths, used when a marker folder is missing so a cutscene
--- still looks good before any shots are placed in Studio.
+-- Automatic camera paths. The stadium ones look for the marker parts in
+-- Workspace.LineupLabStadium first (see docs/STORY.md) and fall back to a
+-- shot around the subject, so every cutscene also plays on a bare baseplate.
 export type AutoPath =
 	"Orbit" -- circle around the subject
 	| "PushIn" -- slow move toward the subject's face
@@ -33,6 +36,17 @@ export type AutoPath =
 	| "Spin" -- fast, tight spin almost all the way round the subject
 	| "WalkFront" -- low in front, looking up as the subject walks at camera
 	| "Handoff" -- back to this player's normal camera
+	| "Aerial" -- night aerial over the stadium (marker CamAerial)
+	| "Crowd" -- low on the sideline looking up into the stands (CamCrowd)
+	| "Scoreboard" -- slow push toward the main scoreboard (CamScoreboard)
+	| "Tunnel" -- behind the subject in the tunnel, looking out (CamTunnel)
+	| "EndZone" -- low at the back of the end zone, looking upfield (CamEndZone)
+	| "FieldOrbit" -- wide orbit of the whole field (or round the subject)
+	| "Dolly" -- slow push in on the subject from the sideline
+	| "Crane" -- rises and pulls back from the subject, like a crane arm
+	| "Ground" -- turf-level shot of the subject, for an ending
+
+export type GradeName = "Warm" | "Night" | "Tunnel" | "Electric" | "Gold"
 
 export type Step = {
 	kind: StepKind,
@@ -46,6 +60,10 @@ export type Step = {
 
 	-- Letterbox / Look
 	on: boolean?,
+
+	-- Look: colour grade for the scene (see FilmLook). A Look step with a
+	-- grade while the look is already on blends to the new grade.
+	grade: GradeName?,
 
 	-- Camera: folder under Cinematics, e.g. "Intro". Markers inside are parts
 	-- named 1, 2, 3 ... Optional `markers` picks a subset in order.
@@ -64,22 +82,28 @@ export type Step = {
 	-- Punch: how far to zoom in (field of view degrees)
 	amount: number?,
 
-	-- Walk: studs to cover and how fast (16 is normal walking speed)
+	-- Walk: studs to cover and how fast (16 is normal walking speed). With a
+	-- marker the character heads toward it and stops there or after
+	-- `distance` studs, whichever comes first.
 	distance: number?,
 	speed: number?,
 
-	-- Cut, or Walk's destination: "Folder/MarkerName"
+	-- Cut / Place, or Walk's destination: "Folder/MarkerName" for markers in
+	-- Workspace.Cinematics, or "Stadium/MarkerName" for the stadium's own
+	-- markers (WalkOutStart, WalkOutEnd ...).
 	marker: string?,
 
-	-- Title / Subtitle / Location. Words in braces, like {player}, are filled
-	-- in from the cutscene's vars (see Context).
+	-- Title / Subtitle / Location / Scoreboard. Words in braces, like
+	-- {player}, are filled in from the cutscene's vars (see Context).
 	text: string?,
 	subtext: string?,
 	hold: number?,
 
-	-- Music / Sound: "rbxassetid://123"
+	-- Music / Sound: "rbxassetid://123". An empty id does nothing, so steps
+	-- can stay in a sequence until a sound is chosen.
 	id: string?,
 	volume: number?,
+	looped: boolean?, -- Sound: keep playing until the cutscene ends
 }
 
 export type Sequence = {

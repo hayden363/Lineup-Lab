@@ -7,15 +7,21 @@
 --   ReceiverIcons.setCovered("RB", true)  -- dims a covered receiver
 --   ReceiverIcons.hide()
 --
--- Icons are a constant ~30 px on screen, sit 2.6 studs above the head and are
--- lifted by their own height so they never cover the player. Xbox badges by
--- default, PlayStation glyphs when the last input was a PlayStation pad,
--- number keys 1-5 for keyboard players, and tappable badges on touch.
+-- Icons are about 30 px on screen (a touch bigger up close, a touch smaller
+-- far away, eased so they never jump), sit 2.6 studs above the head and are
+-- lifted by their own height so they never cover the player. They bob gently
+-- upward only (still when Reduced Motion is on) and carry a small drop shadow
+-- that stays inside the icon's own box. Xbox badges by default, PlayStation
+-- glyphs when the last input was a PlayStation pad, number keys 1-5 for
+-- keyboard players, and tappable badges on touch.
 
 local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
 
 local Theme = require(script.Parent.Parent.LineupLab.UI.Theme)
 local CinematicGate = require(script.Parent.CinematicGate)
@@ -43,9 +49,14 @@ type Icon = {
 	key: string,
 	index: number,
 	receiver: Model,
+	anchor: BasePart,
 	gui: BillboardGui,
 	button: TextButton,
 	pop: UIScale,
+	holder: Frame, -- bobs, and scales with distance
+	depth: UIScale,
+	shadow: Frame,
+	shadowCorner: UICorner,
 	badge: Frame,
 	corner: UICorner,
 	stroke: UIStroke,
@@ -70,6 +81,16 @@ local ROOT_OFFSET = 4.1 -- studs above the HumanoidRootPart when there is no hea
 local BADGE = 30 -- badge size in pixels
 local PILL = Vector2.new(42, 26)
 local HIT = 46 -- tap area in pixels (at least Theme.MinTouch)
+local SHADOW_DROP = 2.5 -- pixels the drop shadow sits below the badge
+
+-- Distance scale and bob. The largest badge (pill, primary pulse, nearest
+-- scale) plus its shadow still fits inside the HIT box, whose bottom edge is
+-- the anchor point, so nothing ever reaches down over the player.
+local NEAR, FAR = 18, 140 -- studs from the camera
+local SCALE_NEAR, SCALE_FAR = 1.08, 0.86
+local SCALE_EASE = 10 -- per second
+local BOB_PX = 2.4 -- upward only
+local BOB_PERIOD = 1.7 -- seconds
 
 local DARK = Theme.Color.Background
 local PS_BODY = Color3.fromHex("#16181F")
@@ -152,6 +173,8 @@ local keyToIndex: { [Enum.KeyCode]: string } = {}
 local currentPick: PickHandler? = nil
 local style: Style = "Xbox"
 local styleConn: RBXScriptConnection? = nil
+local motionConn: RBXScriptConnection? = nil
+local still = false -- Reduced Motion: no bob
 local bound = false
 
 -- Input style ---------------------------------------------------------------
@@ -235,6 +258,7 @@ local function applyLook(icon: Icon)
 	local size = badgeSize(look)
 	icon.badge.Size = UDim2.fromOffset(size.X, size.Y)
 	icon.ring.Size = icon.badge.Size
+	icon.shadow.Size = icon.badge.Size
 
 	local body: Color3
 	local textColor: Color3
@@ -266,6 +290,7 @@ local function applyLook(icon: Icon)
 	local corner = if style == "Keyboard" then UDim.new(0, 7) else UDim.new(0.5, 0)
 	icon.corner.CornerRadius = corner
 	icon.ringCorner.CornerRadius = corner
+	icon.shadowCorner.CornerRadius = corner
 
 	if icon.covered then
 		body = body:Lerp(Color3.fromRGB(90, 96, 110), 0.55)
@@ -280,6 +305,7 @@ local function applyLook(icon: Icon)
 	TweenService:Create(icon.badge, DIM, { BackgroundTransparency = fade }):Play()
 	TweenService:Create(icon.label, DIM, { TextTransparency = fade }):Play()
 	TweenService:Create(icon.stroke, DIM, { Transparency = if icon.covered then 0.6 else 0.15 }):Play()
+	TweenService:Create(icon.shadow, DIM, { BackgroundTransparency = if icon.covered then 0.85 else 0.6 }):Play()
 end
 
 local function applyPrimary(icon: Icon)
@@ -352,14 +378,38 @@ local function buildIcon(key: string, index: number, receiver: Model, anchor: Ba
 	pop.Scale = 0
 	pop.Parent = button
 
+	-- Everything you see sits in a holder that bobs and scales with distance.
+	local holder = Instance.new("Frame")
+	holder.Name = "Holder"
+	holder.AnchorPoint = Vector2.new(0.5, 0.5)
+	holder.Position = UDim2.fromScale(0.5, 0.5)
+	holder.Size = UDim2.fromScale(1, 1)
+	holder.BackgroundTransparency = 1
+	holder.Parent = button
+	local depth = Instance.new("UIScale")
+	depth.Parent = holder
+
+	-- A small, soft drop shadow just under the badge.
+	local shadow = Instance.new("Frame")
+	shadow.Name = "Shadow"
+	shadow.AnchorPoint = Vector2.new(0.5, 0.5)
+	shadow.Position = UDim2.new(0.5, 0, 0.5, SHADOW_DROP)
+	shadow.BackgroundColor3 = Color3.new(0, 0, 0)
+	shadow.BackgroundTransparency = 0.6
+	shadow.BorderSizePixel = 0
+	shadow.ZIndex = 1
+	shadow.Parent = holder
+	local shadowCorner = Instance.new("UICorner")
+	shadowCorner.Parent = shadow
+
 	local ring = Instance.new("Frame")
 	ring.Name = "Ring"
 	ring.AnchorPoint = Vector2.new(0.5, 0.5)
 	ring.Position = UDim2.fromScale(0.5, 0.5)
 	ring.BackgroundTransparency = 1
 	ring.Visible = false
-	ring.ZIndex = 1
-	ring.Parent = button
+	ring.ZIndex = 2
+	ring.Parent = holder
 	local ringCorner = Instance.new("UICorner")
 	ringCorner.Parent = ring
 	local ringStroke = Instance.new("UIStroke")
@@ -372,8 +422,8 @@ local function buildIcon(key: string, index: number, receiver: Model, anchor: Ba
 	badge.AnchorPoint = Vector2.new(0.5, 0.5)
 	badge.Position = UDim2.fromScale(0.5, 0.5)
 	badge.BorderSizePixel = 0
-	badge.ZIndex = 2
-	badge.Parent = button
+	badge.ZIndex = 3
+	badge.Parent = holder
 	local corner = Instance.new("UICorner")
 	corner.Parent = badge
 	local stroke = Instance.new("UIStroke")
@@ -393,16 +443,21 @@ local function buildIcon(key: string, index: number, receiver: Model, anchor: Ba
 	label.Size = UDim2.fromScale(1, 1)
 	label.TextXAlignment = Enum.TextXAlignment.Center
 	label.TextYAlignment = Enum.TextYAlignment.Center
-	label.ZIndex = 3
+	label.ZIndex = 4
 	label.Parent = badge
 
 	local icon: Icon = {
 		key = key,
 		index = index,
 		receiver = receiver,
+		anchor = anchor,
 		gui = gui,
 		button = button,
 		pop = pop,
+		holder = holder,
+		depth = depth,
+		shadow = shadow,
+		shadowCorner = shadowCorner,
 		badge = badge,
 		corner = corner,
 		stroke = stroke,
@@ -426,6 +481,58 @@ local function buildIcon(key: string, index: number, receiver: Model, anchor: Ba
 	gui.Enabled = not CinematicGate.isActive()
 	gui.Parent = playerGui
 	return icon
+end
+
+-- Motion -------------------------------------------------------------------
+
+local function reducedMotion(): boolean
+	local ok, value = pcall(function()
+		return (GuiService :: any).ReducedMotionEnabled
+	end)
+	return ok and value == true
+end
+
+-- Eases each icon's scale toward its distance target and bobs it upward.
+-- Skipped while a cutscene hides the icons.
+local function stepMotion(dt: number)
+	if CinematicGate.isActive() then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	local eye = camera.CFrame.Position
+	local ease = math.min(1, dt * SCALE_EASE)
+	local now = os.clock()
+	for _, icon in icons do
+		if icon.anchor.Parent then
+			local far = math.clamp(((icon.anchor.Position - eye).Magnitude - NEAR) / (FAR - NEAR), 0, 1)
+			local target = SCALE_NEAR + (SCALE_FAR - SCALE_NEAR) * far
+			icon.depth.Scale += (target - icon.depth.Scale) * ease
+		end
+		local bob = 0
+		if not still then
+			local phase = (now / BOB_PERIOD + icon.index * 0.17) * 2 * math.pi
+			bob = BOB_PX * 0.5 * (1 - math.cos(phase))
+		end
+		icon.holder.Position = UDim2.new(0.5, 0, 0.5, -bob)
+	end
+end
+
+local function startMotion()
+	still = reducedMotion()
+	stepMotion(1) -- start at the right size, no zoom on the first frame
+	if not motionConn then
+		motionConn = RunService.RenderStepped:Connect(stepMotion)
+	end
+end
+
+local function stopMotion()
+	if motionConn then
+		motionConn:Disconnect()
+		motionConn = nil
+	end
 end
 
 -- Input binding -------------------------------------------------------------
@@ -497,6 +604,7 @@ local function destroyIcon(icon: Icon, fade: boolean)
 	TweenService:Create(icon.badge, FADE_OUT, { BackgroundTransparency = 1 }):Play()
 	TweenService:Create(icon.label, FADE_OUT, { TextTransparency = 1 }):Play()
 	TweenService:Create(icon.stroke, FADE_OUT, { Transparency = 1 }):Play()
+	TweenService:Create(icon.shadow, FADE_OUT, { BackgroundTransparency = 1 }):Play()
 	icon.ring.Visible = false
 	task.delay(FADE_OUT.Time + 0.02, function()
 		icon.gui:Destroy()
@@ -506,6 +614,7 @@ end
 -- Hides every icon (fading out) and releases the controls.
 function ReceiverIcons.hide()
 	unbind()
+	stopMotion()
 	if styleConn then
 		styleConn:Disconnect()
 		styleConn = nil
@@ -552,6 +661,7 @@ function ReceiverIcons.show(receivers: { Model }, opts: Options?)
 		bind()
 	end
 	styleConn = UserInputService.LastInputTypeChanged:Connect(refreshStyle)
+	startMotion()
 	if options.primary then
 		ReceiverIcons.setPrimary(options.primary)
 	end

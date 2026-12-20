@@ -373,3 +373,34 @@ work in Studio.
       `src/shared/Cinematic/Sequences/Intro.luau`.
 - [ ] Save the place while Rojo is connected (File > Save to Roblox), then
       File > Publish to Roblox.
+
+## Cutscenes
+
+Every cutscene follows `docs/STORY.md`. All of them are skippable (hold
+Space, A or the on-screen button) and play on a bare baseplate too: without
+`Workspace.LineupLabStadium` each shot frames the player's character instead.
+
+| Cutscene | When | Shots |
+| --- | --- | --- |
+| Intro | first visit | aerial, crowd, scoreboard ("WELCOME, ROOKIE"), field orbit with the title, the tunnel, the walk-out ending on your name (about 33 s) |
+| WelcomeBack | later visits | push-in, "WELCOME BACK", your name and Season 1 |
+| Kickoff | each match (server call, section 7) | flyover, crowd, sideline push with "KICKOFF", turf-level shot |
+| Touchdown | each score (server call, section 7) | spin, end-zone low angle, hero shot with the score |
+| FirstWin | the first win, before the Rookie Heroes pack opens | crowd, end zone, "FIRST WIN" (played by the menu; nothing to call) |
+
+- **Stadium markers.** With the stadium built, the shots use its marker parts
+  (CamAerial, CamCrowd, CamScoreboard, CamTunnel, CamEndZone, WalkOutStart,
+  WalkOutEnd). In the intro the player is placed at the tunnel mouth for the
+  walk-out and put back where they were when it ends, under black. The
+  scoreboard message is shown on that player's screen only and put back too.
+- **Your own shots.** A Folder in `Workspace.Cinematics` named after a
+  cutscene (Intro, WelcomeBack, Kickoff, Touchdown) with parts named 1, 2,
+  3 ... replaces its first shot (attributes `Duration` and `Fov` per part).
+- **Sounds.** Each sequence in `src/shared/Cinematic/Sequences/` has empty
+  sound ids at the top (music, crowd bed, hits, horn). Paste ids you own;
+  empty ones are skipped.
+- **Comfort.** With Roblox's Reduced Motion setting on, camera shake and zoom
+  kicks are dropped and flashes are softer. On low graphics settings the
+  background blur and bloom are left out.
+- **Studio preview keys** (play test only): F2 FirstWin, F6 Kickoff, F7
+  Intro, F8 Touchdown.

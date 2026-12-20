@@ -290,7 +290,7 @@ return function(root: Frame, _params: any?): () -> ()
 		})
 		local signStroke =
 			Kit.new("UIStroke", { Color = NEON, Thickness = 3, Transparency = 0.1, Parent = sign }) :: UIStroke
-		Kit.label("PLAY A FRIEND  ·  Same field, smaller stands, louder crowd", "BodyBold", 15, {
+		Kit.label("PLAY A FRIEND  ·  A scrimmage across the street from the stadium", "BodyBold", 15, {
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromScale(0.9, 0.08),
@@ -381,7 +381,7 @@ return function(root: Frame, _params: any?): () -> ()
 				Parent = seat,
 			})
 		end
-		Kit.label("Invite a friend to this server to play them", "Heading", 22, {
+		Kit.label("Invite a friend here to play them in the Lot", "Heading", 22, {
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.fromScale(0.5, 0.38),
 			Size = UDim2.fromScale(0.9, 0.16),
