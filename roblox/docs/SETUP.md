@@ -199,6 +199,38 @@ ChallengeService.recordEvent(player, "DefensiveStop", nil, d)
 ChallengeService.recordEvent(player, "PointsAllowed", 7, d)
 ```
 
+### 5.5a Heroes come from the same calls
+
+Heroes (the upgradable player cards) need no extra wiring for XP: the same
+`ChallengeService.recordEvent` calls above (or
+`ServerStorage.LineupLabAPI.RecordGameEvent:Invoke(...)`) feed Hero XP too,
+and `"GameEnd"` with `details.won` commits it. Every hero in the lineup
+gets XP for playing, more for a win, and Big Play XP for what its position
+did (completions and touchdown passes for the QB, catches for the WR and
+TE, yards for the RB). The player's first won game gives the Rookie Heroes
+pack, once.
+
+If the game knows who caught a pass, add it to the details on
+`PassComplete` and `Touchdown`:
+
+```lua
+ChallengeService.recordEvent(player, "PassComplete", 23, {
+	playId = playId,
+	playType = "Medium",
+	receiverRole = "TE", -- "WR", "TE" or "RB" (optional)
+})
+```
+
+Without `receiverRole`, Deep and Medium catches count for the WR hero and
+Short catches for the TE hero.
+
+`GetPlayBoosts` now includes the hero lineup: its `boosts` list is Play
+Mastery and hero boosts added together, each stat capped at +12% in total,
+and `heroBoosts` lists the hero part on its own (for a "+4% from Captain
+Comet" line, say). Apply `boosts` exactly as before. To give hero packs
+from your own code, use `GrantHeroPack:Invoke(player, packId, count?)`
+(`"hero"` is the normal Hero Pack).
+
 ### 5.6 A match, drive or challenge ends
 
 ```lua
@@ -309,7 +341,8 @@ playbook rules, chapters, Mastery and data cleanup.
 
 In any Studio test session a gold **DEMO** button appears at the top left
 (F4 also toggles it). It gives packs, coins and plays, scores challenges,
-ranks up Mastery, builds the stadiums, plays cutscenes and previews the
+ranks up Mastery, gives hero packs and Hero XP, plays a demo win (the
+first-win Rookie Heroes pack), builds the stadiums, plays cutscenes and previews the
 receiver icons and field effects. See `docs/DEMO.md`.
 
 Outside Studio it's off. To use it on a live private server, open

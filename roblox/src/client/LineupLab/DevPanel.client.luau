@@ -496,6 +496,56 @@ do -- Coins
 	end)
 end
 
+do -- Heroes
+	local s = section(
+		"Heroes",
+		STUDIO_NOTE
+			or "Hero packs, a demo win (the first one gives Rookie Heroes) and Hero XP. Rewards show while the menu is up."
+	)
+	local row = grid(s, 2)
+	button(row, "Give Rookie Heroes pack", "Secondary", function()
+		run("heroPack", { packId = "hero_first", count = 1 })
+	end)
+	button(row, "Give Hero Pack", "Secondary", function()
+		run("heroPack", { packId = "hero", count = 1 })
+	end)
+	button(row, "Play a demo win", "Primary", function()
+		run("demoWin", { won = true })
+	end)
+	button(row, "+500 XP to my QB", "Secondary", function()
+		local data = profile()
+		local lineup = if typeof(data) == "table" then data.heroLineup else nil
+		local qb = if typeof(lineup) == "table" then lineup.QB else nil
+		if typeof(qb) ~= "string" then
+			setStatus("No QB in your lineup yet. Open the Rookie Heroes pack first.", "error")
+			return
+		end
+		run("heroXp", { heroId = qb, amount = 500 })
+	end)
+	local row2 = grid(s, 2)
+	button(row2, "Open Heroes screen", "Secondary", function()
+		openScreen("Heroes")
+	end)
+	local armedUntil = 0
+	local label = "Reset heroes"
+	button(row2, label, "Danger", function(b)
+		if os.clock() > armedUntil then
+			armedUntil = os.clock() + 4
+			b.Text = "Tap again to reset"
+			setStatus("Tap Reset heroes again within 4 seconds to clear every hero.", "error")
+			task.delay(4, function()
+				if os.clock() >= armedUntil then
+					b.Text = label
+				end
+			end)
+			return
+		end
+		armedUntil = 0
+		b.Text = label
+		run("heroReset")
+	end)
+end
+
 -- Play picker shared by Plays and Mastery
 local playList: { any } = if Plays then Plays.LIST else {}
 local playIndex = 1

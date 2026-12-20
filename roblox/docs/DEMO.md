@@ -38,6 +38,32 @@ under Menus first.
 | 4:35 | **Ball carrier**, **Hot streak**, **Big Hit**, **Touchdown** | "Players feel cooler: the ball carrier glows, hot players catch fire and big moments get their own effects, lighter on phones." |
 | 4:50 | Panel > Cutscenes > **Touchdown**, then Menus > **Show menu** | "And a score gets the full touchdown moment. That's Lineup Lab." |
 
+## Heroes (a 60-second beat)
+
+Heroes are upgradable player cards: a first win opens the Rookie Heroes
+pack, and every hero climbs from its starting rating to 99 by playing. Run
+this after the main script, or on its own after **Reset heroes**. The
+panel's **Heroes** section has every button.
+
+| Time | Click | Say (one line) |
+| --- | --- | --- |
+| 0:00 | Panel > Heroes > **Play a demo win** | "Your first win gives you something new: heroes." |
+| 0:05 | Nothing: the Rookie Heroes pack opens by itself ("FIRST WIN! MEET YOUR HEROES"). Tap through the three cards | "A quarterback, a receiver and a running back, one Rare or better. Epic and Legendary heroes get the big reveal." |
+| 0:25 | **SEE MY HEROES** | "They go straight into your lineup. Each one boosts the plays that use them: the QB helps Deep, Medium and Short throws, the back helps runs." |
+| 0:35 | Tap the QB card | "Every hero is rated from the 60s up to 99. That rating is its level. You raise it by playing: reps, big plays, challenge stars and duplicates. No coins." |
+| 0:45 | Close the sheet, Panel > Heroes > **+500 XP to my QB** | "Here's what a few good games look like: the rating counts up, and crossing 70, 80 or 90 changes the card's tier and frame." |
+| 0:55 | Panel > Heroes > **Give Hero Pack**, then **OPEN HERO PACK** on the Heroes screen | "More heroes come from Hero Packs. A duplicate isn't wasted: it becomes Film Room XP." |
+
+Notes:
+
+- The Rookie Heroes pack only comes once. To show it again, tap **Reset
+  heroes** twice, then **Play a demo win**.
+- **Play a demo win** with heroes already in the lineup gives them game XP,
+  so their level-up screen follows (it waits for the menu).
+- **+500 XP to my QB** needs a QB in the lineup, so open the Rookie Heroes
+  pack first.
+- Demo win, Hero XP and Reset heroes are Studio-only, like Mastery.
+
 ## If something goes wrong
 
 - **A button says "Slow down a moment"**: wait a second and tap again.

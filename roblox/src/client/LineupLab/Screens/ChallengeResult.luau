@@ -18,6 +18,7 @@ local Router = require(Folder.Router)
 local Shared = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LineupLab")
 local Types = require(Shared:WaitForChild("Types"))
 local Packs = require(Shared:WaitForChild("Packs"))
+local Heroes = require(Shared:WaitForChild("Heroes"))
 local Plays = require(Shared:WaitForChild("Plays"))
 
 type ChaptersModule = { LIST: { Types.ChapterDef } }
@@ -407,8 +408,11 @@ return function(root: Frame, params: any?): () -> ()
 	end)
 
 	for p, packId in result.packs or {} do
+		-- play packs and hero packs share the list
 		local def = Packs.get(packId)
-		local color = if def then def.accent else Theme.Color.Accent
+		local heroDef = if def then nil else Heroes.getPack(packId)
+		local color = if def then def.accent elseif heroDef then heroDef.accent else Theme.Color.Accent
+		local packName = if def then def.name elseif heroDef then heroDef.name else "Pack"
 		local chip = frame({
 			BackgroundColor3 = Theme.Color.Raised,
 			Size = UDim2.new(0, 0, 1, 0),
@@ -436,10 +440,10 @@ return function(root: Frame, params: any?): () -> ()
 			BackgroundTransparency = 1,
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.new(0, 0, 1, 0),
-			Text = `+ {if def then def.name else "Pack"}`,
+			Text = `+ {packName}`,
 			FontFace = Theme.Font.Heading,
 			TextSize = 17,
-			TextColor3 = Theme.Color.Text,
+			TextColor3 = if heroDef then color:Lerp(Theme.Color.White, 0.25) else Theme.Color.Text,
 			ZIndex = 7,
 			Parent = chip,
 		})

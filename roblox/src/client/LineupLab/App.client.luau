@@ -36,10 +36,11 @@ local Shared = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LineupLab"
 local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
 
-local SCREENS = { "Hub", "MyTeam", "Matchup", "FriendPicker", "Challenges" }
-local OVERLAYS = { "PackOpening", "RewardChoice", "Odds", "ChallengeResult", "MasteryUp" }
+local SCREENS = { "Hub", "MyTeam", "Matchup", "FriendPicker", "Challenges", "Heroes" }
+local OVERLAYS = { "PackOpening", "RewardChoice", "Odds", "ChallengeResult", "MasteryUp", "HeroPack", "HeroUp" }
 -- Overlays that are a "big moment": only one of these at a time.
-local BIG_OVERLAYS = { "PackOpening", "ChallengeResult", "RewardChoice", "MasteryUp" }
+local BIG_OVERLAYS = { "PackOpening", "ChallengeResult", "RewardChoice", "MasteryUp", "HeroPack", "HeroUp" }
+local MAX_PENDING_HERO_UPS = 20
 local PROFILE_WAIT_SECONDS = 20
 local QUIET_SECONDS = 1
 
@@ -214,6 +215,9 @@ refreshVisible()
 -- Overlays that open on their own --------------------------------------------
 
 local rookieShown = false
+-- the first-win Rookie Heroes pack opens by itself once a session (again
+-- if the server says a new one was earned)
+local heroFirstShown = false
 local shownChoices: { [string]: boolean } = {}
 -- Challenge results wait here for a quiet moment, so one that arrives during
 -- a match isn't closed by the Hub reopening when the match ends.
@@ -256,6 +260,8 @@ local function queueResult(result: Types.ChallengeResult)
 end
 -- Mastery upgrades the server sent, waiting for a quiet moment
 local pendingMastery: { { playId: string, newTier: number, boostLabel: string?, traitName: string? } } = {}
+-- Hero rating ups the server sent, waiting the same way
+local pendingHeroUps: { Types.HeroUp } = {}
 
 local function bigOverlayOpen(): boolean
 	for _, name in BIG_OVERLAYS do
@@ -288,10 +294,22 @@ checkQueue = function()
 		Router.overlay("PackOpening", { packId = "rookie", mode = "open" })
 		return
 	end
+	local heroPacks = profile.heroPacks or {}
+	if not heroFirstShown and registered.HeroPack and (heroPacks.hero_first or 0) > 0 then
+		heroFirstShown = true
+		Router.overlay("HeroPack", { packId = "hero_first" })
+		return
+	end
 	if #pendingMastery > 0 and registered.MasteryUp then
 		local list = pendingMastery
 		pendingMastery = {}
 		Router.overlay("MasteryUp", { list = list })
+		return
+	end
+	if #pendingHeroUps > 0 and registered.HeroUp then
+		local list = pendingHeroUps
+		pendingHeroUps = {}
+		Router.overlay("HeroUp", { list = list })
 		return
 	end
 	local choice: Types.PendingChoice? = profile.pendingChoices and profile.pendingChoices[1]
@@ -344,6 +362,79 @@ task.spawn(function()
 			checkQueue()
 		end)
 	end)
+end)
+
+-- Heroes: rating ups queue like Mastery (one card per hero: two ups for the
+-- same hero from the same source merge into one climb).
+local function queueHeroUp(item: any)
+	if
+		typeof(item) ~= "table"
+		or typeof(item.heroId) ~= "string"
+		or typeof(item.from) ~= "number"
+		or typeof(item.to) ~= "number"
+	then
+		return
+	end
+	local source = if typeof(item.source) == "string" then item.source else "Game"
+	local xp = if typeof(item.xpGained) == "number" then item.xpGained else 0
+	local newTier = if typeof(item.newTier) == "string" then item.newTier else nil
+	for _, queued in pendingHeroUps do
+		if queued.heroId == item.heroId and queued.source == source then
+			queued.to = math.max(queued.to, item.to)
+			queued.xpGained += xp
+			queued.newTier = newTier or queued.newTier
+			return
+		end
+	end
+	if #pendingHeroUps >= MAX_PENDING_HERO_UPS then
+		return
+	end
+	table.insert(pendingHeroUps, {
+		heroId = item.heroId,
+		from = item.from,
+		to = item.to,
+		xpGained = xp,
+		source = source,
+		newTier = newTier,
+	})
+end
+
+local function soon()
+	quietSince = math.max(quietSince, os.clock())
+	task.delay(QUIET_SECONDS + 0.1, function()
+		checkQueue()
+	end)
+end
+
+-- (in its own thread: waiting for the remotes must not hold up the menu)
+task.spawn(function()
+	local ok, err = pcall(function()
+		ClientState.onHeroUp(function(list: any)
+			if typeof(list) ~= "table" then
+				return
+			end
+			local items = if typeof(list.list) == "table" then list.list else list
+			for _, item in items do
+				queueHeroUp(item)
+			end
+			soon()
+		end)
+		ClientState.onHeroPackEarned(function(packId: any, reason: any)
+			if typeof(packId) ~= "string" then
+				return
+			end
+			if packId == "hero_first" then
+				-- a newly earned first-win pack opens by itself again
+				heroFirstShown = false
+			elseif reason ~= "FirstWin" then
+				Toast.show(gui, "You earned a Hero Pack! Open it on the Heroes screen.", "reward")
+			end
+			soon()
+		end)
+	end)
+	if not ok then
+		warn(`[LineupLab] hero events unavailable: {err}`)
+	end
 end)
 
 ClientState.onChallengeResult(function(result: Types.ChallengeResult)

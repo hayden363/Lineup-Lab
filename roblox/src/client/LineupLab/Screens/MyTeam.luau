@@ -46,6 +46,9 @@ local TABS: { Tab } = { "Playbook", "Collection", "Packs" }
 local HEADER_H = 56
 local TABS_H = 50
 local GAP = 10
+-- the Heroes button at the end of the tab bar (narrower on small screens)
+local HEROES_W = 104
+local HEROES_W_TIGHT = 86
 
 local TYPE_CHIP: { [Types.PlayType]: string } = {
 	Deep = "DEEP",
@@ -290,11 +293,22 @@ return function(root: Frame, params: any?): () -> ()
 	local tabButtons: { [Tab]: TextButton } = {}
 	local tabIndicator: Frame? = nil
 	local packsBadge: Frame? = nil
+	local heroesBadge: Frame? = nil
 
 	local function packCount(): number
 		local total = 0
 		if profile then
 			for _, n in profile.packs do
+				total += n
+			end
+		end
+		return total
+	end
+
+	local function heroPackCount(): number
+		local total = 0
+		if profile and profile.heroPacks then
+			for _, n in profile.heroPacks do
 				total += n
 			end
 		end
@@ -307,6 +321,15 @@ return function(root: Frame, params: any?): () -> ()
 			local n = packCount()
 			badge.Visible = n > 0
 			local text = badge:FindFirstChild("Text") :: TextLabel?
+			if text then
+				text.Text = tostring(n)
+			end
+		end
+		local heroBadge = heroesBadge
+		if heroBadge then
+			local n = heroPackCount()
+			heroBadge.Visible = n > 0
+			local text = heroBadge:FindFirstChild("Text") :: TextLabel?
 			if text then
 				text.Text = tostring(n)
 			end
@@ -360,14 +383,22 @@ return function(root: Frame, params: any?): () -> ()
 		end
 	end
 
+	local function heroesWidth(): number
+		return if root.AbsoluteSize.X > 0 and root.AbsoluteSize.X < 700 then HEROES_W_TIGHT else HEROES_W
+	end
+
 	local function buildTabs(parent: Instance, props: { [string]: any })
-		local bar = frame(props, {
+		-- the tab bar and, at its end, the Heroes button
+		local wrap = frame(props)
+		wrap.Name = "Tabs"
+		local heroesW = heroesWidth()
+		local tight = heroesW == HEROES_W_TIGHT
+		local bar = frame({ Name = "Bar", Size = UDim2.new(1, -(heroesW + 6), 1, 0), Parent = wrap }, {
 			Kit.corner(Theme.Radius.Button + 2),
 			Kit.stroke(Theme.Color.Divider, Theme.Stroke.Panel),
 		})
 		bar.BackgroundColor3 = Theme.Color.Panel
 		bar.BackgroundTransparency = 0
-		bar.Name = "Tabs"
 		local indicator = frame({
 			Name = "Indicator",
 			Size = UDim2.new(1 / 3, -6, 1, -6),
@@ -393,12 +424,12 @@ return function(root: Frame, params: any?): () -> ()
 				ZIndex = 3,
 				Parent = bar,
 			}, {
-				Kit.new("UITextSizeConstraint", { MaxTextSize = 18, MinTextSize = 11 }),
+				Kit.new("UITextSizeConstraint", { MaxTextSize = 18, MinTextSize = if tight then 9 else 11 }),
 				Kit.new("UIPadding", {
 					PaddingTop = UDim.new(0.28, 0),
 					PaddingBottom = UDim.new(0.28, 0),
-					PaddingLeft = UDim.new(0.08, 0),
-					PaddingRight = UDim.new(0.08, 0),
+					PaddingLeft = UDim.new(if tight then 0.04 else 0.08, 0),
+					PaddingRight = UDim.new(if tight then 0.04 else 0.08, 0),
 				}),
 			}) :: TextButton
 			tabButtons[name] = button
@@ -426,7 +457,55 @@ return function(root: Frame, params: any?): () -> ()
 				packsBadge = badge
 			end
 		end
-		bar.Parent = parent
+
+		-- Heroes: its own screen, styled like the tab bar with a gold edge
+		local heroes = Kit.new("TextButton", {
+			Name = "Heroes",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromScale(1, 0),
+			Size = UDim2.new(0, heroesW, 1, 0),
+			BackgroundColor3 = Theme.Color.Panel,
+			AutoButtonColor = false,
+			Text = "HEROES",
+			FontFace = Theme.Font.Heading,
+			TextColor3 = Theme.Color.Accent,
+			TextScaled = true,
+			BorderSizePixel = 0,
+			Parent = wrap,
+		}, {
+			Kit.corner(Theme.Radius.Button + 2),
+			Kit.stroke(Theme.Color.Accent, Theme.Stroke.Panel, 0.35),
+			Kit.new("UITextSizeConstraint", { MaxTextSize = 18, MinTextSize = 11 }),
+			Kit.new("UIPadding", {
+				PaddingTop = UDim.new(0.28, 0),
+				PaddingBottom = UDim.new(0.28, 0),
+				PaddingLeft = UDim.new(0.1, 0),
+				PaddingRight = UDim.new(0.1, 0),
+			}),
+		}) :: TextButton
+		Kit.pressable(heroes, 0.92)
+		heroes.Activated:Connect(function()
+			Router.show("Heroes")
+		end)
+		local heroBadge = frame({
+			Name = "HeroesBadge",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(1, -8, 0, 6),
+			Size = UDim2.fromOffset(20, 20),
+			BackgroundColor3 = Theme.Color.Danger,
+			ZIndex = 5,
+			Visible = false,
+			Parent = wrap,
+		}, { roundAll(), Kit.stroke(Theme.Color.Panel, 2) })
+		Kit.label("0", "Heading", 13, {
+			Name = "Text",
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 6,
+			Parent = heroBadge,
+		})
+		heroesBadge = heroBadge
+
+		wrap.Parent = parent
 		placeIndicator(true)
 		updateBadges()
 	end
@@ -489,7 +568,7 @@ return function(root: Frame, params: any?): () -> ()
 			})
 			local tabs = header:FindFirstChild("Tabs")
 			if tabs then
-				Kit.new("UISizeConstraint", { MaxSize = Vector2.new(460, 46), Parent = tabs })
+				Kit.new("UISizeConstraint", { MaxSize = Vector2.new(460 + heroesWidth() + 6, 46), Parent = tabs })
 			end
 		else
 			tabsRow.Visible = true

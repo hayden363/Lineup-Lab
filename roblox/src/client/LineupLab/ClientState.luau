@@ -84,6 +84,14 @@ function ClientState.requestMode(mode: "Season" | "Versus", friendUserId: number
 	return call(Net.FUNCTIONS.RequestMode, mode, friendUserId)
 end
 
+function ClientState.openHeroPack(packId: string): Types.HeroPackResult
+	return call(Net.FUNCTIONS.OpenHeroPack, packId)
+end
+
+function ClientState.setHeroLineup(role: string, heroId: string?): { ok: boolean, error: string? }
+	return call(Net.FUNCTIONS.SetHeroLineup, role, heroId)
+end
+
 -- Server pushes: challenge results and small notifications.
 function ClientState.onChallengeResult(handler: (Types.ChallengeResult) -> ()): RBXScriptConnection
 	return Net.event(Net.EVENTS.ChallengeResult).OnClientEvent:Connect(handler)
@@ -91,6 +99,16 @@ end
 
 function ClientState.onToast(handler: (string, string?) -> ()): RBXScriptConnection
 	return Net.event(Net.EVENTS.Toast).OnClientEvent:Connect(handler)
+end
+
+-- Heroes whose rating went up (after a game, new challenge stars ...).
+function ClientState.onHeroUp(handler: ({ Types.HeroUp }) -> ()): RBXScriptConnection
+	return Net.event(Net.EVENTS.HeroUp).OnClientEvent:Connect(handler)
+end
+
+-- A hero pack was earned: (packId, reason), e.g. ("hero_first", "FirstWin").
+function ClientState.onHeroPackEarned(handler: (string, string?) -> ()): RBXScriptConnection
+	return Net.event(Net.EVENTS.HeroPackEarned).OnClientEvent:Connect(handler)
 end
 
 function ClientState.start()
