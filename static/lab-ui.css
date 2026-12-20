@@ -208,3 +208,48 @@ body.sidebar-collapsed .cmdk-hint span, body.sidebar-collapsed .cmdk-hint kbd { 
 .cmdk-foot span { display: inline-flex; align-items: center; gap: 6px; }
 
 @media (prefers-reduced-motion: reduce) { .cmdk { animation: none; } }
+
+
+/* ---- polish pass (Dec 20): rough spots found on every tab, desktop and phone ----------------------------------------- */
+/* the eyebrow is decoration: screen readers skip it and go straight to the page title */
+.page-header::before { content: attr(data-eyebrow); content: attr(data-eyebrow) / ""; }
+.page-header:not([data-eyebrow])::before { content: ""; }
+/* Windows high-contrast mode drops background-clip text, so the title would vanish */
+@media (forced-colors: active) {
+  .page-header h1 { background: none; color: CanvasText; }
+}
+/* a button with the hidden attribute stays hidden even inside a segmented control (News showed an empty slot) */
+.auth-tab-btn[hidden], .news-scope-tabs [hidden] { display: none !important; }
+/* the waiver league strip draws a second rule under the header before it has anything in it */
+.wv-status:empty { display: none; }
+
+/* card titles: one face for every card title, so Settings and Stats match My Team and Waivers */
+.settings-block-title {
+  font: 700 var(--t-h3)/1.25 var(--font-display); font-stretch: var(--wide); letter-spacing: -0.005em;
+  color: var(--text); align-items: center; gap: 8px;
+}
+.st-card header h2 { font-family: var(--font-display); font-weight: 700; font-stretch: var(--wide); letter-spacing: -0.01em; }
+
+/* one look for every "Try again" (Waivers, League, News, Chat, Start/Sit, Trade all use it) */
+.err-retry-btn {
+  display: inline-flex; align-items: center; justify-content: center; margin-top: 14px; min-height: 38px; padding: 0 18px;
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--text) 4%, transparent);
+  color: var(--text); font: 500 11.5px/1 var(--font-data); letter-spacing: .1em; text-transform: uppercase;
+  transition: border-color .15s, color .15s, background-color .15s;
+}
+.err-retry-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.empty[role="alert"] { text-align: center; }
+
+/* Sign out read as loose text; give it the same frame as the other secondary buttons */
+#settings-signout {
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent); border-radius: 8px; padding: 9px 16px; background: transparent; color: var(--text);
+}
+#settings-signout:hover { border-color: var(--neg); color: var(--neg); }
+
+@media (max-width: 640px) {
+  /* six tab labels in 390px: tighter tracking so Waivers and Start/Sit don't touch */
+  #bottom-nav button span { font-size: 9.5px; letter-spacing: .01em; }
+  /* the corner tag on The Lab's Choice collided with the week line */
+  .lc-head::after { display: none; }
+  .lc-kicker { letter-spacing: .08em; }
+}

@@ -82,5 +82,35 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("escHtml(it.meta)", js)
 
 
+class PolishTests(unittest.TestCase):
+    """Rough spots fixed on Dec 20; each line here guards one of them."""
+
+    def test_headers_drawn_later_still_get_their_label(self):
+        # Stats draws its header on first open, after the labels were set
+        self.assertIn("MutationObserver", read("static/lab-ui.js"))
+
+    def test_hidden_news_tab_leaves_no_empty_slot(self):
+        self.assertIn(".auth-tab-btn[hidden]", read("static/lab-ui.css"))
+
+    def test_empty_waiver_strip_draws_no_second_rule(self):
+        self.assertIn(".wv-status:empty { display: none; }", read("static/lab-ui.css"))
+
+    def test_load_errors_offer_try_again(self):
+        self.assertIn("retryBox(e.message, () => loadNews())", read("static/app.js"))
+        self.assertIn("retryBox(e.message, loadChatTab)", read("static/chat.js"))
+        league = read("static/league.js")
+        self.assertIn('class="pill err-retry-btn" id="lg-retry"', league)
+        self.assertIn('t.id === "lg-retry"', league)
+
+    def test_page_title_survives_high_contrast_mode(self):
+        self.assertIn("@media (forced-colors: active)", read("static/lab-ui.css"))
+
+    def test_every_page_header_has_a_subtitle(self):
+        import re
+        html = read("static/index.html")
+        for head in re.findall(r'<div class="page-header">(.*?)</div>', html, re.S):
+            self.assertIn("<p", head, head.strip()[:60])
+
+
 if __name__ == "__main__":
     unittest.main()

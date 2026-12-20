@@ -187,7 +187,21 @@
     nav.parentNode.insertBefore(b, nav);
   }
 
-  function init() { setEyebrows(); addHint(); }
+  // Some pages (Stats) draw their header only when first opened, so label new headers as they appear.
+  function watchHeaders() {
+    if (!("MutationObserver" in window)) return;
+    var main = document.querySelector("main") || document.body, queued = false;
+    new MutationObserver(function () {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(function () {
+        queued = false;
+        if (document.querySelector(".page-header:not([data-eyebrow])")) setEyebrows();
+      });
+    }).observe(main, { childList: true, subtree: true });
+  }
+
+  function init() { setEyebrows(); addHint(); watchHeaders(); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
   window.LabUI = { open: open, close: close };
 })();

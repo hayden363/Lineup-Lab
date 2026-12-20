@@ -5950,7 +5950,7 @@ async function loadNews() {
       setTimeout(() => { if (state.tab === "news" && state.newsScope === scope) loadNews(); }, 6000);
     }
   } catch (e) {
-    if (!cached && state.newsScope === scope) list.innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    if (!cached && state.newsScope === scope) list.replaceChildren(retryBox(e.message, () => loadNews()));
   }
 }
 
