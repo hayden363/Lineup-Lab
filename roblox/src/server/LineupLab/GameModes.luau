@@ -40,6 +40,7 @@ end
 
 local currentStadium: Model? = nil
 local currentStyle: StadiumStyle? = nil
+local building = false
 
 -- Each request can rebuild a whole stadium (thousands of parts) and toast a
 -- friend, so a player may only ask this often.
@@ -53,6 +54,11 @@ end)
 -- Builds (or reuses) the stadium of `style` around the field. Returns the
 -- model, or nil if there is no builder or no field.
 function GameModes.ensureStadium(style: StadiumStyle): Model?
+	-- build() yields across frames, so let one build finish before another
+	-- starts (two at once would both end up in Workspace).
+	while building do
+		task.wait(0.1)
+	end
 	if currentStadium and currentStadium.Parent and currentStyle == style then
 		return currentStadium
 	end
@@ -60,12 +66,15 @@ function GameModes.ensureStadium(style: StadiumStyle): Model?
 	if not builder then
 		return nil
 	end
+	building = true
 	local okField, field = pcall(builder.findField)
 	if not okField or not field then
+		building = false
 		warn("[GameModes] no field found for the stadium")
 		return nil
 	end
 	local okBuild, model = pcall(builder.build, field, style)
+	building = false
 	if not okBuild or typeof(model) ~= "Instance" then
 		warn(`[GameModes] stadium build failed: {model}`)
 		return nil

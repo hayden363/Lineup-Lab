@@ -287,11 +287,45 @@ return function(root: Frame, _params: any?): () -> ()
 		Parent = root,
 	})
 	local starPillText = Kit.label("★ 0", "Heading", 20, {
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.new(1, -12, 1, -10),
 		TextColor3 = GOLD,
 		ZIndex = 41,
 		Parent = starPill,
 	})
+
+	-- The title sits in whatever room the back button and star pill leave.
+	-- On narrow phones the back button shrinks to an arrow and the pill
+	-- narrows, so the three never overlap (checked down to 320 px wide).
+	local function layoutHeader()
+		local w = root.AbsoluteSize.X
+		if w < 10 then
+			return
+		end
+		local narrow = w < 480
+		local backW = if narrow then 48 else 112
+		local pillW = if narrow then 100 else 132
+		back.Text = if narrow then "‹" else "‹  BACK"
+		back.Size = UDim2.fromOffset(backW, 44)
+		starPill.Size = UDim2.fromOffset(pillW, 44)
+		local left = 12 + backW + 8
+		local right = 12 + pillW + 8
+		if narrow then
+			-- use all the room between the two, centred in it
+			title.AnchorPoint = Vector2.new(0, 0)
+			title.Position = UDim2.fromOffset(left, 10)
+			title.Size = UDim2.new(1, -(left + right), 0, 40)
+		else
+			-- keep the title centred on the screen
+			local side = math.max(left, right)
+			title.AnchorPoint = Vector2.new(0.5, 0)
+			title.Position = UDim2.new(0.5, 0, 0, 10)
+			title.Size = UDim2.new(1, -2 * side, 0, 40)
+		end
+	end
+	layoutHeader()
+	connect(root:GetPropertyChangedSignal("AbsoluteSize"), layoutHeader)
 
 	local body = frame({
 		Name = "Body",
@@ -603,6 +637,7 @@ return function(root: Frame, _params: any?): () -> ()
 				Padding = UDim.new(0, 6),
 			}),
 		})
+		local chipList: { GuiObject } = {}
 		for _, text in scenarioChips(challenge.scenario) do
 			local chip = frame({
 				BackgroundColor3 = Theme.Color.Raised,
@@ -626,7 +661,10 @@ return function(root: Frame, _params: any?): () -> ()
 				ZIndex = 63,
 				Parent = chip,
 			})
+			table.insert(chipList, chip)
 		end
+		-- narrow phones: drop the last chips rather than cut one in half
+		Kit.fitRow(chipRow, chipList, 6)
 
 		local objectives: { ObjectiveRow } = {
 			{ label = "CLEAR", objective = challenge.clear, earned = flags.clear },
@@ -779,6 +817,7 @@ return function(root: Frame, _params: any?): () -> ()
 			Kit.new("UIGradient", { Color = ColorSequence.new(c1, c2), Rotation = 150 }),
 			Kit.stroke(Theme.Color.White, 2.5, 0.45),
 		}) :: TextButton
+		Kit.pressable(card, 0.97)
 
 		-- poster texture: giant faint initials and a top glow
 		Kit.label(character.initials, "Display", 400, {
@@ -1024,6 +1063,7 @@ return function(root: Frame, _params: any?): () -> ()
 			}),
 			Kit.stroke(Color3.fromHex("#FF6A3D"), 2.5, 0.2),
 		}) :: TextButton
+		Kit.pressable(card, 0.97)
 
 		-- embers along the bottom
 		for i = 1, 5 do

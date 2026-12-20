@@ -110,7 +110,7 @@ return function(root: Frame, params: any?): () -> ()
 			Parent = stage,
 		})
 		close.Activated:Connect(function()
-			Router.closeOverlays()
+			Router.closeOverlay(root)
 		end)
 		return cleanup
 	end
@@ -214,8 +214,14 @@ return function(root: Frame, params: any?): () -> ()
 		local h = row.AbsoluteSize.Y
 		local w = row.AbsoluteSize.X
 		local count = math.max(1, #options)
+		-- tighter gaps on narrow phones so the cards stay as big as possible
+		local gap = if w < 420 then 8 else 18
+		local layout = row:FindFirstChildOfClass("UIListLayout")
+		if layout then
+			layout.Padding = UDim.new(0, gap)
+		end
 		local byHeight = h * 0.86 * Theme.CardAspect
-		local byWidth = (w - 18 * (count - 1)) / count
+		local byWidth = (w - gap * (count - 1)) / count
 		local itemWidth = math.floor(math.min(byHeight, byWidth))
 		for _, option in options do
 			option.item.Size = UDim2.new(0, itemWidth, 1, 0)
@@ -319,7 +325,7 @@ return function(root: Frame, params: any?): () -> ()
 				celebrate(id)
 				task.wait(1.8)
 				if alive then
-					Router.closeOverlays()
+					Router.closeOverlay(root)
 				end
 			else
 				claiming = false

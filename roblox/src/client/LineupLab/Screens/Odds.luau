@@ -69,18 +69,19 @@ return function(root: Frame, params: any?): () -> ()
 	}) :: TextButton
 	Kit.tween(shade, Theme.Motion.PanelIn, { BackgroundTransparency = 0.3 })
 	shade.Activated:Connect(function()
-		Router.closeOverlays()
+		Router.closeOverlay(root)
 	end)
 
 	local sheet = Kit.panel({
 		Name = "Sheet",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.52),
-		Size = UDim2.fromScale(0.5, 0.86),
+		Size = UDim2.fromScale(0.92, 0.86),
 		ZIndex = 2,
 		Parent = root,
 	})
-	Kit.new("UISizeConstraint", { MinSize = Vector2.new(320, 280), MaxSize = Vector2.new(480, 520), Parent = sheet })
+	-- phone-width on phones (with a margin at 320 px), capped on big screens
+	Kit.new("UISizeConstraint", { MinSize = Vector2.new(260, 260), MaxSize = Vector2.new(480, 520), Parent = sheet })
 	Kit.new("UIPadding", {
 		PaddingTop = UDim.new(0, 16),
 		PaddingBottom = UDim.new(0, 14),
@@ -234,7 +235,7 @@ return function(root: Frame, params: any?): () -> ()
 		Parent = sheet,
 	})
 	done.Activated:Connect(function()
-		Router.closeOverlays()
+		Router.closeOverlay(root)
 	end)
 
 	return function() end

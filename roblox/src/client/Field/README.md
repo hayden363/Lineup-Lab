@@ -90,6 +90,14 @@ ReceiverIcons.show(routeRunners, {
   between players. Per-player effects are removed when the model leaves the
   game.
 
+## Cutscenes
+
+Nothing to call. `CinematicGate` watches `PlayerGui.CinematicOverlay`: while
+a cutscene is on screen the receiver icons are hidden and their buttons
+released, and FieldFX hides the carrier outline, rings and auras and pauses
+trails and camera shake. Everything comes back as it was when the cutscene
+ends. `FieldFX.setSuspended(true/false)` does the same by hand.
+
 ## Why it looks like this (research)
 
 - **Madden puts small button icons over receivers' heads** and lets players

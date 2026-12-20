@@ -172,8 +172,20 @@ end
 
 -- Grants -----------------------------------------------------------------
 
+local MAX_PACK_GRANT = 100
+local MAX_COIN_GRANT = 1_000_000
+local MAX_COINS = 1e9
+
+local function finite(n: any): boolean
+	return typeof(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+end
+
 function Collection.grantPack(player: Player, packId: string, count: number?)
-	local amount = math.floor(count or 1)
+	local raw = if count == nil then 1 else count
+	if not finite(raw) then
+		return
+	end
+	local amount = math.min(math.floor(raw), MAX_PACK_GRANT)
 	if amount <= 0 or not Packs.get(packId) then
 		return
 	end
@@ -183,12 +195,12 @@ function Collection.grantPack(player: Player, packId: string, count: number?)
 end
 
 function Collection.grantCoins(player: Player, amount: number)
-	if typeof(amount) ~= "number" or amount ~= amount then
+	if not finite(amount) then
 		return
 	end
-	local whole = math.floor(amount)
+	local whole = math.clamp(math.floor(amount), -MAX_COIN_GRANT, MAX_COIN_GRANT)
 	PlayerData.update(player, function(data)
-		data.coins = math.max(0, data.coins + whole)
+		data.coins = math.clamp(data.coins + whole, 0, MAX_COINS)
 	end)
 end
 
@@ -234,7 +246,7 @@ function Collection.openPack(player: Player, packId: string): Types.PackResult
 	if not data then
 		return fail("Your profile is still loading.")
 	end
-	if (data.packs[packId] or 0) <= 0 then
+	if (data.packs[packId] or 0) < 1 then
 		return fail("You don't have that pack.")
 	end
 

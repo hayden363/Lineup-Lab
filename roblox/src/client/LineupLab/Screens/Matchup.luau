@@ -25,6 +25,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LineupLab"
 local Types = require(Shared:WaitForChild("Types"))
 local Rarity = require(Shared:WaitForChild("Rarity"))
 local Plays = require(Shared:WaitForChild("Plays"))
+local Mastery = require(Shared:WaitForChild("Mastery"))
 
 type CardOpts = { state: string?, showLevel: boolean?, compact: boolean? }
 type PlayCardModule = { new: (def: Types.PlayDef, owned: Types.OwnedPlay?, opts: CardOpts?) -> Frame }
@@ -178,20 +179,21 @@ local function rating(profile: Types.Profile?): number
 	if not profile or #profile.playbook == 0 then
 		return 60
 	end
-	local rankSum, levelSum, n = 0, 0, 0
+	-- rarity carries most of the rating; Mastery tiers (earned by using a
+	-- play well) add on top, so upgrading cards visibly raises it
+	local rankSum, tierSum, n = 0, 0, 0
 	for _, id in profile.playbook do
 		local def = Plays.get(id)
 		if def then
 			n += 1
 			rankSum += Rarity.rank(def.rarity) - 1
-			local owned = profile.plays[id]
-			levelSum += (if owned then owned.level else 1) - 1
+			tierSum += Mastery.tierOf(profile.plays[id])
 		end
 	end
 	if n == 0 then
 		return 60
 	end
-	return math.clamp(math.floor(62 + rankSum / n * 8 + levelSum / n * 1.5 + n * 0.3), 55, 99)
+	return math.clamp(math.floor(62 + rankSum / n * 7 + tierSum / n * 2.5 + n * 0.3), 55, 99)
 end
 
 local function bestPlay(profile: Types.Profile?): (Types.PlayDef?, Types.OwnedPlay?)
@@ -204,7 +206,8 @@ local function bestPlay(profile: Types.Profile?): (Types.PlayDef?, Types.OwnedPl
 		local def = Plays.get(id)
 		if def then
 			local owned = profile.plays[id]
-			local score = Rarity.rank(def.rarity) * 10 + (if owned then owned.level else 1)
+			-- rarity first, then Mastery tier, then a signature play wins ties
+			local score = Rarity.rank(def.rarity) * 10 + Mastery.tierOf(owned) + (if def.signature then 0.5 else 0)
 			if score > bestScore then
 				best, bestScore = def, score
 			end
@@ -434,7 +437,8 @@ return function(root: Frame, _params: any?): () -> ()
 			Parent = cardHolder,
 		}, { Kit.new("UIAspectRatioConstraint", { AspectRatio = Theme.CardAspect }) })
 		if keyPlay and PlayCard then
-			local ok, card = pcall(PlayCard.new, keyPlay, owned, { compact = true, showLevel = owned ~= nil })
+			local ok, card =
+				pcall(PlayCard.new, keyPlay, owned, { compact = true, showLevel = Mastery.tierOf(owned) > 0 })
 			if ok and card then
 				card.AnchorPoint = Vector2.new(0.5, 0.5)
 				card.Position = UDim2.fromScale(0.5, 0.5)

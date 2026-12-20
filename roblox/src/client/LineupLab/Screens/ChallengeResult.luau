@@ -512,6 +512,7 @@ return function(root: Frame, params: any?): () -> ()
 			}),
 		})
 		local shown = 0
+		local statChips: { GuiObject } = {}
 		local stats = result.stats or {}
 		for _, entry in STAT_LABELS do
 			local value = stats[entry[1]]
@@ -539,8 +540,10 @@ return function(root: Frame, params: any?): () -> ()
 					ZIndex = 7,
 					Parent = chip,
 				})
+				table.insert(statChips, chip)
 			end
 		end
+		Kit.fitRow(statRow, statChips, 8)
 	end
 
 	-- buttons ------------------------------------------------------------------
@@ -562,7 +565,7 @@ return function(root: Frame, params: any?): () -> ()
 		Parent = panel,
 	})
 	connect(continueButton.Activated, function()
-		Router.closeOverlays()
+		Router.closeOverlay(root)
 	end)
 
 	if canRetry then
@@ -598,7 +601,7 @@ return function(root: Frame, params: any?): () -> ()
 					if gui then
 						Toast.show(gui, "Get ready! Running it back.", "info")
 					end
-					Router.closeOverlays()
+					Router.closeOverlay(root)
 				else
 					busy = false
 					Kit.setEnabled(retry, true)

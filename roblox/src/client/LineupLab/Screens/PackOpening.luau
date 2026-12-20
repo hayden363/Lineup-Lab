@@ -275,7 +275,7 @@ return function(root: Frame, params: any?): () -> ()
 		})
 		Kit.new(
 			"UISizeConstraint",
-			{ MinSize = Vector2.new(300, 200), MaxSize = Vector2.new(520, 300), Parent = panel }
+			{ MinSize = Vector2.new(280, 200), MaxSize = Vector2.new(520, 300), Parent = panel }
 		)
 		Kit.new("UIPadding", {
 			PaddingTop = UDim.new(0, 18),
@@ -301,7 +301,7 @@ return function(root: Frame, params: any?): () -> ()
 			Parent = panel,
 		})
 		close.Activated:Connect(function()
-			Router.closeOverlays()
+			Router.closeOverlay(root)
 		end)
 		Kit.pop(panel)
 	end
@@ -870,7 +870,7 @@ return function(root: Frame, params: any?): () -> ()
 			})
 			toPlaybook.Activated:Connect(function()
 				local onMyTeam = Router.currentName() == "MyTeam"
-				Router.closeOverlays()
+				Router.closeOverlay(root)
 				Router.show("MyTeam", { tab = "Playbook" }, not onMyTeam)
 			end)
 		end
@@ -881,7 +881,7 @@ return function(root: Frame, params: any?): () -> ()
 			Parent = buttons,
 		})
 		done.Activated:Connect(function()
-			Router.closeOverlays()
+			Router.closeOverlay(root)
 		end)
 		Kit.pop(done)
 	end

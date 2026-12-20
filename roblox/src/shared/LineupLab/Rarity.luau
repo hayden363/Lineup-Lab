@@ -76,6 +76,11 @@ end
 -- server passes Random:NextNumber(0, 100)). `minimum` re-weights the roll so
 -- nothing below that tier can come out, keeping the higher tiers' ratios.
 function Rarity.pick(roll: number, minimum: Types.Rarity?): Types.Rarity
+	-- NaN or out-of-range rolls would otherwise fall through to Legendary.
+	if roll ~= roll then
+		roll = 0
+	end
+	roll = math.clamp(roll, 0, 100)
 	local floor = if minimum then Rarity.rank(minimum) else 1
 	local total = 0
 	for i = floor, #Rarity.ORDER do

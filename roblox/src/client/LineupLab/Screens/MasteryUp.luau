@@ -202,7 +202,7 @@ return function(root: Frame, params: any?): () -> ()
 	})
 	Kit.new("UISizeConstraint", { MinSize = Vector2.new(160, Theme.ButtonHeight), Parent = done })
 	done.Activated:Connect(function()
-		Router.closeOverlays()
+		Router.closeOverlay(root)
 	end)
 
 	-- Effects ------------------------------------------------------------

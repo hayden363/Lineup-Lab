@@ -22,6 +22,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Theme = require(script.Parent.Parent.LineupLab.UI.Theme)
+local CinematicGate = require(script.Parent.CinematicGate)
 
 local FieldFX = {}
 
@@ -251,6 +252,11 @@ end
 
 -- Ball carrier ----------------------------------------------------------------
 
+-- True while a cutscene is on screen: overlays are hidden, trails and
+-- camera shake pause, and everything comes back when it ends.
+local suspended = CinematicGate.isActive()
+local applySuspended: () -> ()
+
 local carrierHighlight: Highlight? = nil
 local carrierOuter: CylinderHandleAdornment? = nil
 local carrierInner: CylinderHandleAdornment? = nil
@@ -304,7 +310,7 @@ function FieldFX.setBallCarrier(model: Model?, color: Color3?)
 	highlight.OutlineColor = tint:Lerp(Theme.Color.White, 0.25)
 	highlight.FillTransparency = if quality == "High" then 0.82 else 0.9
 	highlight.Adornee = model
-	highlight.Enabled = true
+	highlight.Enabled = not suspended
 
 	local outer = carrierOuter or ring("CarrierRing", 2.7, 2.35, tint, 0.2)
 	local inner = carrierInner or ring("CarrierGlow", 2.35, 0, tint, 0.85)
@@ -335,6 +341,9 @@ function FieldFX.setBallCarrier(model: Model?, color: Color3?)
 	table.insert(carrierTweens, breathe)
 	popIn:Play()
 	breathe:Play()
+	if suspended then
+		applySuspended()
+	end
 end
 
 -- Controlled player ---------------------------------------------------------
@@ -379,6 +388,9 @@ function FieldFX.setControlled(model: Model?)
 		local side = box:GetAttribute("Side") :: number
 		box.CFrame = CFrame.new(side * 0.28, drop, -2.55) * CFrame.Angles(0, math.rad(side * -38), 0)
 		box.Adornee = part
+	end
+	if suspended then
+		applySuspended()
 	end
 end
 
@@ -468,6 +480,9 @@ local function removeTrail(model: Model)
 end
 
 local function trailStep(dt: number)
+	if suspended then
+		return
+	end
 	trailClock += dt
 	if trailClock < TRAIL_CHECK then
 		return
@@ -642,8 +657,11 @@ local function buildStreakVisuals(record: StreakRecord)
 	throb:Play()
 
 	local embers = record.embers
-	if embers then
+	if embers and not suspended then
 		embers:Emit(18)
+	end
+	if suspended then
+		applySuspended()
 	end
 end
 
@@ -759,7 +777,7 @@ local function bindShake()
 end
 
 local function shake(amp: number, duration: number)
-	if amp <= 0 or duration <= 0 or reducedMotion() then
+	if amp <= 0 or duration <= 0 or suspended or reducedMotion() then
 		return
 	end
 	if amp >= shakeNow() then
@@ -1067,6 +1085,61 @@ function FieldFX.burst(kind: BurstKind, position: Vector3, color: Color3?)
 
 	shake(config.shake, config.shakeTime)
 end
+
+-- Cutscenes ------------------------------------------------------------------
+
+-- Shows or hides every lasting overlay to match `suspended`. Bursts already
+-- in the air finish on their own.
+applySuspended = function()
+	local show = not suspended
+	if carrierHighlight then
+		carrierHighlight.Enabled = show and carrierHighlight.Adornee ~= nil
+	end
+	for _, adornment in { carrierOuter, carrierInner, controlledRing } do
+		if adornment then
+			adornment.Visible = show
+		end
+	end
+	for _, box in controlledChevron do
+		box.Visible = show
+	end
+	for _, record in trails do
+		local trail = record.trail
+		if trail and not show then
+			trail.Enabled = false
+			record.on = false
+		end
+	end
+	for _, record in streaks do
+		for _, instance in record.parts do
+			if instance:IsA("ParticleEmitter") or instance:IsA("Light") then
+				(instance :: any).Enabled = show
+			elseif instance:IsA("HandleAdornment") then
+				instance.Visible = show
+			end
+		end
+	end
+	if not show then
+		unbindShake()
+	end
+end
+
+-- Hides the field overlays while a cutscene plays and brings them back
+-- after. Called automatically when PlayerGui.CinematicOverlay is enabled or
+-- disabled; the game can also call it.
+function FieldFX.setSuspended(on: boolean)
+	if on == suspended then
+		return
+	end
+	suspended = on
+	applySuspended()
+end
+
+function FieldFX.isSuspended(): boolean
+	return suspended
+end
+
+CinematicGate.onChange(FieldFX.setSuspended)
 
 -- Quality -------------------------------------------------------------------
 

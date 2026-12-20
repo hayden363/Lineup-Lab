@@ -79,6 +79,9 @@ export type PlayerData = {
 	chapters: { [string]: ChapterProgress },
 	gauntlet: GauntletRun,
 	pendingChoices: { PendingChoice },
+	-- Owned plays the catalogue no longer has, kept so they come back if the
+	-- play returns. The server fills this when it loads a save; never shown.
+	retiredPlays: { [string]: OwnedPlay }?,
 }
 
 -- What a player sees when a card comes out of a pack.

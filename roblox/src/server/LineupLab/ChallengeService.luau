@@ -180,9 +180,16 @@ local function ensureChallenge(data: Types.PlayerData, challengeId: string): Typ
 		data.challenges = {}
 	end
 	local progress = data.challenges[challengeId]
-	if not progress then
+	if typeof(progress) ~= "table" then
 		progress = { stars = { clear = false, bonus = false, mastery = false }, attempts = 0 }
 		data.challenges[challengeId] = progress
+	end
+	-- Loads are sanitized, but never let a damaged entry break an attempt.
+	if typeof(progress.stars) ~= "table" then
+		progress.stars = { clear = false, bonus = false, mastery = false }
+	end
+	if typeof(progress.attempts) ~= "number" or progress.attempts ~= progress.attempts then
+		progress.attempts = 0
 	end
 	return progress
 end
@@ -192,11 +199,11 @@ local function ensureChapter(data: Types.PlayerData, chapterId: string): Types.C
 		data.chapters = {}
 	end
 	local progress = data.chapters[chapterId]
-	if not progress then
+	if typeof(progress) ~= "table" then
 		progress = { bossCleared = false, starRewardsClaimed = {}, mastered = false }
 		data.chapters[chapterId] = progress
 	end
-	if not progress.starRewardsClaimed then
+	if typeof(progress.starRewardsClaimed) ~= "table" then
 		progress.starRewardsClaimed = {}
 	end
 	return progress

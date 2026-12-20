@@ -456,7 +456,7 @@ return function(root: Frame, _params: any?): () -> ()
 				Padding = UDim.new(0, 8),
 			}),
 		})
-		Kit.new("TextLabel", {
+		local nameLabel = Kit.new("TextLabel", {
 			BackgroundTransparency = 1,
 			AutomaticSize = Enum.AutomaticSize.X,
 			Size = UDim2.new(0, 0, 1, 0),
@@ -468,7 +468,10 @@ return function(root: Frame, _params: any?): () -> ()
 			LayoutOrder = 1,
 			ZIndex = 8,
 			Parent = nameRow,
-		})
+		}) :: TextLabel
+		-- long names truncate instead of running under the button
+		local nameMax = Kit.new("UISizeConstraint", { Parent = nameLabel }) :: UISizeConstraint
+		nameRow.ClipsDescendants = true
 		local friendBadge = frame({
 			Name = "Friend",
 			BackgroundColor3 = Theme.Color.Field,
@@ -509,6 +512,25 @@ return function(root: Frame, _params: any?): () -> ()
 			ZIndex = 9,
 			Parent = row,
 		})
+		-- narrow phones: a slimmer button, and the name gets the rest
+		local function fitRow()
+			local rowW = row.AbsoluteSize.X
+			if rowW < 10 then
+				return
+			end
+			local buttonW = if rowW < 380 then 108 else 132
+			button.Size = UDim2.fromOffset(buttonW, Theme.ButtonHeight)
+			local textW = math.max(40, rowW - 70 - buttonW - 24)
+			nameRow.Size = UDim2.new(0, textW, 0, 24)
+			handle.Size = UDim2.new(0, textW, 0, 18)
+			local badgeW = if friendBadge.Visible then friendBadge.AbsoluteSize.X + 8 else 0
+			nameMax.MaxSize = Vector2.new(math.max(30, textW - badgeW), 24)
+		end
+		row:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitRow)
+		friendBadge:GetPropertyChangedSignal("Visible"):Connect(function()
+			task.defer(fitRow)
+		end)
+		task.defer(fitRow)
 		connect(button.Activated, function()
 			local userId = other.UserId
 			if busy[userId] then

@@ -197,7 +197,11 @@ player:GetAttributeChangedSignal("LineupLabInMatch"):Connect(function()
 	end
 	inMatch = now
 	refreshVisible()
-	if not inMatch and registered.Hub then
+	if inMatch then
+		-- the menu is hidden for the whole match: tear it down so its
+		-- animations and loops don't run in the background
+		Router.clear()
+	elseif registered.Hub then
 		Router.show("Hub", nil, false)
 		quietSince = os.clock()
 		task.delay(QUIET_SECONDS + 0.1, function()
@@ -337,18 +341,76 @@ end)
 
 ClientState.start()
 
+-- A small intentional "loading" card while the first profile is on its way,
+-- so the menu never shows an empty night sky.
+local function showLoader(): () -> ()
+	local holder = Kit.panel({
+		Name = "Loading",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(240, 64),
+		ZIndex = 50,
+		Parent = gui,
+	})
+	local spinner = Kit.new("Frame", {
+		Name = "Spinner",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 18, 0.5, 0),
+		Size = UDim2.fromOffset(26, 26),
+		BackgroundTransparency = 1,
+		ZIndex = 51,
+		Parent = holder,
+	}, {
+		Kit.corner(13),
+		Kit.new("UIStroke", { Color = Theme.Color.Accent, Thickness = 3 }, {
+			Kit.new("UIGradient", {
+				Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 0),
+					NumberSequenceKeypoint.new(0.7, 0.85),
+					NumberSequenceKeypoint.new(1, 1),
+				}),
+			}),
+		}),
+	}) :: Frame
+	Kit.label("Loading your lab…", "Heading", 18, {
+		Position = UDim2.new(0, 58, 0, 0),
+		Size = UDim2.new(1, -72, 1, 0),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		ZIndex = 51,
+		Parent = holder,
+	})
+	local spin = game:GetService("TweenService"):Create(
+		spinner,
+		TweenInfo.new(0.9, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1),
+		{ Rotation = 360 }
+	)
+	spin:Play()
+	return function()
+		spin:Cancel()
+		holder:Destroy()
+	end
+end
+
 task.spawn(function()
 	local started = os.clock()
+	local hideLoader: (() -> ())? = nil
+	if not ClientState.get() then
+		hideLoader = showLoader()
+	end
 	while not ClientState.get() and os.clock() - started < PROFILE_WAIT_SECONDS do
 		task.wait(0.1)
+	end
+	if hideLoader then
+		hideLoader()
 	end
 	if not ClientState.get() then
 		warn("[LineupLab] profile still loading; opening the Hub anyway")
 	end
-	if registered.Hub then
-		Router.show("Hub", nil, false)
-	else
+	if not registered.Hub then
 		warn("[LineupLab] no Hub screen registered")
+	elseif not inMatch then
+		-- (mid-match joins get the Hub when the match ends)
+		Router.show("Hub", nil, false)
 	end
 	hubShown = true
 	-- let the intro (if any) put its overlay up before deciding it's quiet

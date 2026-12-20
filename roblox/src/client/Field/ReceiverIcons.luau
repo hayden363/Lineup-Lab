@@ -18,6 +18,7 @@ local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local Theme = require(script.Parent.Parent.LineupLab.UI.Theme)
+local CinematicGate = require(script.Parent.CinematicGate)
 
 local ReceiverIcons = {}
 
@@ -421,6 +422,8 @@ local function buildIcon(key: string, index: number, receiver: Model, anchor: Ba
 	end)
 
 	applyLook(icon)
+	-- hidden while a cutscene is on screen (see CinematicGate below)
+	gui.Enabled = not CinematicGate.isActive()
 	gui.Parent = playerGui
 	return icon
 end
@@ -545,7 +548,9 @@ function ReceiverIcons.show(receivers: { Model }, opts: Options?)
 	if #icons == 0 then
 		return
 	end
-	bind()
+	if not CinematicGate.isActive() then
+		bind()
+	end
 	styleConn = UserInputService.LastInputTypeChanged:Connect(refreshStyle)
 	if options.primary then
 		ReceiverIcons.setPrimary(options.primary)
@@ -573,6 +578,20 @@ function ReceiverIcons.setCovered(key: string, covered: boolean)
 	applyLook(icon)
 	applyPrimary(icon)
 end
+
+-- Cutscenes: while PlayerGui.CinematicOverlay is up the icons are hidden
+-- and their buttons released (so a press doesn't throw mid-cutscene); they
+-- come back, still bound to the same receivers, when it closes.
+CinematicGate.onChange(function(cutscene: boolean)
+	for _, icon in icons do
+		icon.gui.Enabled = not cutscene
+	end
+	if cutscene then
+		unbind()
+	elseif #icons > 0 and not bound then
+		bind()
+	end
+end)
 
 -- True while icons are on screen.
 function ReceiverIcons.isShown(): boolean

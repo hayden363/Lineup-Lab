@@ -64,6 +64,10 @@ local DEFAULT_AWAY = Color3.fromRGB(255, 186, 40)
 local DISPLAY_FONT = Font.new("rbxasset://fonts/families/Montserrat.json", Enum.FontWeight.Black)
 
 local WALKER_HEIGHT = 3 -- marker parts sit this far above the ground
+-- build() yields for a frame after this many parts so a rebuild never
+-- hitches the server. The model isn't parented until it's finished, so
+-- nobody sees a half-built stadium.
+local PARTS_PER_FRAME = 300
 
 --------------------------------------------------------------------------------
 -- Types
@@ -81,6 +85,7 @@ type Ctx = {
 	endZone: number, -- end zone depth in studs
 	rng: Random,
 	count: number,
+	sinceYield: number,
 	home: Color3,
 	away: Color3,
 }
@@ -167,6 +172,11 @@ local function newPart(
 	p.Transparency = if opts and opts.transparency then opts.transparency else 0
 	p.Parent = parent
 	ctx.count += 1
+	ctx.sinceYield += 1
+	if ctx.sinceYield >= PARTS_PER_FRAME then
+		ctx.sinceYield = 0
+		task.wait()
+	end
 	return p
 end
 
@@ -400,6 +410,7 @@ local function makeCtx(
 		endZone = endZone,
 		rng = Random.new(if options and options.seed then options.seed else seed),
 		count = 0,
+		sinceYield = 0,
 		home = if options and options.homeColor then options.homeColor else DEFAULT_HOME,
 		away = if options and options.awayColor then options.awayColor else DEFAULT_AWAY,
 	}
@@ -1737,15 +1748,11 @@ function StadiumBuilder.findField(): BasePart?
 end
 
 -- Builds the stadium of `style` around `field`, replacing any previous one.
+-- Yields: parts are made in batches across frames (see PARTS_PER_FRAME).
+-- The old stadium stays up until the new one is ready.
 function StadiumBuilder.build(field: BasePart, style: Style, options: BuildOptions?): Model
 	assert(typeof(field) == "Instance" and field:IsA("BasePart"), "StadiumBuilder.build needs the field part")
 	assert(style == "Grand" or style == "Lot", 'style must be "Grand" or "Lot"')
-
-	for _, child in Workspace:GetChildren() do
-		if child.Name == MODEL_NAME then
-			child:Destroy()
-		end
-	end
 
 	local size = field.Size
 	local length = math.max(size.X, size.Z)
@@ -1771,6 +1778,11 @@ function StadiumBuilder.build(field: BasePart, style: Style, options: BuildOptio
 	local start = model:FindFirstChild("WalkOutStart")
 	if start and start:IsA("BasePart") then
 		model.PrimaryPart = start
+	end
+	for _, child in Workspace:GetChildren() do
+		if child.Name == MODEL_NAME then
+			child:Destroy()
+		end
 	end
 	model.Parent = Workspace
 	return model

@@ -91,6 +91,17 @@ function Router.back()
 	end
 end
 
+-- Unmounts everything (screen and overlays) without opening anything, so
+-- no menu loops keep running while the menu is hidden for a match.
+function Router.clear()
+	Router.closeOverlays()
+	if current then
+		unmount(current)
+		current = nil
+	end
+	table.clear(history)
+end
+
 function Router.currentName(): string?
 	return if current then current.name else nil
 end
@@ -113,6 +124,23 @@ function Router.overlay(name: string, params: any?): () -> ()
 			table.remove(overlays, index)
 			unmount(entry)
 		end
+	end
+end
+
+-- Closes just the overlay that `from` (usually the screen's own root) is
+-- inside, leaving any others open.
+function Router.closeOverlay(from: Instance)
+	for i = #overlays, 1, -1 do
+		local entry = overlays[i]
+		if from == entry.root or from:IsDescendantOf(entry.root) then
+			table.remove(overlays, i)
+			unmount(entry)
+			return
+		end
+	end
+	-- already closed (a second tap on Done): nothing to do
+	if from:IsDescendantOf(game) then
+		Router.closeOverlays()
 	end
 end
 

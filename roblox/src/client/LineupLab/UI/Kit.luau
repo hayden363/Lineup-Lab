@@ -8,7 +8,8 @@ local Theme = require(script.Parent.Theme)
 
 local Kit = {}
 
-local liveTweens: { [Instance]: Tween } = {}
+-- weak keys: a destroyed instance's last tween never keeps it alive
+local liveTweens: { [Instance]: Tween } = setmetatable({}, { __mode = "k" }) :: any
 
 -- Tweens `instance` to `goal`, cancelling any tween already running on it.
 function Kit.tween(instance: Instance, info: TweenInfo, goal: { [string]: any }): Tween
@@ -174,6 +175,65 @@ function Kit.button(text: string, style: ButtonStyle, props: { [string]: any }?)
 	return button
 end
 
+-- For a horizontal row of auto-sized chips: hides the chips at the end that
+-- would run past the row's edge (instead of clipping one in half), and
+-- shows them again when there's room. Keeps itself up to date.
+function Kit.fitRow(row: GuiObject, items: { GuiObject }, gap: number)
+	local fitting = false
+	local function fit()
+		if fitting or not row.Parent then
+			return
+		end
+		fitting = true
+		local room = row.AbsoluteSize.X
+		local used = 0
+		local full = false
+		for i, item in items do
+			local width = item.AbsoluteSize.X
+			local need = used + (if i > 1 then gap else 0) + width
+			-- always keep the first chip; it is the most important one
+			local show = not full and (i == 1 or need <= room)
+			item.Visible = show
+			if show then
+				used = need
+			else
+				full = true
+			end
+		end
+		fitting = false
+	end
+	row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		task.defer(fit)
+	end)
+	for _, item in items do
+		item:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			task.defer(fit)
+		end)
+	end
+	task.defer(fit)
+end
+
+-- Gives any button (cards, tabs, chips) the same press pop as Kit.button.
+-- Reuses the button's UIScale if it has one (a GuiObject only honours one).
+function Kit.pressable(button: GuiButton, pressedScale: number?)
+	local found = button:FindFirstChildOfClass("UIScale")
+	local scale: UIScale = if found then found else Kit.new("UIScale", { Scale = 1, Parent = button }) :: UIScale
+	local down = pressedScale or 0.95
+	button.MouseButton1Down:Connect(function()
+		if button.Active then
+			Kit.tween(scale, Theme.Motion.Press, { Scale = down })
+		end
+	end)
+	local function release()
+		if scale.Scale < 1 then
+			Kit.tween(scale, Theme.Motion.Release, { Scale = 1 })
+		end
+	end
+	button.MouseButton1Up:Connect(release)
+	button.MouseLeave:Connect(release)
+	button.SelectionLost:Connect(release)
+end
+
 function Kit.setEnabled(button: GuiButton, enabled: boolean)
 	button.Active = enabled
 	button.AutoButtonColor = false
@@ -181,6 +241,36 @@ function Kit.setEnabled(button: GuiButton, enabled: boolean)
 	if button:IsA("TextButton") then
 		button.TextTransparency = if enabled then 0 else 0.45
 	end
+end
+
+-- Low-end devices: true when the player has set graphics quality to 3 or
+-- lower. Screens use it to skip sparks, particles and extra shine loops.
+-- Automatic counts as not low, so the menus still look their best by
+-- default. Updates live when the setting changes.
+local lowGraphics = false
+do
+	local function read(): boolean
+		local ok, level = pcall(function()
+			-- selene: allow(undefined_variable)
+			return UserSettings():GetService("UserGameSettings").SavedQualityLevel
+		end)
+		if ok and typeof(level) == "EnumItem" and level ~= Enum.SavedQualitySetting.Automatic then
+			return level.Value <= 3
+		end
+		return false
+	end
+	lowGraphics = read()
+	pcall(function()
+		-- selene: allow(undefined_variable)
+		local gameSettings = UserSettings():GetService("UserGameSettings")
+		gameSettings:GetPropertyChangedSignal("SavedQualityLevel"):Connect(function()
+			lowGraphics = read()
+		end)
+	end)
+end
+
+function Kit.lowGraphics(): boolean
+	return lowGraphics
 end
 
 -- A scale pop for rewards and confirmations.

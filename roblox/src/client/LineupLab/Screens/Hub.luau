@@ -490,7 +490,7 @@ return function(root: Frame, _params: any?): () -> ()
 		task.spawn(function()
 			local flashRng = Random.new()
 			while alive and stadium == s do
-				task.wait(flashRng:NextNumber(0.08, 0.3))
+				task.wait(flashRng:NextNumber(0.08, 0.3) * (if Kit.lowGraphics() then 3 else 1))
 				if #dots > 0 and alive and stadium == s then
 					local dot = dots[flashRng:NextInteger(1, #dots)]
 					local original = dot.BackgroundColor3
@@ -750,7 +750,8 @@ return function(root: Frame, _params: any?): () -> ()
 			while alive do
 				shineGradient.Offset = Vector2.new(-1, 0)
 				TweenService:Create(shineGradient, Theme.Motion.Shine, { Offset = Vector2.new(1, 0) }):Play()
-				task.wait(4.5)
+				-- low graphics: sweep half as often
+				task.wait(if Kit.lowGraphics() then 9 else 4.5)
 			end
 		end)
 

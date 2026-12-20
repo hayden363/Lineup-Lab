@@ -14,6 +14,11 @@
 --   * Dirty profiles autosave every AUTOSAVE_SECONDS, every save refreshes
 --     the lock, and the lock is released when the player leaves.
 --   * game:BindToClose waits (up to ~25 s) for the final saves.
+--   * Autosaves are spread over the interval and back off when the
+--     UpdateAsync request budget runs low; a profile too big for one key
+--     (~4 MB) is never written.
+--   * Every load runs Sanitize.playerData, which repairs old or damaged
+--     saves field by field.
 --
 -- API:
 --   PlayerData.get(player) -> PlayerData?          live table, read only
@@ -27,17 +32,18 @@
 --   PlayerData.start()
 
 local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LineupLab")
 local Types = require(Shared:WaitForChild("Types"))
 local Net = require(Shared:WaitForChild("Net"))
+local Sanitize = require(script.Parent:WaitForChild("Sanitize"))
 
 type PlayerData = Types.PlayerData
 
 local STORE_NAME = "LineupLabPlayer_v1"
-local DATA_VERSION = 1
 local LOCK_TTL = 10 * 60 -- a lock older than this is from a dead server
 local LOCK_REFRESH = 4 * 60 -- save at least this often to keep the lock live
 local AUTOSAVE_SECONDS = 60
@@ -45,6 +51,11 @@ local LOAD_ATTEMPTS = 5 -- with backoff 1, 2, 4, 8 s
 local SAVE_ATTEMPTS = 5
 local BACKGROUND_RETRY_SECONDS = 30
 local CLOSE_TIMEOUT = 25
+-- Autosaves that only refresh the lock wait while the budget is this low,
+-- leaving room for joins and leaves.
+local AUTOSAVE_BUDGET_RESERVE = 10
+-- A DataStore value can be at most 4,194,304 characters; stay under it.
+local MAX_SAVE_CHARACTERS = 4_000_000
 
 local JOB_ID = game.JobId
 
@@ -83,73 +94,11 @@ local function deepCopy<T>(value: T): T
 end
 
 local function defaultData(): PlayerData
-	return {
-		version = DATA_VERSION,
-		coins = 0,
-		plays = {},
-		packs = {},
-		playbook = {},
-		starterGranted = false,
-		dailyDriveDay = 0,
-		challenges = {},
-		chapters = {},
-		gauntlet = { active = false, wins = 0, losses = 0, bestWins = 0, completed = false },
-		pendingChoices = {},
-	}
-end
-
--- Fills in any field the stored table is missing or has the wrong type for,
--- recursing into record-like defaults (e.g. gauntlet). Unknown keys stay, so
--- plays from a module that failed to load are never wiped.
-local function reconcileInto(target: { [any]: any }, defaults: { [any]: any })
-	for key, default in defaults do
-		local current = target[key]
-		if typeof(current) ~= typeof(default) then
-			target[key] = deepCopy(default)
-		elseif typeof(default) == "table" and next(default) ~= nil then
-			reconcileInto(current, default)
-		end
-	end
-end
-
-local function finite(n: any): boolean
-	return typeof(n) == "number" and n == n and n ~= math.huge and n ~= -math.huge
+	return Sanitize.defaultData()
 end
 
 local function reconcile(stored: any): PlayerData
-	if typeof(stored) ~= "table" then
-		return defaultData()
-	end
-	local data = stored :: { [any]: any }
-	reconcileInto(data, defaultData() :: any)
-
-	-- Light clean-up of the collection so bad entries can't break the game.
-	for id, owned in data.plays do
-		if typeof(id) ~= "string" or typeof(owned) ~= "table" then
-			data.plays[id] = nil
-		else
-			owned.count = if finite(owned.count) then math.max(1, math.floor(owned.count)) else 1
-			owned.level = if finite(owned.level) then math.max(1, math.floor(owned.level)) else 1
-			owned.xp = if finite(owned.xp) then math.max(0, owned.xp) else 0
-		end
-	end
-	for id, count in data.packs do
-		if typeof(id) ~= "string" or not finite(count) or count <= 0 then
-			data.packs[id] = nil
-		end
-	end
-	local cleanBook = {}
-	for _, id in data.playbook do
-		if typeof(id) == "string" then
-			table.insert(cleanBook, id)
-		end
-	end
-	data.playbook = cleanBook
-	if not finite(data.coins) then
-		data.coins = 0
-	end
-	data.version = DATA_VERSION
-	return data :: PlayerData
+	return Sanitize.playerData(stored)
 end
 
 local function toast(player: Player, text: string, kind: string)
@@ -279,13 +228,27 @@ local function save(player: Player, profile: Profile, release: boolean): boolean
 
 	local snapshot = deepCopy(profile.data)
 	local wasDirty = profile.dirty
+
+	local okEncode, encoded = pcall(HttpService.JSONEncode, HttpService, snapshot)
+	if not okEncode or #encoded > MAX_SAVE_CHARACTERS then
+		-- Writing would fail. Keep the data in memory and keep it dirty.
+		local reason = if okEncode then `{#encoded} characters` else `can't be encoded: {encoded}`
+		warn(`[PlayerData] not saving {key(player)}: profile {reason}`)
+		profile.saving = false
+		pendingSaves -= 1
+		return false
+	end
+
 	profile.dirty = false
 	local stolen = false
 
 	local ok = withRetries(`save {key(player)}`, SAVE_ATTEMPTS, function()
 		activeStore:UpdateAsync(key(player), function(old: any): any
+			-- This server took the lock when it loaded the profile and only
+			-- clears it on the final save, so a missing or foreign lock means
+			-- another server has (or had) this profile.
 			local lock = if typeof(old) == "table" then old.lock else nil
-			if typeof(lock) == "table" and lock.jobId ~= JOB_ID then
+			if typeof(lock) ~= "table" or lock.jobId ~= JOB_ID then
 				stolen = true
 				return nil
 			end
@@ -463,7 +426,8 @@ function PlayerData.waitFor(player: Player, timeout: number?): PlayerData?
 		end
 		task.wait(0.1)
 	end
-	return profiles[player].data
+	local profile = profiles[player]
+	return if profile then profile.data else nil
 end
 
 function PlayerData.snapshot(player: Player): PlayerData?
@@ -530,17 +494,44 @@ function PlayerData.start()
 	end
 
 	-- Autosave dirty profiles, and refresh every lock before it goes stale.
+	-- Saves are spread across the interval so a full server doesn't burst,
+	-- and wait a round when the UpdateAsync budget is nearly spent (unless
+	-- the lock itself is getting old).
+	local function budget(): number
+		local okBudget, value = pcall(
+			DataStoreService.GetRequestBudgetForRequestType,
+			DataStoreService,
+			Enum.DataStoreRequestType.UpdateAsync
+		)
+		return if okBudget and typeof(value) == "number" then value else math.huge
+	end
+
 	task.spawn(function()
 		while not closing do
 			task.wait(AUTOSAVE_SECONDS)
+			local due: { Player } = {}
 			for player, profile in profiles do
 				if
 					profile.saveable
 					and not profile.released
 					and (profile.dirty or os.clock() - profile.lastSaved >= LOCK_REFRESH)
 				then
-					task.spawn(save, player, profile, false)
+					table.insert(due, player)
 				end
+			end
+			local gap = math.min(1, (AUTOSAVE_SECONDS * 0.5) / math.max(1, #due))
+			for _, player in due do
+				if closing then
+					break
+				end
+				local profile = profiles[player]
+				if profile and profile.saveable and not profile.released then
+					local urgent = os.clock() - profile.lastSaved >= LOCK_TTL / 2
+					if urgent or budget() > AUTOSAVE_BUDGET_RESERVE then
+						task.spawn(save, player, profile, false)
+					end
+				end
+				task.wait(gap)
 			end
 		end
 	end)

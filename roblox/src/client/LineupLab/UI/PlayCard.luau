@@ -144,7 +144,8 @@ local function forever(owner: Instance, every: number, step: () -> ())
 			elseif wasParented then
 				return
 			end
-			task.wait(every)
+			-- low graphics: the same effect, half as often
+			task.wait(if Kit.lowGraphics() then every * 2 else every)
 		end
 	end)
 end
@@ -560,7 +561,7 @@ local function whileShown(owner: Instance, every: number, step: () -> ())
 			elseif wasShown then
 				return
 			end
-			task.wait(every)
+			task.wait(if Kit.lowGraphics() then every * 2 else every)
 		end
 	end)
 end
@@ -756,6 +757,9 @@ local function keep(p: Parts, inst: Instance): Instance
 end
 
 local function spawnSpark(fx: Frame, color: Color3)
+	if Kit.lowGraphics() then
+		return -- sparks are new instances every few frames; skip them on low-end devices
+	end
 	local x = 0.04 + math.random() * 0.92
 	local size = 0.018 + math.random() * 0.022
 	local spark = frame({
@@ -791,7 +795,8 @@ local function applyTier(p: Parts, tier: number, finish: string?)
 	if tier <= 0 then
 		return
 	end
-	local full = p.showcase
+	-- particles and parallax only on big single cards, and not on low graphics
+	local full = p.showcase and not Kit.lowGraphics()
 	local def = p.def
 	local rarityColor: Color3 = Rarity.COLOR[def.rarity]
 	local rarityColor2: Color3 = Rarity.COLOR_2[def.rarity]

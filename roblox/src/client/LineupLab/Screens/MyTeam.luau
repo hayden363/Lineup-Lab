@@ -402,6 +402,7 @@ return function(root: Frame, params: any?): () -> ()
 				}),
 			}) :: TextButton
 			tabButtons[name] = button
+			Kit.pressable(button, 0.92)
 			button.Activated:Connect(function()
 				setTab(name)
 			end)
@@ -589,6 +590,7 @@ return function(root: Frame, params: any?): () -> ()
 			if not active then
 				Kit.stroke(color, 1.5, 0.55).Parent = chip
 			end
+			Kit.pressable(chip, 0.92)
 			chip.Activated:Connect(function()
 				onPick(playType)
 			end)
@@ -1306,6 +1308,7 @@ return function(root: Frame, params: any?): () -> ()
 					ZIndex = 62,
 					Parent = card,
 				}, { roundAll(), Kit.stroke(Theme.Color.White, 1.5, 0.35) }) :: TextButton
+				Kit.pressable(infoButton, 0.85)
 				infoButton.Activated:Connect(function()
 					openDetail(def)
 				end)
@@ -1367,7 +1370,7 @@ return function(root: Frame, params: any?): () -> ()
 		end
 
 		local function slotTile(parent: Instance, order: number): TextButton
-			return Kit.new("TextButton", {
+			local tile = Kit.new("TextButton", {
 				Name = "Slot",
 				LayoutOrder = order,
 				Size = UDim2.new(0, 110, 1, -4),
@@ -1379,6 +1382,8 @@ return function(root: Frame, params: any?): () -> ()
 			}, {
 				Kit.corner(Theme.Radius.Button),
 			}) :: TextButton
+			Kit.pressable(tile, 0.94)
+			return tile
 		end
 
 		local function buildRow(playType: Types.PlayType, order: number)
@@ -2056,13 +2061,42 @@ return function(root: Frame, params: any?): () -> ()
 
 	-- Tabs ------------------------------------------------------------------
 
+	-- What the open tab draws from the profile. A profile update that
+	-- leaves this unchanged (coins from a challenge, a Mastery tick on another
+	-- tab's data) skips the rebuild, so card grids aren't redrawn for nothing.
+	local lastSignature: string? = nil
+	local function signature(p: Types.Profile): string
+		local bits: { string } = {}
+		if tab == "Packs" then
+			for id, n in p.packs do
+				table.insert(bits, `{id}={n}`)
+			end
+			table.insert(bits, `coins={p.coins}`)
+			for _, choice in p.pendingChoices or {} do
+				table.insert(bits, `choice={choice.id}`)
+			end
+		else
+			for id, owned in p.plays do
+				table.insert(
+					bits,
+					`{id}:{owned.count}:{owned.tier or 0}:{owned.progress or 0}:{owned.filmStudy or 0}:{owned.finish or ""}`
+				)
+			end
+			table.insert(bits, `book={table.concat(p.playbook, ",")}`)
+		end
+		table.sort(bits)
+		return `{tab}#{table.concat(bits, "|")}`
+	end
+
 	local function renderBody()
 		clearBody()
 		local p = profile
 		if not p then
+			lastSignature = nil
 			message("Loading your team…")
 			return
 		end
+		lastSignature = signature(p)
 		if tab == "Playbook" then
 			buildPlaybook(p)
 		elseif tab == "Collection" then
@@ -2128,7 +2162,7 @@ return function(root: Frame, params: any?): () -> ()
 		end
 		animateCoins(newProfile.coins)
 		updateBadges()
-		if not saving or not hadProfile then
+		if (not saving or not hadProfile) and signature(newProfile) ~= lastSignature then
 			renderBody()
 		end
 	end)
