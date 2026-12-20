@@ -1,9 +1,10 @@
 # Lineup Lab (Roblox): cutscenes and intro
 
 A drop-in system that gives the game a movie-style intro and lets you add
-cutscenes anywhere: film bars, fades, a warm film colour grade with soft
-background blur, smooth camera moves, big title cards, subtitles, music and a
-hold-to-skip button.
+cutscenes anywhere: widescreen film bars, fades, a warm film colour grade with
+a darkened-edge vignette, a camera that keeps the subject in focus while the
+background softens, smooth camera moves, flash cuts, big title cards,
+subtitles, a typed-out caption, music and a hold-to-skip button.
 
 Nothing here touches the live game until you publish from Studio.
 
@@ -12,7 +13,11 @@ Nothing here touches the live game until you publish from Studio.
 - **First visit:** the full intro (about 20 seconds). Fade in from black on a
   wide shot, a subtitle, a slow orbit with the LINEUP LAB title, then a push-in
   on their character and a smooth hand-off to normal play.
-- **Later visits:** a short "Welcome back" (about 5 seconds).
+- **Later visits:** a short "Welcome back" with their name (about 5 seconds).
+- **Kickoff:** a fast cable-cam pass over the field and the matchup on a title
+  card.
+- **Touchdown:** a white flash on the moment, a low hero shot circling the
+  scorer, and their name and the score on screen.
 - **Any time:** hold the skip button (or Space, Enter, or A on a controller)
   for under a second to skip. Skipping counts as having seen the intro.
 
@@ -28,6 +33,9 @@ plus the `rojo` command).
 2. In Studio, open the game, open the Rojo plugin and click Connect.
 3. Press Play. The intro works right away with automatic camera shots around
    the spawn.
+4. While testing in Studio, press **F6** for Kickoff, **F7** for the intro and
+   **F8** for Touchdown (with you as the scorer). These keys only work in
+   Studio.
 
 The files land here:
 
@@ -70,9 +78,27 @@ Also in `Intro.luau`:
 
 ```lua
 local CutsceneService = require(game.ServerScriptService.Server.CutsceneService)
-CutsceneService.playForAll("Kickoff")       -- everyone
-CutsceneService.playFor(player, "Kickoff")  -- one player
+
+-- everyone, with the matchup on the title card
+CutsceneService.playForAll("Kickoff", { vars = { matchup = "Ducks vs Beavers" } })
+
+-- everyone watches the scorer
+CutsceneService.playForAll("Touchdown", {
+	subject = scoringPlayer,
+	vars = { player = scoringPlayer.DisplayName, score = "21 - 14" },
+})
+
+-- one player
+CutsceneService.playFor(player, "Kickoff")
 ```
+
+Words in braces in a cutscene's text, like `{player}`, are filled in from
+`vars`. A word with no value is left out, and a caption that ends up empty is
+skipped. Player names are fine to show. Anything a player typed, like a team
+name, has to go through Roblox's text filtering first.
+
+A player who is still watching their join intro skips server cutscenes, so
+nobody's first impression gets cut off.
 
 ### Steps you can use
 
@@ -80,11 +106,13 @@ CutsceneService.playFor(player, "Kickoff")  -- one player
 | --- | --- | --- |
 | `Fade` | fade to or from black | `to` (1 black, 0 clear), `time` |
 | `Letterbox` | slide the film bars in or out | `on`, `time` |
-| `Look` | film colour grade and blur | `on`, `time` |
-| `Camera` | move through marker parts | `path`, `markers`, `time`, `shake` (0 to 1), `easing`, `auto` |
+| `Look` | film colour grade, vignette and focus | `on`, `time` |
+| `Camera` | move through marker parts | `path`, `markers`, `time`, `shake` (0 to 1), `easing`, `auto`, `follow` |
 | `Cut` | jump to one marker | `marker` ("Folder/Name") |
 | `Title` | big title card | `text`, `subtext`, `time`, `hold` |
 | `Subtitle` | line of text above the bottom bar | `text`, `hold` |
+| `Location` | small caption typed out letter by letter, top left | `text`, `hold` |
+| `Flash` | quick bright flash, for impact | `color`, `time` |
 | `Music` | start a looping track, fades out at the end | `id`, `volume`, `time` |
 | `Sound` | one-shot sound | `id`, `volume` |
 | `Wait` | hold | `time` |
@@ -94,8 +122,13 @@ music and text can overlap. End a sequence with a step that isn't async (the
 intro ends with a `Handoff` camera move) so it doesn't cut off early.
 
 `auto` camera shots work with no parts placed: `Establishing` (high and wide),
-`Orbit` (around the player), `PushIn` (slow move toward the player) and
-`Handoff` (back to the normal play camera).
+`Orbit` (around the subject), `PushIn` (slow move toward the subject), `Hero`
+(low angle looking up), `Flyover` (fast high pass), `Sideline` (low side-on
+shot) and `Handoff` (back to the normal play camera). Add `follow = true` to
+keep the camera moving with the subject if they keep running.
+
+If a sequence ends on a `Fade` to black, the camera switches back unseen and
+the picture fades up. Otherwise it eases back to normal play.
 
 ## Safety notes
 

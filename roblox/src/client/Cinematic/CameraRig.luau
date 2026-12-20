@@ -34,11 +34,44 @@ local function camera(): Camera
 	return workspace.CurrentCamera
 end
 
-local function character(): Model?
+-- The character the shots are about. Defaults to this player's own character;
+-- a touchdown cutscene sets it to the scorer.
+local subjectModel: Model? = nil
+
+-- Called every frame with the camera's distance to the subject, so the film
+-- look can keep the subject in focus.
+local focusListener: ((number) -> ())? = nil
+
+local function ownCharacter(): Model?
 	return Players.LocalPlayer.Character
 end
 
--- Where the player's character is, or a sensible point if it hasn't spawned.
+-- Where the subject was when the server started the cutscene. Used when
+-- their character hasn't streamed in on this player's device.
+local subjectPosition: Vector3? = nil
+
+local function rootOf(model: Model?): BasePart?
+	return model and model:FindFirstChild("HumanoidRootPart") :: BasePart?
+end
+
+-- The subject's character, but only if it is actually loaded here.
+local function character(): Model?
+	if subjectModel and subjectModel.Parent and rootOf(subjectModel) then
+		return subjectModel
+	end
+	if subjectModel or subjectPosition then
+		return nil -- someone else is the subject; never film ourselves instead
+	end
+	return ownCharacter()
+end
+
+local fallbackPoint: Vector3? = nil
+
+local focusParams = RaycastParams.new()
+focusParams.FilterType = Enum.RaycastFilterType.Exclude
+focusParams.IgnoreWater = true
+
+-- Where the subject is, or a sensible point if it hasn't spawned.
 local function focusPoint(): (Vector3, Vector3)
 	local char = character()
 	local root = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
@@ -46,8 +79,14 @@ local function focusPoint(): (Vector3, Vector3)
 		local head = char and char:FindFirstChild("Head") :: BasePart?
 		return root.Position, (head and head.Position) or (root.Position + Vector3.new(0, 1.5, 0))
 	end
-	local spawnLocation = workspace:FindFirstChildWhichIsA("SpawnLocation", true) :: SpawnLocation?
-	local base = spawnLocation and spawnLocation.Position or Vector3.zero
+	if subjectPosition then
+		return subjectPosition, subjectPosition + Vector3.new(0, 1.5, 0)
+	end
+	if not fallbackPoint then
+		local spawnLocation = workspace:FindFirstChildWhichIsA("SpawnLocation", true) :: SpawnLocation?
+		fallbackPoint = if spawnLocation then spawnLocation.Position else Vector3.zero
+	end
+	local base = fallbackPoint :: Vector3
 	return base, base + Vector3.new(0, 3, 0)
 end
 
@@ -159,7 +198,43 @@ local function autoKeys(kind: Types.AutoPath): { Key }
 			{ cframe = lookFrom(a, head), fov = 50, weight = 1 },
 			{ cframe = lookFrom(b, head), fov = 38, weight = 1 },
 		}
-	else -- "Handoff": from wherever the camera is to the normal play camera
+	elseif kind == "Hero" then
+		-- low angle looking up at the subject, slowly circling: the "big
+		-- moment" shot
+		local keys: { Key } = {}
+		local steps = 3
+		for i = 0, steps do
+			local angle = math.rad(-35 + (70 * i / steps))
+			local offset = (forward * math.cos(angle) + right * math.sin(angle)) * 9
+			local position = root + offset + Vector3.new(0, -1.2, 0)
+			table.insert(keys, { cframe = lookFrom(position, head + Vector3.new(0, 0.8, 0)), fov = 42, weight = 1 })
+		end
+		return keys
+	elseif kind == "Flyover" then
+		-- fast, high pass over the subject, like a stadium cable cam
+		local a = root - forward * 60 - right * 25 + Vector3.new(0, 30, 0)
+		local b = root + right * 10 + Vector3.new(0, 24, 0)
+		local c = root + forward * 40 + right * 35 + Vector3.new(0, 16, 0)
+		return {
+			{ cframe = lookFrom(a, root), fov = 60, weight = 1 },
+			{ cframe = lookFrom(b, root + forward * 10), fov = 58, weight = 1 },
+			{ cframe = lookFrom(c, root), fov = 52, weight = 1 },
+		}
+	elseif kind == "Sideline" then
+		-- low tracking shot from the side; pair with follow = true
+		local a = head + right * 14 - forward * 6 + Vector3.new(0, -0.5, 0)
+		local b = head + right * 12 + forward * 4 + Vector3.new(0, -0.3, 0)
+		return {
+			{ cframe = lookFrom(a, head), fov = 48, weight = 1 },
+			{ cframe = lookFrom(b, head), fov = 44, weight = 1 },
+		}
+	else -- "Handoff": from wherever the camera is to this player's play camera
+		local own = rootOf(ownCharacter())
+		if own then
+			local ownLook = own.CFrame.LookVector
+			forward = Vector3.new(ownLook.X, 0, ownLook.Z).Unit
+			head = own.Position + Vector3.new(0, 1.5, 0)
+		end
 		local behind = head - forward * 12 + Vector3.new(0, 3, 0)
 		local cam = camera()
 		return {
@@ -227,6 +302,15 @@ local function handheld(clock: number, intensity: number): CFrame
 	return CFrame.Angles(pitch, yaw, roll)
 end
 
+function CameraRig.setSubject(model: Model?, position: Vector3?)
+	subjectModel = model
+	subjectPosition = position
+end
+
+function CameraRig.onFocus(listener: ((number) -> ())?)
+	focusListener = listener
+end
+
 function CameraRig.take()
 	active = true
 	local cam = camera()
@@ -255,10 +339,14 @@ function CameraRig.move(step: Types.Step): number
 	if not active then
 		return 0
 	end
+	fallbackPoint = nil
 	local keys: { Key }? = nil
 	if step.path then
 		keys = markerKeys(step.path, step.markers)
 	end
+	-- marker shots may not show the subject at all, so they focus on whatever
+	-- is in the middle of the frame instead
+	local focusOnFrameCentre = keys ~= nil
 	if not keys then
 		keys = autoKeys(step.auto or "Orbit")
 	end
@@ -278,6 +366,8 @@ function CameraRig.move(step: Types.Step): number
 	activeMoveId += 1
 	local moveId = activeMoveId
 	local started = os.clock()
+	local followRoot = if step.follow then rootOf(character()) else nil
+	local followStart = followRoot and followRoot.Position
 
 	if bound then
 		RunService:UnbindFromRenderStep(BIND_NAME)
@@ -290,9 +380,21 @@ function CameraRig.move(step: Types.Step): number
 		local t = math.clamp((os.clock() - started) / duration, 0, 1)
 		local eased = TweenService:GetValue(t, style, direction)
 		local cframe, fov = sample(keys :: { Key }, eased)
+		if followRoot and followStart and followRoot.Parent then
+			cframe += followRoot.Position - followStart
+		end
 		local cam = camera()
 		cam.CFrame = cframe * handheld(os.clock(), shake)
 		cam.FieldOfView = fov
+		if focusListener then
+			if focusOnFrameCentre then
+				local hit = workspace:Raycast(cframe.Position, cframe.LookVector * 300, focusParams)
+				focusListener(if hit then hit.Distance else 60)
+			else
+				local _, head = focusPoint()
+				focusListener((head - cframe.Position).Magnitude)
+			end
+		end
 	end)
 
 	return duration
@@ -310,6 +412,9 @@ function CameraRig.release()
 	active = false
 	activeMoveId += 1
 	CameraRig.stop()
+	subjectModel = nil
+	subjectPosition = nil
+	focusListener = nil
 end
 
 return CameraRig

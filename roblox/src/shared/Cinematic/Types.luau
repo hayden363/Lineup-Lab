@@ -13,13 +13,22 @@ export type StepKind =
 	| "Cut" -- jump the camera to one marker instantly
 	| "Title" -- big title card
 	| "Subtitle" -- line of text above the bottom bar
+	| "Location" -- small typed-out caption, top left ("EUGENE, OREGON")
+	| "Flash" -- quick white (or coloured) flash, for big moments
 	| "Music" -- start a music track (fades out when the cutscene ends)
 	| "Sound" -- one-shot sound effect
 	| "Wait" -- hold for a moment
 
 -- Automatic camera paths, used when a marker folder is missing so a cutscene
 -- still looks good before any shots are placed in Studio.
-export type AutoPath = "Orbit" | "PushIn" | "Establishing" | "Handoff"
+export type AutoPath =
+	"Orbit" -- circle around the subject
+	| "PushIn" -- slow move toward the subject's face
+	| "Establishing" -- high, wide shot drifting down
+	| "Hero" -- low angle looking up, for big moments
+	| "Flyover" -- fast high pass, like a stadium cable cam
+	| "Sideline" -- low side-on shot; pair with follow = true
+	| "Handoff" -- back to this player's normal camera
 
 export type Step = {
 	kind: StepKind,
@@ -43,11 +52,16 @@ export type Step = {
 	direction: Enum.EasingDirection?,
 	shake: number?, -- handheld camera feel, 0 to 1
 	fov: number?,
+	follow: boolean?, -- keep moving with the subject if they move
+
+	-- Flash
+	color: Color3?,
 
 	-- Cut: "Folder/MarkerName"
 	marker: string?,
 
-	-- Title / Subtitle
+	-- Title / Subtitle / Location. Words in braces, like {player}, are filled
+	-- in from the cutscene's vars (see Context).
 	text: string?,
 	subtext: string?,
 	hold: number?,
@@ -67,5 +81,16 @@ export type Sequence = {
 }
 
 export type Result = "Completed" | "Skipped" | "Failed"
+
+-- Extra details a cutscene can be played with.
+export type Context = {
+	-- whose character the shots focus on (defaults to the local player)
+	subject: Player?,
+	-- where the subject was when the cutscene started (filmed there if their
+	-- character isn't loaded on this device)
+	subjectPosition: Vector3?,
+	-- words to fill into text, e.g. { player = "Hayden" } for "{player}"
+	vars: { [string]: string }?,
+}
 
 return {}

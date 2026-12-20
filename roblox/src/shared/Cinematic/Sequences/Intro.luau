@@ -18,6 +18,8 @@ local Types = require(script.Parent.Parent.Types)
 local MUSIC_ID = "" -- e.g. "rbxassetid://1234567890"
 local GAME_TITLE = "LINEUP LAB"
 local TAGLINE = "Build your squad. Own the field."
+-- typed-out caption in the corner; {player} becomes the player's name
+local CAPTION = "SEASON 1  ·  ROOKIE {player}"
 
 local sequence: Types.Sequence = {
 	name = "Intro",
@@ -40,6 +42,7 @@ local sequence: Types.Sequence = {
 			async = true,
 		},
 		{ kind = "Fade", to = 0, time = 2.5 },
+		{ kind = "Location", text = CAPTION, hold = 2.2, async = true },
 		{ kind = "Subtitle", text = "Every season starts with a choice.", hold = 2.5 },
 		{ kind = "Wait", time = 1.5 },
 
@@ -53,6 +56,7 @@ local sequence: Types.Sequence = {
 			shake = 0.25,
 			async = true,
 		},
+		{ kind = "Flash", color = Color3.fromRGB(255, 236, 210), time = 0.9 },
 		{ kind = "Title", text = GAME_TITLE, subtext = TAGLINE, hold = 3.5, time = 0.9 },
 		{ kind = "Wait", time = 2 },
 

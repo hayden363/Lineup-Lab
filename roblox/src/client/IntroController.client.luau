@@ -3,10 +3,14 @@
 --
 -- New players get the full "Intro". Players who have seen it get the short
 -- "WelcomeBack". In Studio the full intro always plays, so it's easy to test.
+--
+-- Studio only, for previewing while you place camera shots:
+--   F6  Kickoff     F7  Intro     F8  Touchdown (you as the scorer)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local CinematicPlayer = require(script.Parent:WaitForChild("Cinematic"):WaitForChild("CinematicPlayer"))
 local Sequences = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cinematic"):WaitForChild("Sequences")
@@ -17,8 +21,11 @@ local PlayCutscene = Remotes:WaitForChild("PlayCutscene") :: RemoteEvent
 local ALWAYS_FULL_INTRO_IN_STUDIO = true
 local WAIT_FOR_SERVER_SECONDS = 8
 local WAIT_FOR_CHARACTER_SECONDS = 15
+local MAX_VARS = 8
+local MAX_VAR_LENGTH = 40
 
 local player = Players.LocalPlayer
+local introPending = true -- server cutscenes wait until the join intro is done
 
 local function loadSequence(name: string): any
 	local module = Sequences:FindFirstChild(name)
@@ -66,21 +73,79 @@ local function playIntro()
 		return
 	end
 
-	local result = CinematicPlayer.play(sequence)
+	local result = CinematicPlayer.play(sequence, { vars = { player = player.DisplayName } })
 	if sequence.name == "Intro" and result ~= "Failed" then
 		IntroFinished:FireServer()
 	end
 end
 
+-- Turns what the server sent into a safe Context: a known player and a few
+-- short strings, nothing else.
+local function readContext(raw: unknown): { subject: Player?, subjectPosition: Vector3?, vars: { [string]: string } }
+	local context = {
+		subject = nil :: Player?,
+		subjectPosition = nil :: Vector3?,
+		vars = {} :: { [string]: string },
+	}
+	if typeof(raw) ~= "table" then
+		return context
+	end
+	local data = raw :: { [any]: any }
+	if typeof(data.subjectUserId) == "number" then
+		context.subject = Players:GetPlayerByUserId(data.subjectUserId)
+	end
+	if typeof(data.subjectPosition) == "Vector3" then
+		context.subjectPosition = data.subjectPosition
+	end
+	if typeof(data.vars) == "table" then
+		local count = 0
+		for key, value in data.vars do
+			if count >= MAX_VARS then
+				break
+			end
+			if typeof(key) == "string" and typeof(value) == "string" then
+				context.vars[key] = string.sub(value, 1, MAX_VAR_LENGTH)
+				count += 1
+			end
+		end
+	end
+	return context
+end
+
 -- Cutscenes started by the server (kickoff, touchdown, match end ...)
-PlayCutscene.OnClientEvent:Connect(function(name: unknown)
-	if typeof(name) ~= "string" or CinematicPlayer.isPlaying() then
+PlayCutscene.OnClientEvent:Connect(function(name: unknown, rawContext: unknown)
+	if typeof(name) ~= "string" or introPending or CinematicPlayer.isPlaying() then
 		return
 	end
 	local sequence = loadSequence(name)
 	if sequence then
-		CinematicPlayer.play(sequence)
+		CinematicPlayer.play(sequence, readContext(rawContext))
 	end
 end)
 
-task.spawn(playIntro)
+if RunService:IsStudio() then
+	local previews: { [Enum.KeyCode]: { name: string, vars: { [string]: string } } } = {
+		[Enum.KeyCode.F6] = { name = "Kickoff", vars = { matchup = "Ducks vs Beavers", stadium = "EUGENE, OREGON" } },
+		[Enum.KeyCode.F7] = { name = "Intro", vars = { player = player.DisplayName } },
+		[Enum.KeyCode.F8] = { name = "Touchdown", vars = { player = player.DisplayName, score = "21 - 14" } },
+	}
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		local preview = previews[input.KeyCode]
+		if gameProcessed or not preview or CinematicPlayer.isPlaying() then
+			return
+		end
+		local sequence = loadSequence(preview.name)
+		if sequence then
+			task.spawn(CinematicPlayer.play, sequence, { subject = player, vars = preview.vars })
+		end
+	end)
+end
+
+task.spawn(function()
+	local ok, err = pcall(playIntro)
+	if not ok then
+		warn(`[Cinematic] intro failed: {err}`)
+		CinematicPlayer.releaseBlack()
+	end
+	introPending = false
+end)

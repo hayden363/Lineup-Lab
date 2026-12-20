@@ -11,7 +11,9 @@ local RunService = game:GetService("RunService")
 
 local Overlay = {}
 
-local BAR_HEIGHT = 0.11 -- share of screen height for each film bar
+local BAR_HEIGHT = 0.11 -- fallback share of screen height for each film bar
+local CINEMA_ASPECT = 2.39 -- the widescreen shape of most feature films
+local TYPE_SPEED = 0.035 -- seconds per letter for the location caption
 local SKIP_HOLD_SECONDS = 0.8
 local SKIP_ACTION = "LineupLabCinematicSkip"
 
@@ -34,10 +36,15 @@ type Elements = {
 	skip: CanvasGroup,
 	skipButton: TextButton,
 	skipFill: Frame,
+	vignetteX: Frame,
+	vignetteY: Frame,
+	flash: Frame,
+	location: TextLabel,
 }
 
 local elements: Elements? = nil
 local skipGeneration = 0
+local fadeTarget = 0 -- where the fade is headed: 1 black, 0 clear
 local liveTweens: { [Instance]: Tween } = {}
 
 local function tween(instance: Instance, info: TweenInfo, goal: { [string]: any }): Tween
@@ -49,6 +56,18 @@ local function tween(instance: Instance, info: TweenInfo, goal: { [string]: any 
 	liveTweens[instance] = t
 	t:Play()
 	return t
+end
+
+-- Sets properties right away, stopping any tween that would overwrite them.
+local function set(instance: Instance, props: { [string]: any })
+	local previous = liveTweens[instance]
+	if previous then
+		previous:Cancel()
+		liveTweens[instance] = nil
+	end
+	for key, value in props do
+		(instance :: any)[key] = value
+	end
 end
 
 local function make<T>(className: string, props: { [string]: any }, parent: Instance?): T
@@ -93,6 +112,57 @@ local function build(): Elements
 		Size = UDim2.fromScale(1, 0),
 		ZIndex = 5,
 	}, gui) :: Frame
+
+	-- Darkened screen edges, the way a film lens falls off. Two gradients, one
+	-- across and one down, so the corners end up darkest.
+	local function vignette(name: string, rotation: number): Frame
+		local frame = make("Frame", {
+			Name = name,
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			ZIndex = 2,
+		}, gui) :: Frame
+		make("UIGradient", {
+			Rotation = rotation,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.45),
+				NumberSequenceKeypoint.new(0.22, 1),
+				NumberSequenceKeypoint.new(0.78, 1),
+				NumberSequenceKeypoint.new(1, 0.45),
+			}),
+		}, frame)
+		return frame
+	end
+	local vignetteX = vignette("VignetteX", 0)
+	local vignetteY = vignette("VignetteY", 90)
+
+	local flash = make("Frame", {
+		Name = "Flash",
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 9,
+	}, gui) :: Frame
+
+	-- Typed-out caption, top left under the film bar, clear of subtitles
+	local location = make("TextLabel", {
+		Name = "Location",
+		BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.fromScale(0.05, BAR_HEIGHT + 0.04),
+		Size = UDim2.fromScale(0.5, 0.045),
+		FontFace = MEDIUM,
+		TextScaled = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = Color3.fromRGB(235, 235, 235),
+		TextTransparency = 1,
+		Text = "",
+		ZIndex = 20,
+	}, gui) :: TextLabel
+	make("UITextSizeConstraint", { MaxTextSize = 24, MinTextSize = 12 }, location)
 
 	local fade = make("Frame", {
 		Name = "Fade",
@@ -159,7 +229,7 @@ local function build(): Elements
 		BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.fromScale(0.5, 1 - BAR_HEIGHT - 0.03),
-		Size = UDim2.fromScale(0.8, 0.07),
+		Size = UDim2.fromScale(0.7, 0.07),
 		GroupTransparency = 1,
 		ZIndex = 20,
 	}, gui) :: CanvasGroup
@@ -180,16 +250,17 @@ local function build(): Elements
 		Name = "Skip",
 		BackgroundColor3 = Color3.fromRGB(20, 20, 24),
 		BackgroundTransparency = 0.35,
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.fromScale(0.97, 0.955),
-		Size = UDim2.fromScale(0.16, 0.06),
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(0.97, 1 - BAR_HEIGHT / 2),
+		Size = UDim2.fromScale(0.5, BAR_HEIGHT * 0.62),
 		GroupTransparency = 1,
 		Visible = false,
 		ZIndex = 30,
 	}, gui) :: CanvasGroup
 	make("UICorner", { CornerRadius = UDim.new(0.5, 0) }, skip)
-	make("UIAspectRatioConstraint", { AspectRatio = 4 }, skip)
-	make("UISizeConstraint", { MinSize = Vector2.new(120, 30), MaxSize = Vector2.new(220, 55) }, skip)
+	-- the bar sets the height; the width follows
+	make("UIAspectRatioConstraint", { AspectRatio = 4, DominantAxis = Enum.DominantAxis.Height }, skip)
+	make("UISizeConstraint", { MinSize = Vector2.new(88, 22), MaxSize = Vector2.new(220, 55) }, skip)
 	local skipFill = make("Frame", {
 		Name = "Fill",
 		BackgroundColor3 = Color3.new(1, 1, 1),
@@ -228,7 +299,23 @@ local function build(): Elements
 		skip = skip,
 		skipButton = skipButton,
 		skipFill = skipFill,
+		vignetteX = vignetteX,
+		vignetteY = vignetteY,
+		flash = flash,
+		location = location,
 	}
+end
+
+-- Bar height that turns this screen into a 2.39:1 film frame. Kept within
+-- limits so tall phone screens don't lose half the picture.
+local function barHeight(): number
+	local viewport = workspace.CurrentCamera.ViewportSize
+	if viewport.X <= 0 or viewport.Y <= 0 then
+		return BAR_HEIGHT
+	end
+	local pictureHeight = viewport.X / CINEMA_ASPECT
+	local share = (1 - pictureHeight / viewport.Y) / 2
+	return math.clamp(share, 0.07, 0.14)
 end
 
 local function get(): Elements
@@ -241,14 +328,16 @@ end
 function Overlay.show(startBlack: boolean)
 	local e = get()
 	e.fade.BackgroundTransparency = if startBlack then 0 else 1
+	fadeTarget = if startBlack then 1 else 0
 	e.gui.Enabled = true
 end
 
 -- to = 1 is a black screen, 0 is clear
 function Overlay.fade(to: number, time: number): number
 	local e = get()
+	fadeTarget = to
 	if time <= 0 then
-		e.fade.BackgroundTransparency = 1 - to
+		set(e.fade, { BackgroundTransparency = 1 - to })
 		return 0
 	end
 	tween(e.fade, TweenInfo.new(time, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
@@ -259,10 +348,18 @@ end
 
 function Overlay.letterbox(on: boolean, time: number): number
 	local e = get()
-	local size = UDim2.fromScale(1, if on then BAR_HEIGHT else 0)
+	local height = if on then barHeight() else 0
+	local size = UDim2.fromScale(1, height)
+	if on then
+		-- keep captions just above the bottom bar and the skip button inside it
+		e.subtitle.Position = UDim2.fromScale(0.5, 1 - height - 0.03)
+		e.location.Position = UDim2.fromScale(0.05, height + 0.04)
+		e.skip.Position = UDim2.fromScale(0.97, 1 - height / 2)
+		e.skip.Size = UDim2.fromScale(0.5, height * 0.62)
+	end
 	if time <= 0 then
-		e.topBar.Size = size
-		e.bottomBar.Size = size
+		set(e.topBar, { Size = size })
+		set(e.bottomBar, { Size = size })
 		return 0
 	end
 	local info = TweenInfo.new(time, Enum.EasingStyle.Quart, Enum.EasingDirection.InOut)
@@ -313,7 +410,12 @@ function Overlay.enableSkip(onSkip: () -> ()): () -> ()
 	local generation = skipGeneration
 	e.skip.Visible = true
 	e.skipFill.Size = UDim2.fromScale(0, 1)
-	e.skipButton.Text = if UserInputService.TouchEnabled then "Hold to skip" else "Hold Space to skip"
+	local lastInput = UserInputService:GetLastInputType()
+	local usingGamepad = string.find(lastInput.Name, "Gamepad") ~= nil
+	e.skipButton.Text = if usingGamepad
+		then "Hold A to skip"
+		elseif UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then "Hold to skip"
+		else "Hold Space to skip"
 	tween(e.skip, QUICK, { GroupTransparency = 0 })
 
 	local holding = false
@@ -392,11 +494,71 @@ function Overlay.enableSkip(onSkip: () -> ()): () -> ()
 	end
 end
 
+function Overlay.vignette(on: boolean, time: number)
+	local e = get()
+	local goal = { BackgroundTransparency = if on then 0 else 1 }
+	if time <= 0 then
+		set(e.vignetteX, goal)
+		set(e.vignetteY, goal)
+		return
+	end
+	local info = TweenInfo.new(time, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+	tween(e.vignetteX, info, goal)
+	tween(e.vignetteY, info, goal)
+end
+
+-- A bright flash that fades out. Returns a short beat so the next step can
+-- land on the flash, like a cut on impact.
+function Overlay.flash(color: Color3?, time: number): number
+	local e = get()
+	e.flash.BackgroundColor3 = color or Color3.new(1, 1, 1)
+	e.flash.BackgroundTransparency = 0.05
+	tween(e.flash, TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 1,
+	})
+	return time * 0.35
+end
+
+-- Types a caption out letter by letter, holds it, then fades it. Returns how
+-- long it stays up.
+function Overlay.location(text: string, hold: number): number
+	local e = get()
+	local label = e.location
+	label.Text = text
+	label.MaxVisibleGraphemes = 0
+	label.TextTransparency = 0
+	local count = utf8.len(text) or #text
+	task.spawn(function()
+		for i = 1, count do
+			if label.Text ~= text then
+				return
+			end
+			label.MaxVisibleGraphemes = i
+			task.wait(TYPE_SPEED)
+		end
+		label.MaxVisibleGraphemes = -1
+	end)
+	local typing = count * TYPE_SPEED
+	task.delay(typing + hold, function()
+		if label.Text == text then
+			tween(label, QUICK, { TextTransparency = 1 })
+		end
+	end)
+	return typing + hold + QUICK.Time
+end
+
+-- True when the screen is black or fading to black.
+function Overlay.isBlack(): boolean
+	return fadeTarget >= 0.5
+end
+
 -- Clears titles and subtitles right away (used when skipping).
 function Overlay.clearText()
 	local e = get()
 	e.titleText.Text = ""
 	e.subtitleText.Text = ""
+	e.location.Text = ""
+	e.location.TextTransparency = 1
 	tween(e.title, QUICK, { GroupTransparency = 1 })
 	tween(e.subtitle, QUICK, { GroupTransparency = 1 })
 end
@@ -404,12 +566,17 @@ end
 function Overlay.hide()
 	local e = get()
 	e.gui.Enabled = false
-	e.topBar.Size = UDim2.fromScale(1, 0)
-	e.bottomBar.Size = UDim2.fromScale(1, 0)
-	e.fade.BackgroundTransparency = 1
-	e.title.GroupTransparency = 1
-	e.subtitle.GroupTransparency = 1
-	e.skip.Visible = false
+	set(e.topBar, { Size = UDim2.fromScale(1, 0) })
+	set(e.bottomBar, { Size = UDim2.fromScale(1, 0) })
+	set(e.fade, { BackgroundTransparency = 1 })
+	fadeTarget = 0
+	set(e.title, { GroupTransparency = 1 })
+	set(e.subtitle, { GroupTransparency = 1 })
+	set(e.skip, { Visible = false })
+	set(e.vignetteX, { BackgroundTransparency = 1 })
+	set(e.vignetteY, { BackgroundTransparency = 1 })
+	set(e.flash, { BackgroundTransparency = 1 })
+	set(e.location, { TextTransparency = 1 })
 end
 
 return Overlay

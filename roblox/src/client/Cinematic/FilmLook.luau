@@ -73,6 +73,16 @@ function FilmLook.on(time: number)
 	TweenService:Create(bloom, info, { Intensity = BLOOM.Intensity }):Play()
 end
 
+-- Keeps the subject sharp and lets the background soften, like a camera
+-- operator pulling focus. Called every frame while the camera moves.
+function FilmLook.setFocusDistance(distance: number)
+	local depth = Lighting:FindFirstChild(PREFIX .. "DepthOfFieldEffect")
+	if depth and depth:IsA("DepthOfFieldEffect") then
+		depth.FocusDistance = math.clamp(distance, 2, 200)
+		depth.InFocusRadius = math.clamp(distance * 0.35, 4, 30)
+	end
+end
+
 function FilmLook.off(time: number)
 	local effects: { Instance } = {}
 	for _, child in Lighting:GetChildren() do

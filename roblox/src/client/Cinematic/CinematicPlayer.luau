@@ -43,6 +43,22 @@ type SavedState = {
 local playing = false
 local currentToken: Token? = nil
 local music: Sound? = nil
+local vars: { [string]: string } = {}
+
+-- Fills {words} in braces from the cutscene's vars. Unknown words are
+-- dropped so a missing name never shows up as "{player}" on screen.
+local function fill(text: string?): string
+	if not text then
+		return ""
+	end
+	local filled = string.gsub(text, "{(%w+)}", function(name: string)
+		return vars[name] or ""
+	end)
+	-- tidy up spacing or separators left behind by a dropped word
+	filled = string.gsub(filled, "^%s+", "")
+	filled = string.gsub(filled, "%s+$", "")
+	return filled
+end
 
 -- Waits `seconds`, or less if the cutscene is skipped. Returns false when
 -- the wait was cut short.
@@ -239,12 +255,17 @@ local function startStep(step: Types.Step): number
 	elseif kind == "Letterbox" then
 		return Overlay.letterbox(step.on ~= false, step.time or 0.8)
 	elseif kind == "Look" then
+		local time = step.time or 1
 		if step.on == false then
-			FilmLook.off(step.time or 1)
+			FilmLook.off(time)
+			Overlay.vignette(false, time)
+			CameraRig.onFocus(nil)
 		else
-			FilmLook.on(step.time or 1)
+			FilmLook.on(time)
+			Overlay.vignette(true, time)
+			CameraRig.onFocus(FilmLook.setFocusDistance)
 		end
-		return step.time or 1
+		return time
 	elseif kind == "Camera" then
 		-- never wait on streaming here: a late move would fight the next shot
 		task.spawn(streamAround, step)
@@ -255,9 +276,19 @@ local function startStep(step: Types.Step): number
 		end
 		return 0
 	elseif kind == "Title" then
-		return Overlay.title(step.text or "", step.subtext, step.time or 0.8, step.hold or 2.5)
-	elseif kind == "Subtitle" then
-		return Overlay.subtitle(step.text or "", step.hold or 2.5)
+		return Overlay.title(fill(step.text), fill(step.subtext), step.time or 0.8, step.hold or 2.5)
+	elseif kind == "Subtitle" or kind == "Location" then
+		-- a caption whose words all came from missing vars is simply skipped
+		local text = fill(step.text)
+		if text == "" then
+			return 0
+		end
+		if kind == "Subtitle" then
+			return Overlay.subtitle(text, step.hold or 2.5)
+		end
+		return Overlay.location(text, step.hold or 2.5)
+	elseif kind == "Flash" then
+		return Overlay.flash(step.color, step.time or 0.6)
 	elseif kind == "Music" then
 		if step.id and step.id ~= "" then
 			stopMusic(0.5)
@@ -345,7 +376,7 @@ function CinematicPlayer.skip()
 	end
 end
 
-function CinematicPlayer.play(sequence: Types.Sequence): Types.Result
+function CinematicPlayer.play(sequence: Types.Sequence, context: Types.Context?): Types.Result
 	if playing then
 		warn(`[Cinematic] {sequence.name} asked to play while another cutscene is running`)
 		return "Failed"
@@ -354,6 +385,7 @@ function CinematicPlayer.play(sequence: Types.Sequence): Types.Result
 
 	local token: Token = { cancelled = false, waiters = {} }
 	currentToken = token
+	vars = if context and context.vars then context.vars else {}
 
 	local state = newState()
 	local removeSkip: (() -> ())? = nil
@@ -362,6 +394,15 @@ function CinematicPlayer.play(sequence: Types.Sequence): Types.Result
 		Overlay.show(sequence.startBlack ~= false)
 		save(sequence, state)
 		CameraRig.take()
+		local subject = context and context.subject
+		local subjectPosition = context and context.subjectPosition
+		if subject and subject ~= player then
+			-- load the scorer's surroundings if they're far away
+			if subjectPosition and workspace.StreamingEnabled then
+				pcall(player.RequestStreamAroundAsync, player, subjectPosition, 2)
+			end
+			CameraRig.setSubject(subject.Character, subjectPosition)
+		end
 		if sequence.skippable ~= false then
 			removeSkip = Overlay.enableSkip(function()
 				cancel(token)
@@ -388,13 +429,24 @@ function CinematicPlayer.play(sequence: Types.Sequence): Types.Result
 			task.wait(0.25)
 			restoreCamera(state)
 			FilmLook.off(0)
+			Overlay.vignette(false, 0)
 			Overlay.letterbox(false, 0)
 			stopMusic(0.6)
+			Overlay.fade(0, 0.6)
+			task.wait(0.6)
+		elseif Overlay.isBlack() then
+			-- the sequence ended on black: switch cameras unseen, then fade up
+			restoreCamera(state)
+			FilmLook.off(0)
+			Overlay.vignette(false, 0)
+			Overlay.letterbox(false, 0)
+			stopMusic(0.8)
 			Overlay.fade(0, 0.6)
 			task.wait(0.6)
 		else
 			restoreCamera(state)
 			FilmLook.off(0.8)
+			Overlay.vignette(false, 0.8)
 			Overlay.letterbox(false, 0.6)
 			stopMusic(1.5)
 			task.wait(0.8)
