@@ -1,0 +1,290 @@
+--!strict
+-- Lineup Lab server bootstrap: creates the remotes, loads profiles, gives
+-- the Rookie Playbook pack, and answers every client request.
+--
+-- Wiring the existing game in (server scripts):
+--
+--   Option A, require the modules directly (recommended):
+--     local LL = game:GetService("ServerScriptService").Server.LineupLab
+--     local Collection = require(LL.Collection)
+--     Collection.grantDailyDrive(player)       -- when the Daily Drive is finished
+--     Collection.setInGame(player, true)       -- when a match starts (locks the playbook)
+--     local plays = Collection.getPlaybook(player)  -- read at match start
+--     Collection.setInGame(player, false)      -- when the match ends (applies a pending playbook)
+--     require(LL.GameModes).onSeason = function(player) ... end   -- real match start
+--     require(LL.GameModes).onVersus = function(player, friend) ... end
+--
+--   Option B, BindableFunctions (for scripts that can't require these
+--   modules). They live in ServerStorage.LineupLabAPI:
+--     ServerStorage.LineupLabAPI.GrantDailyDrive:Invoke(player) -> boolean
+--     ServerStorage.LineupLabAPI.SetInGame:Invoke(player, inGame)
+--     ServerStorage.LineupLabAPI.GetPlaybook:Invoke(player) -> { playId }
+--     ServerStorage.LineupLabAPI.GrantCoins:Invoke(player, amount)
+--     ServerStorage.LineupLabAPI.GrantPack:Invoke(player, packId, count?)
+--
+-- Challenges: ChallengeService (separate module) gets gameplay events via
+-- ChallengeService.recordEvent; see docs/DESIGN.md.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LineupLab")
+local Net = require(Shared:WaitForChild("Net"))
+local PlaybookRules = require(Shared:WaitForChild("PlaybookRules"))
+
+Net.createAll()
+
+-- Chapters registers the signature plays, so load it before any profile.
+do
+	local chapters = Shared:FindFirstChild("Chapters")
+	if chapters and chapters:IsA("ModuleScript") then
+		local ok, err = pcall(require, chapters)
+		if not ok then
+			warn(`[LineupLab] Chapters failed to load: {err}`)
+		end
+	else
+		warn("[LineupLab] Chapters module not found; signature plays are unavailable")
+	end
+end
+
+local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
+local Collection = require(script.Parent:WaitForChild("Collection"))
+local GameModes = require(script.Parent:WaitForChild("GameModes"))
+
+type ChallengeServiceModule = {
+	init: (() -> ())?,
+	start: (player: Player, challengeId: string) -> any,
+	abandon: (player: Player) -> any,
+	startGauntlet: (player: Player) -> any,
+}
+
+local ChallengeService: ChallengeServiceModule? = nil
+do
+	local moduleScript = script.Parent:FindFirstChild("ChallengeService")
+	if moduleScript and moduleScript:IsA("ModuleScript") then
+		local ok, result = pcall(require, moduleScript)
+		if ok and typeof(result) == "table" then
+			ChallengeService = result :: any
+		else
+			warn(`[LineupLab] ChallengeService failed to load: {result}`)
+		end
+	end
+end
+
+local CHALLENGES_MISSING = "Challenges aren't available right now. Try again later."
+local GENERIC_ERROR = "Something went wrong. Try again."
+local MIN_INTERVAL = 0.25
+local MAX_ID_LENGTH = 40
+local MAX_CHOICE_ID_LENGTH = 64
+
+-- Validation -------------------------------------------------------------
+
+local function isId(value: any, maxLength: number?): boolean
+	return typeof(value) == "string"
+		and #value > 0
+		and #value <= (maxLength or MAX_ID_LENGTH)
+		and utf8.len(value) ~= nil
+end
+
+-- A plain array of short strings, at most MAX_SIZE entries.
+local function isPlayIdList(value: any): boolean
+	if typeof(value) ~= "table" then
+		return false
+	end
+	local count = 0
+	for k, v in value do
+		count += 1
+		if count > PlaybookRules.MAX_SIZE then
+			return false
+		end
+		if typeof(k) ~= "number" or k % 1 ~= 0 or k < 1 or not isId(v) then
+			return false
+		end
+	end
+	return count == #value
+end
+
+local function isUserId(value: any): boolean
+	return typeof(value) == "number" and value == value and value % 1 == 0 and value > 0 and value < 2 ^ 53
+end
+
+-- Remotes ----------------------------------------------------------------
+
+local lastCall: { [Player]: { [string]: number } } = {}
+
+Players.PlayerRemoving:Connect(function(player)
+	lastCall[player] = nil
+end)
+
+local function rateLimited(player: Player, name: string): boolean
+	local now = os.clock()
+	local calls = lastCall[player]
+	if not calls then
+		calls = {}
+		lastCall[player] = calls
+	end
+	local last = calls[name]
+	if last and now - last < MIN_INTERVAL then
+		return true
+	end
+	calls[name] = now
+	return false
+end
+
+-- Wraps a handler with the rate limit and pcall, so a bug answers with an
+-- error table instead of erroring on the client.
+local function handle(name: string, handler: (Player, ...any) -> any)
+	Net.func(name).OnServerInvoke = function(player: Player, ...: any): any
+		if rateLimited(player, name) then
+			return { ok = false, error = "Slow down" }
+		end
+		local ok, result = pcall(handler, player, ...)
+		if not ok then
+			warn(`[LineupLab] {name} from {player.UserId} errored: {result}`)
+			return { ok = false, error = GENERIC_ERROR }
+		end
+		return result
+	end
+end
+
+local function badRequest(): { ok: boolean, error: string }
+	return { ok = false, error = "Bad request." }
+end
+
+handle(Net.FUNCTIONS.GetProfile, function(player)
+	PlayerData.waitFor(player, 20)
+	local snapshot = PlayerData.snapshot(player)
+	if not snapshot then
+		return { ok = false, error = "Your profile is still loading." }
+	end
+	return snapshot
+end)
+
+handle(Net.FUNCTIONS.OpenPack, function(player, packId: any)
+	if not isId(packId) then
+		return badRequest()
+	end
+	return Collection.openPack(player, packId)
+end)
+
+handle(Net.FUNCTIONS.BuyPack, function(player, packId: any)
+	if not isId(packId) then
+		return badRequest()
+	end
+	return Collection.buyPack(player, packId)
+end)
+
+handle(Net.FUNCTIONS.SavePlaybook, function(player, playIds: any)
+	if not isPlayIdList(playIds) then
+		return { ok = false, problems = { `A playbook is a list of up to {PlaybookRules.MAX_SIZE} plays.` } }
+	end
+	return Collection.savePlaybook(player, playIds)
+end)
+
+handle(Net.FUNCTIONS.ChooseReward, function(player, choiceId: any, playId: any)
+	if not isId(choiceId, MAX_CHOICE_ID_LENGTH) or not isId(playId) then
+		return badRequest()
+	end
+	return Collection.choose(player, choiceId, playId)
+end)
+
+handle(Net.FUNCTIONS.RequestMode, function(player, mode: any, friendUserId: any)
+	if mode ~= "Season" and mode ~= "Versus" then
+		return badRequest()
+	end
+	if friendUserId ~= nil and not isUserId(friendUserId) then
+		return badRequest()
+	end
+	return GameModes.request(player, mode, friendUserId)
+end)
+
+handle(Net.FUNCTIONS.StartChallenge, function(player, challengeId: any)
+	if not isId(challengeId, MAX_CHOICE_ID_LENGTH) then
+		return badRequest()
+	end
+	local service = ChallengeService
+	if not service then
+		return { ok = false, error = CHALLENGES_MISSING }
+	end
+	return service.start(player, challengeId)
+end)
+
+handle(Net.FUNCTIONS.AbandonChallenge, function(player)
+	local service = ChallengeService
+	if not service then
+		return { ok = false, error = CHALLENGES_MISSING }
+	end
+	return service.abandon(player)
+end)
+
+handle(Net.FUNCTIONS.StartGauntlet, function(player)
+	local service = ChallengeService
+	if not service then
+		return { ok = false, error = CHALLENGES_MISSING }
+	end
+	return service.startGauntlet(player)
+end)
+
+-- Server API for the existing game (Option B above) ---------------------
+
+do
+	local api = ServerStorage:FindFirstChild("LineupLabAPI")
+	if not api then
+		api = Instance.new("Folder")
+		api.Name = "LineupLabAPI"
+		api.Parent = ServerStorage
+	end
+	local apiFolder = api :: Instance
+
+	local function bind(name: string, fn: (...any) -> any)
+		local existing = apiFolder:FindFirstChild(name)
+		local bindable: BindableFunction = if existing and existing:IsA("BindableFunction")
+			then existing
+			else Instance.new("BindableFunction")
+		bindable.Name = name
+		bindable.OnInvoke = fn
+		bindable.Parent = apiFolder
+	end
+
+	local function isPlayer(value: any): boolean
+		return typeof(value) == "Instance" and value:IsA("Player")
+	end
+
+	bind("GrantDailyDrive", function(player: any): boolean
+		return isPlayer(player) and Collection.grantDailyDrive(player)
+	end)
+	bind("SetInGame", function(player: any, inGame: any)
+		if isPlayer(player) then
+			Collection.setInGame(player, inGame == true)
+		end
+	end)
+	bind("GetPlaybook", function(player: any): { string }
+		return if isPlayer(player) then Collection.getPlaybook(player) else {}
+	end)
+	bind("GrantCoins", function(player: any, amount: any)
+		if isPlayer(player) and typeof(amount) == "number" then
+			Collection.grantCoins(player, amount)
+		end
+	end)
+	bind("GrantPack", function(player: any, packId: any, count: any)
+		if isPlayer(player) and typeof(packId) == "string" then
+			Collection.grantPack(player, packId, if typeof(count) == "number" then count else nil)
+		end
+	end)
+end
+
+-- Start ------------------------------------------------------------------
+
+PlayerData.onLoaded(function(player)
+	Collection.grantStarter(player)
+end)
+
+if ChallengeService and ChallengeService.init then
+	local ok, err = pcall(ChallengeService.init)
+	if not ok then
+		warn(`[LineupLab] ChallengeService.init errored: {err}`)
+	end
+end
+
+PlayerData.start()

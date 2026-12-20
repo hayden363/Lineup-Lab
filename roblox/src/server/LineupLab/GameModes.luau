@@ -1,0 +1,134 @@
+--!strict
+-- Starts the two match modes from the menu.
+--
+--   Next Game (mode "Season"): the big "Grand" stadium.
+--   Play a Friend (mode "Versus"): the smaller "Lot" stadium, same field.
+--
+-- GameModes.onSeason and GameModes.onVersus are hooks. Their defaults only
+-- build the stadium and say that match start still needs wiring. Point them
+-- at the game's real match start, for example:
+--
+--   local GameModes = require(ServerScriptService.Server.LineupLab.GameModes)
+--   GameModes.onSeason = function(player) MatchService.startSeasonGame(player) end
+--   GameModes.onVersus = function(player, friend) MatchService.startVersus(player, friend) end
+
+local Players = game:GetService("Players")
+
+local Collection = require(script.Parent:WaitForChild("Collection"))
+
+type StadiumStyle = "Grand" | "Lot"
+type StadiumBuilderModule = {
+	findField: () -> BasePart?,
+	build: (field: BasePart, style: StadiumStyle) -> Model,
+}
+
+local GameModes = {}
+
+-- StadiumBuilder is written separately; a missing module mustn't break us.
+local StadiumBuilder: StadiumBuilderModule? = nil
+do
+	local moduleScript = script.Parent:FindFirstChild("StadiumBuilder")
+	if moduleScript and moduleScript:IsA("ModuleScript") then
+		local ok, result = pcall(require, moduleScript)
+		if ok and typeof(result) == "table" then
+			StadiumBuilder = result :: any
+		else
+			warn(`[GameModes] StadiumBuilder failed to load: {result}`)
+		end
+	end
+end
+
+local currentStadium: Model? = nil
+local currentStyle: StadiumStyle? = nil
+
+-- Builds (or reuses) the stadium of `style` around the field. Returns the
+-- model, or nil if there is no builder or no field.
+function GameModes.ensureStadium(style: StadiumStyle): Model?
+	if currentStadium and currentStadium.Parent and currentStyle == style then
+		return currentStadium
+	end
+	local builder = StadiumBuilder
+	if not builder then
+		return nil
+	end
+	local okField, field = pcall(builder.findField)
+	if not okField or not field then
+		warn("[GameModes] no field found for the stadium")
+		return nil
+	end
+	local okBuild, model = pcall(builder.build, field, style)
+	if not okBuild or typeof(model) ~= "Instance" then
+		warn(`[GameModes] stadium build failed: {model}`)
+		return nil
+	end
+	if currentStadium and currentStadium ~= model then
+		currentStadium:Destroy()
+	end
+	currentStadium = model
+	currentStyle = style
+	return model
+end
+
+local function defaultSeason(player: Player)
+	local stadium = GameModes.ensureStadium("Grand")
+	Collection.toast(
+		player,
+		if stadium then "The stadium is ready. Match start still needs wiring." else "Next Game isn't wired up yet.",
+		"info"
+	)
+end
+
+local function defaultVersus(player: Player, friend: Player)
+	local stadium = GameModes.ensureStadium("Lot")
+	local text = if stadium
+		then "The Lot is ready. Match start still needs wiring."
+		else "Play a Friend isn't wired up yet."
+	Collection.toast(player, text, "info")
+	Collection.toast(friend, `{player.DisplayName} wants to play you. {text}`, "info")
+end
+
+-- Replace these with the game's real match start.
+GameModes.onSeason = defaultSeason :: (player: Player) -> ()
+GameModes.onVersus = defaultVersus :: (player: Player, friend: Player) -> ()
+
+local function runHook(label: string, fn: (...any) -> (), ...: any)
+	local args = table.pack(...)
+	task.spawn(function()
+		local ok, err = pcall(fn, table.unpack(args, 1, args.n))
+		if not ok then
+			warn(`[GameModes] {label} hook errored: {err}`)
+		end
+	end)
+end
+
+function GameModes.request(player: Player, mode: string, friendUserId: number?): { ok: boolean, error: string? }
+	if mode ~= "Season" and mode ~= "Versus" then
+		return { ok = false, error = "Unknown game mode." }
+	end
+	if Collection.isInGame(player) then
+		return { ok = false, error = "You're already in a game." }
+	end
+
+	if mode == "Season" then
+		runHook("onSeason", GameModes.onSeason, player)
+		return { ok = true }
+	end
+
+	if typeof(friendUserId) ~= "number" then
+		return { ok = false, error = "Pick a friend to play." }
+	end
+	if friendUserId == player.UserId then
+		return { ok = false, error = "You can't play yourself. Pick a friend." }
+	end
+	local friend = Players:GetPlayerByUserId(friendUserId)
+	if not friend or friend == player then
+		return { ok = false, error = "That friend isn't in this server." }
+	end
+	if Collection.isInGame(friend) then
+		return { ok = false, error = `{friend.DisplayName} is in a game right now.` }
+	end
+	runHook("onVersus", GameModes.onVersus, player, friend)
+	return { ok = true }
+end
+
+return GameModes

@@ -25,11 +25,19 @@ export type PlayDef = {
 	signature: boolean?, -- only from a Challenges chapter
 }
 
--- A play the player owns. Duplicates add XP and level the play up.
+-- A play the player owns.
 export type OwnedPlay = {
 	count: number,
-	level: number, -- 1 to Plays.MAX_LEVEL
+	-- Older duplicate levelling, kept so saved data still loads. Mastery
+	-- (below) is the upgrade system now.
+	level: number,
 	xp: number,
+	-- Play Mastery (see Mastery.luau): tiers earned by doing things with
+	-- this play in real games, not with coins.
+	tier: number?, -- 0 (none) to Mastery.MAX_TIER
+	progress: number?, -- progress on the current tier's task
+	filmStudy: number?, -- tokens from duplicates: double progress for a game
+	finish: string?, -- cosmetic finish rolled from duplicates after max tier
 }
 
 export type StarFlags = { clear: boolean, bonus: boolean, mastery: boolean }
@@ -106,9 +114,12 @@ export type GameEventName =
 
 export type GameEventDetails = {
 	playType: PlayType?,
-	playId: string?,
+	playId: string?, -- the play card that was called, if any
 	won: boolean?,
 	margin: number?,
+	down: number?, -- 1 to 4, the down the play started on
+	quarter: number?, -- 1 to 4 (5 for overtime)
+	twoMinute: boolean?, -- true inside the last two minutes of a half
 }
 
 -- A counter a challenge objective checks. Counted per attempt.
@@ -140,6 +151,7 @@ export type Objective = {
 -- How the game should set up the attempt. The game applies these.
 export type Scenario = {
 	kind: "Drive" | "Half" | "Game",
+	side: ("Offense" | "Defense")?, -- defaults to Offense
 	startYardLine: number?, -- own yard line, 1 to 99
 	scoreDiff: number?, -- player's score minus opponent's at kickoff
 	clockSeconds: number?,
