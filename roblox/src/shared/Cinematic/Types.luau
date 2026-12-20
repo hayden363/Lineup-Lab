@@ -15,6 +15,8 @@ export type StepKind =
 	| "Subtitle" -- line of text above the bottom bar
 	| "Location" -- small typed-out caption, top left ("EUGENE, OREGON")
 	| "Flash" -- quick white (or coloured) flash, for big moments
+	| "Punch" -- quick zoom kick and shake, like a hit on the beat
+	| "Walk" -- this player's character walks or runs forward (walk-outs)
 	| "Music" -- start a music track (fades out when the cutscene ends)
 	| "Sound" -- one-shot sound effect
 	| "Wait" -- hold for a moment
@@ -28,6 +30,8 @@ export type AutoPath =
 	| "Hero" -- low angle looking up, for big moments
 	| "Flyover" -- fast high pass, like a stadium cable cam
 	| "Sideline" -- low side-on shot; pair with follow = true
+	| "Spin" -- fast, tight spin almost all the way round the subject
+	| "WalkFront" -- low in front, looking up as the subject walks at camera
 	| "Handoff" -- back to this player's normal camera
 
 export type Step = {
@@ -57,7 +61,14 @@ export type Step = {
 	-- Flash
 	color: Color3?,
 
-	-- Cut: "Folder/MarkerName"
+	-- Punch: how far to zoom in (field of view degrees)
+	amount: number?,
+
+	-- Walk: studs to cover and how fast (16 is normal walking speed)
+	distance: number?,
+	speed: number?,
+
+	-- Cut, or Walk's destination: "Folder/MarkerName"
 	marker: string?,
 
 	-- Title / Subtitle / Location. Words in braces, like {player}, are filled

@@ -38,7 +38,10 @@ type SavedState = {
 	coreGui: { [Enum.CoreGuiType]: boolean },
 	hiddenGuis: { ScreenGui },
 	controlsDisabled: boolean,
+	walkSpeed: number?, -- set while a Walk step has changed it
 }
+
+local savedState: SavedState? = nil -- the state of the cutscene now playing
 
 local playing = false
 local currentToken: Token? = nil
@@ -162,7 +165,28 @@ local function restoreCamera(state: SavedState)
 	cam.FieldOfView = state.fov
 end
 
+local function ownHumanoid(): Humanoid?
+	local character = player.Character
+	return character and character:FindFirstChildOfClass("Humanoid")
+end
+
+local function restoreWalk(state: SavedState)
+	local speed = state.walkSpeed
+	if speed then
+		state.walkSpeed = nil
+		local humanoid = ownHumanoid()
+		if humanoid then
+			humanoid.WalkSpeed = speed
+			local root = humanoid.RootPart
+			if root then
+				humanoid:MoveTo(root.Position) -- stop where they are
+			end
+		end
+	end
+end
+
 local function restoreControlsAndUi(state: SavedState)
+	restoreWalk(state)
 	if state.controlsDisabled then
 		local controls = getControls()
 		if controls then
@@ -314,6 +338,35 @@ local function startStep(step: Types.Step): number
 			end)
 		end
 		return 0
+	elseif kind == "Punch" then
+		CameraRig.punch(step.amount or 8, step.time or 0.35)
+		return 0
+	elseif kind == "Walk" then
+		local humanoid = ownHumanoid()
+		local state = savedState
+		local root = humanoid and humanoid.RootPart
+		if not humanoid or not root or not state then
+			return 0
+		end
+		local speed = math.clamp(step.speed or 22, 4, 60)
+		local distance = math.clamp(step.distance or 14, 1, 80)
+		if state.walkSpeed == nil then
+			state.walkSpeed = humanoid.WalkSpeed
+		end
+		humanoid.WalkSpeed = speed
+		-- walk to a placed marker part if there is one, else straight ahead
+		local target: Vector3
+		local endMarker = if step.marker then CameraRig.findMarker(step.marker) else nil
+		if endMarker then
+			target = endMarker.Position
+			distance = math.min((target - root.Position).Magnitude, 80)
+		else
+			local look = root.CFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z).Unit
+			target = root.Position + flat * distance
+		end
+		humanoid:MoveTo(target)
+		return distance / speed
 	elseif kind == "Wait" then
 		return step.time or 1
 	end
@@ -388,6 +441,7 @@ function CinematicPlayer.play(sequence: Types.Sequence, context: Types.Context?)
 	vars = if context and context.vars then context.vars else {}
 
 	local state = newState()
+	savedState = state
 	local removeSkip: (() -> ())? = nil
 
 	local ok, err = pcall(function()
@@ -460,6 +514,7 @@ function CinematicPlayer.play(sequence: Types.Sequence, context: Types.Context?)
 	pcall(Overlay.hide)
 
 	currentToken = nil
+	savedState = nil
 	playing = false
 
 	if not ok then

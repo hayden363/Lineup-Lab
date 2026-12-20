@@ -11,13 +11,16 @@ Nothing here touches the live game until you publish from Studio.
 ## What players see
 
 - **First visit:** the full intro (about 20 seconds). Fade in from black on a
-  wide shot, a subtitle, a slow orbit with the LINEUP LAB title, then a push-in
-  on their character and a smooth hand-off to normal play.
+  wide shot, a subtitle, a slow orbit with the LINEUP LAB title, then a quick
+  walk-out: the player runs at the camera while the edit cuts on the beat
+  (low front shot, flash to a side shot, flash to a hero shot with their
+  name), straight into play.
 - **Later visits:** a short "Welcome back" with their name (about 5 seconds).
 - **Kickoff:** a fast cable-cam pass over the field and the matchup on a title
   card.
-- **Touchdown:** a white flash on the moment, a low hero shot circling the
-  scorer, and their name and the score on screen.
+- **Touchdown:** a flash and zoom kick on the moment, a fast spin round the
+  scorer that lands on "TOUCHDOWN" and their name, then a flash cut to a low
+  hero shot with the score.
 - **Any time:** hold the skip button (or Space, Enter, or A on a controller)
   for under a second to skip. Skipping counts as having seen the intro.
 
@@ -58,7 +61,10 @@ The camera follows small parts that you place in the world.
    - `Duration` (number): seconds to travel to this part from the previous one.
    - `Fov` (number): zoom at this part. Lower is tighter, like a long lens. 60
      is normal.
-4. In `src/shared/Cinematic/Sequences/Intro.luau`, shot 1 uses parts 1 and 2,
+4. Add a part named `WalkEnd` to the `Intro` folder to choose where the
+   player runs to in the walk-out. Without it they run 22 studs straight
+   ahead from where they spawn.
+5. In `src/shared/Cinematic/Sequences/Intro.luau`, shot 1 uses parts 1 and 2,
    shot 2 uses 3 and 4, shot 3 uses 5 and 6. Change the `markers` lists to use
    any parts you like.
 
@@ -113,6 +119,8 @@ nobody's first impression gets cut off.
 | `Subtitle` | line of text above the bottom bar | `text`, `hold` |
 | `Location` | small caption typed out letter by letter, top left | `text`, `hold` |
 | `Flash` | quick bright flash, for impact | `color`, `time` |
+| `Punch` | quick zoom kick and shake on a beat | `amount`, `time` |
+| `Walk` | this player's character runs forward, or to a marker | `distance`, `speed`, `marker` |
 | `Music` | start a looping track, fades out at the end | `id`, `volume`, `time` |
 | `Sound` | one-shot sound | `id`, `volume` |
 | `Wait` | hold | `time` |
@@ -124,7 +132,9 @@ intro ends with a `Handoff` camera move) so it doesn't cut off early.
 `auto` camera shots work with no parts placed: `Establishing` (high and wide),
 `Orbit` (around the subject), `PushIn` (slow move toward the subject), `Hero`
 (low angle looking up), `Flyover` (fast high pass), `Sideline` (low side-on
-shot) and `Handoff` (back to the normal play camera). Add `follow = true` to
+shot), `Spin` (fast tight spin round the subject), `WalkFront` (knee height in
+front of someone walking at the camera) and `Handoff` (back to the normal play
+camera). Add `follow = true` to
 keep the camera moving with the subject if they keep running.
 
 If a sequence ends on a `Fade` to black, the camera switches back unseen and

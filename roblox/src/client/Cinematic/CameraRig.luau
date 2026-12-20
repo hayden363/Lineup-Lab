@@ -198,6 +198,27 @@ local function autoKeys(kind: Types.AutoPath): { Key }
 			{ cframe = lookFrom(a, head), fov = 50, weight = 1 },
 			{ cframe = lookFrom(b, head), fov = 38, weight = 1 },
 		}
+	elseif kind == "Spin" then
+		-- tight spin round the subject, rising as it goes; use a strong
+		-- InOut easing so it whips through the middle and lands softly
+		local keys: { Key } = {}
+		local steps = 8
+		for i = 0, steps do
+			local t = i / steps
+			local angle = math.rad(-150 + 300 * t)
+			local offset = (forward * math.cos(angle) + right * math.sin(angle)) * (8 - 2 * t)
+			local position = head + offset + Vector3.new(0, -0.8 + 1.6 * t, 0)
+			table.insert(keys, { cframe = lookFrom(position, head), fov = 52 - 12 * t, weight = 1 })
+		end
+		return keys
+	elseif kind == "WalkFront" then
+		-- knee height in front of the subject, looking up as they come on
+		local a = root + forward * 7 + right * 1.2 + Vector3.new(0, -1.6, 0)
+		local b = root + forward * 9 - right * 1.2 + Vector3.new(0, -1.2, 0)
+		return {
+			{ cframe = lookFrom(a, head + Vector3.new(0, 0.5, 0)), fov = 62, weight = 1 },
+			{ cframe = lookFrom(b, head + Vector3.new(0, 0.5, 0)), fov = 52, weight = 1 },
+		}
 	elseif kind == "Hero" then
 		-- low angle looking up at the subject, slowly circling: the "big
 		-- moment" shot
@@ -302,6 +323,29 @@ local function handheld(clock: number, intensity: number): CFrame
 	return CFrame.Angles(pitch, yaw, roll)
 end
 
+-- A quick zoom-in that springs back, with extra shake, for a hit on the beat.
+local punchStarted = 0
+local punchAmount = 0
+local punchTime = 0
+
+function CameraRig.punch(amount: number, time: number)
+	punchStarted = os.clock()
+	punchAmount = amount
+	punchTime = math.max(time, 0.05)
+end
+
+local function punchFactor(): number
+	if punchAmount == 0 then
+		return 0
+	end
+	local t = (os.clock() - punchStarted) / punchTime
+	if t >= 1 then
+		punchAmount = 0
+		return 0
+	end
+	return (1 - t) * (1 - t)
+end
+
 function CameraRig.setSubject(model: Model?, position: Vector3?)
 	subjectModel = model
 	subjectPosition = position
@@ -383,9 +427,12 @@ function CameraRig.move(step: Types.Step): number
 		if followRoot and followStart and followRoot.Parent then
 			cframe += followRoot.Position - followStart
 		end
+		local kick = punchFactor()
 		local cam = camera()
-		cam.CFrame = cframe * handheld(os.clock(), shake)
-		cam.FieldOfView = fov
+		local clock = os.clock()
+		-- slow handheld drift, plus a fast jolt while a punch is fading out
+		cam.CFrame = cframe * handheld(clock, shake) * handheld(clock * 9, kick * 1.5)
+		cam.FieldOfView = fov - punchAmount * kick
 		if focusListener then
 			if focusOnFrameCentre then
 				local hit = workspace:Raycast(cframe.Position, cframe.LookVector * 300, focusParams)

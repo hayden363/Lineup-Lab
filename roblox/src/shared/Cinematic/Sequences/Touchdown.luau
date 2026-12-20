@@ -1,6 +1,7 @@
 --!strict
--- Celebration when someone scores: white flash on the moment, a low hero
--- shot circling the scorer, and their name on a title card.
+-- Celebration when someone scores: a flash and zoom kick on the moment, a
+-- fast spin round the scorer that lands on their name, then a flash cut to a
+-- low hero shot with the score.
 --
 -- From a server script:
 --   CutsceneService.playForAll("Touchdown", {
@@ -16,13 +17,27 @@ local sequence: Types.Sequence = {
 	hideGameUi = true,
 	startBlack = false,
 	steps = {
-		{ kind = "Flash", time = 0.7 },
+		{ kind = "Flash", time = 0.6 },
+		{ kind = "Punch", amount = 12, time = 0.45 },
 		{ kind = "Letterbox", on = true, time = 0.25, async = true },
 		{ kind = "Look", on = true, time = 0.25, async = true },
-		{ kind = "Camera", path = "Touchdown", auto = "Hero", time = 4.2, shake = 0.35, follow = true, async = true },
-		{ kind = "Wait", time = 0.4 },
-		{ kind = "Title", text = "TOUCHDOWN", subtext = "{player}", hold = 1.5, time = 0.35 },
-		{ kind = "Location", text = "{score}", hold = 0.8 },
+		{
+			kind = "Camera",
+			path = "Touchdown",
+			auto = "Spin",
+			time = 2.3,
+			shake = 0.2,
+			follow = true,
+			easing = Enum.EasingStyle.Quart,
+			direction = Enum.EasingDirection.InOut,
+			async = true,
+		},
+		{ kind = "Wait", time = 0.9 },
+		{ kind = "Title", text = "TOUCHDOWN", subtext = "{player}", hold = 1.2, time = 0.3 },
+		{ kind = "Flash", time = 0.35 },
+		{ kind = "Punch", amount = 8, time = 0.35 },
+		{ kind = "Camera", auto = "Hero", time = 2, shake = 0.3, follow = true, async = true },
+		{ kind = "Location", text = "{score}", hold = 0.9 },
 		{ kind = "Fade", to = 1, time = 0.3 },
 	},
 }
