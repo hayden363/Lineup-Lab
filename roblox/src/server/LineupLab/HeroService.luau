@@ -160,8 +160,18 @@ local function rollHero(
 	if strict then
 		return nil
 	end
-	local any = Heroes.pool(role, nil)
-	return if #any > 0 then any[rng:NextInteger(1, #any)] else nil
+	-- everything at or above the floor is owned: repeat one of those, so a
+	-- guaranteed Rare never comes out Common
+	local repeats = {}
+	for _, def in Heroes.pool(role, nil) do
+		if Rarity.rank(def.rarity) >= floor then
+			table.insert(repeats, def)
+		end
+	end
+	if #repeats == 0 then
+		repeats = Heroes.pool(role, nil)
+	end
+	return if #repeats > 0 then repeats[rng:NextInteger(1, #repeats)] else nil
 end
 
 -- Public API -------------------------------------------------------------
@@ -192,7 +202,10 @@ function HeroService.grantPack(player: Player, packId: string, count: number?)
 	if not isPlayer(player) or not Heroes.getPack(packId) then
 		return
 	end
-	local n = if finite(count) then math.clamp(math.floor(count :: number), 1, 99) else 1
+	local n = if finite(count) then math.clamp(math.floor(count :: number), 0, 99) else 1
+	if n < 1 then
+		return
+	end
 	PlayerData.update(player, function(data)
 		data.heroPacks[packId] = math.min((data.heroPacks[packId] or 0) + n, 999)
 	end)
@@ -205,7 +218,7 @@ function HeroService.recordEvent(
 	value: number?,
 	details: Types.GameEventDetails?
 )
-	if not isPlayer(player) then
+	if not isPlayer(player) or not player.Parent then
 		return
 	end
 	local info: Types.GameEventDetails = if typeof(details) == "table" then details else {}
@@ -345,13 +358,13 @@ function HeroService.openPack(player: Player, packId: string): Types.HeroPackRes
 		return packFail("You don't have that pack.")
 	end
 
+	-- no new heroes slip into the lineup during a match (boosts are live)
+	local inGame = Collection.isInGame(player)
 	local pulls: { Types.HeroPull } = {}
 	local saved = PlayerData.update(player, function(d)
-		local left = (d.heroPacks[pack.id] or 0) - 1
-		if left < 0 then
+		if (d.heroPacks[pack.id] or 0) <= 0 then
 			return
 		end
-		d.heroPacks[pack.id] = if left > 0 then left else nil
 
 		-- which heroes to give
 		local picked: { Types.HeroDef } = {}
@@ -384,6 +397,13 @@ function HeroService.openPack(player: Player, packId: string): Types.HeroPackRes
 			end
 		end
 
+		if #picked == 0 then
+			return
+		end
+		-- only now that the heroes are rolled is the pack used up
+		local left = (d.heroPacks[pack.id] or 0) - 1
+		d.heroPacks[pack.id] = if left > 0 then left else nil
+
 		for _, def in picked do
 			local owned = d.heroes[def.id]
 			local pull: Types.HeroPull
@@ -405,7 +425,7 @@ function HeroService.openPack(player: Player, packId: string): Types.HeroPackRes
 			else
 				local start = Heroes.START_RATING[def.rarity]
 				d.heroes[def.id] = { rating = start, xp = 0, copies = 1, games = 0 }
-				local equip = d.heroLineup[def.role] == nil
+				local equip = not inGame and d.heroLineup[def.role] == nil
 				if equip then
 					d.heroLineup[def.role] = def.id
 				end
@@ -487,9 +507,10 @@ end
 function HeroService.combine(
 	mastery: { { stat: string, amount: number, situational: string? } },
 	heroes: { { stat: string, amount: number, label: string } }
-): { { stat: string, amount: number, situational: string? } }
+): { { stat: string, amount: number, situational: string?, label: string? } }
 	local totals: { [string]: number } = {}
 	local order: { string } = {}
+	local labels: { [string]: string } = {}
 	local function add(stat: string, situational: string?, amount: number)
 		local key = stat .. "|" .. (situational or "")
 		if totals[key] == nil then
@@ -500,6 +521,10 @@ function HeroService.combine(
 	end
 	for _, boost in mastery do
 		add(boost.stat, boost.situational, boost.amount)
+		local label = (boost :: any).label
+		if typeof(label) == "string" then
+			labels[boost.stat .. "|" .. (boost.situational or "")] = label
+		end
 	end
 	for _, boost in heroes do
 		add(boost.stat, nil, boost.amount)
@@ -511,6 +536,7 @@ function HeroService.combine(
 			stat = stat or key,
 			amount = math.min(totals[key], Heroes.STAT_CAP),
 			situational = if situational and situational ~= "" then situational else nil,
+			label = labels[key],
 		})
 	end
 	return out

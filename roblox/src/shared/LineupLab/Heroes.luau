@@ -34,7 +34,8 @@ local Heroes = {}
 
 Heroes.MAX_RATING = 99
 Heroes.MIN_RATING = 60
-Heroes.ROLES = { "QB", "WR", "RB", "TE" } :: { Types.HeroRole }
+local ROLES: { Types.HeroRole } = { "QB", "WR", "RB", "TE" }
+Heroes.ROLES = ROLES
 
 local ROLE_LABEL: { [Types.HeroRole]: string } = {
 	QB = "Quarterback",

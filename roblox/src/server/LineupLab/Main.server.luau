@@ -399,9 +399,16 @@ do
 		local challenges = ChallengeService
 		local mastery = MasteryService
 		if challenges then
+			-- forwards to MasteryService and HeroService itself
 			challenges.recordEvent(player, event, amount, info)
-		elseif mastery then
-			mastery.recordEvent(player, event, amount, info)
+		else
+			if mastery then
+				mastery.recordEvent(player, event, amount, info)
+			end
+			local heroes = HeroService :: any
+			if heroes and heroes.recordEvent then
+				heroes.recordEvent(player, event, amount, info)
+			end
 		end
 	end)
 	bind("GetActiveChallenge", function(player: any): { challengeId: string?, scenario: any }

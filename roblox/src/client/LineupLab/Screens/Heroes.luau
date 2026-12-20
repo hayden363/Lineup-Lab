@@ -440,7 +440,10 @@ return function(root: Frame, params: any?): () -> ()
 			})
 		end
 		button.Activated:Connect(function()
-			Router.overlay("HeroPack", { packId = packId })
+			-- a double tap (or the pack that opened by itself) mustn't stack
+			if not Router.isOverlayOpen("HeroPack") then
+				Router.overlay("HeroPack", { packId = packId })
+			end
 		end)
 	end
 

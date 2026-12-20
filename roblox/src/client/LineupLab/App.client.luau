@@ -229,11 +229,23 @@ local pendingResults: { Types.ChallengeResult } = {}
 -- burst of results during a match never loses a reward screen.
 local MAX_PENDING_RESULTS = 30
 
+-- Every attempt pays a few coins, so only coins above that count as earned.
+local ATTEMPT_COINS = 25
+do
+	local chapters = Shared:FindFirstChild("Chapters")
+	if chapters and chapters:IsA("ModuleScript") then
+		local ok, module = pcall(require, chapters)
+		if ok and typeof(module) == "table" and typeof((module :: any).ATTEMPT_COINS) == "number" then
+			ATTEMPT_COINS = (module :: any).ATTEMPT_COINS
+		end
+	end
+end
+
 local function earnedSomething(result: Types.ChallengeResult): boolean
 	return result.completed
 		or result.chapterMastered
 		or result.choiceId ~= nil
-		or (typeof(result.coins) == "number" and result.coins > 0)
+		or (typeof(result.coins) == "number" and result.coins > ATTEMPT_COINS)
 		or (typeof(result.packs) == "table" and #result.packs > 0)
 		or (typeof(result.newStars) == "table" and #result.newStars > 0)
 end

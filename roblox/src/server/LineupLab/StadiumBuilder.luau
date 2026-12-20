@@ -1729,6 +1729,18 @@ end
 -- Public API
 --------------------------------------------------------------------------------
 
+-- The Lot's own field (or something inside it): never the main field.
+local function isLotField(inst: Instance): boolean
+	local node: Instance? = inst
+	while node and node ~= Workspace do
+		if node.Name == LOT_FIELD_NAME or node:GetAttribute("LineupLabLotField") == true then
+			return true
+		end
+		node = node.Parent
+	end
+	return false
+end
+
 -- The existing field: a BasePart with attribute LineupLabField = true, else the
 -- largest part named Field, FootballField or Pitch, else nil.
 function StadiumBuilder.findField(): BasePart?
@@ -1736,7 +1748,7 @@ function StadiumBuilder.findField(): BasePart?
 	local bestArea = -1
 	for _, inst in Workspace:GetDescendants() do
 		-- never pick the Lot's copy of the field (or anything inside it)
-		if inst:IsA("BasePart") and not inst:FindFirstAncestor(LOT_FIELD_NAME) and inst.Name ~= LOT_FIELD_NAME then
+		if inst:IsA("BasePart") and not isLotField(inst) then
 			if inst:GetAttribute("LineupLabField") == true then
 				return inst
 			end

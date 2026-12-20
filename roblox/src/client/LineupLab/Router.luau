@@ -127,6 +127,16 @@ function Router.overlay(name: string, params: any?): () -> ()
 	end
 end
 
+-- Is an overlay with this screen name open?
+function Router.isOverlayOpen(name: string): boolean
+	for _, entry in overlays do
+		if entry.root.Name == name and entry.root.Parent then
+			return true
+		end
+	end
+	return false
+end
+
 -- Closes just the overlay that `from` (usually the screen's own root) is
 -- inside, leaving any others open.
 function Router.closeOverlay(from: Instance)

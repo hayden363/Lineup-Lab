@@ -309,8 +309,8 @@ function Sanitize.playerData(stored: any): Types.PlayerData
 	data.pendingChoices = choices
 
 	-- Heroes: ratings in range, lineup only holds owned heroes in the right
-	-- slot, hero packs only of known kinds. Heroes the catalogue doesn't know
-	-- are kept as they are (never deleted), just left out of the lineup.
+	-- slot. Heroes and hero packs the catalogue doesn't know are kept (never
+	-- deleted); they are just left out of the lineup and can't be opened.
 	local heroes: { [string]: Types.OwnedHero } = {}
 	for id, raw in data.heroes do
 		if isId(id) and typeof(raw) == "table" then
@@ -332,7 +332,7 @@ function Sanitize.playerData(stored: any): Types.PlayerData
 
 	local heroPacks: { [string]: number } = {}
 	for id, count in data.heroPacks do
-		if typeof(id) == "string" and Heroes.getPack(id) then
+		if isId(id) then
 			local n = whole(count, 0, Sanitize.MAX_PACKS_PER_KIND, 0)
 			if n > 0 then
 				heroPacks[id] = n

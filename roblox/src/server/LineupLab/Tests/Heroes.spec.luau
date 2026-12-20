@@ -68,8 +68,8 @@ return function(t: any)
 		t.eq(top[2].amount, Heroes.SECOND_BOOST, `{role} second boost at 99`)
 		local low = Heroes.boostsAt(role, 60)
 		t.eq(low[1].amount, 0, `{role} has no boost at the floor`)
-		t.ok(Heroes.MAIN_BOOST + 0.08 <= Heroes.STAT_CAP + 0.02, "hero + mastery stays near the cap")
 	end
+	t.ok(Heroes.MAIN_BOOST + Heroes.SECOND_BOOST <= Heroes.STAT_CAP, "a hero's boosts fit under the stat cap")
 	t.ok(Heroes.helps("QB", "Deep") and not Heroes.helps("QB", "Run"), "a QB helps passes, not runs")
 	t.ok(Heroes.helps("RB", "Run") and not Heroes.helps("RB", "Deep"), "a back helps runs")
 
@@ -100,6 +100,6 @@ return function(t: any)
 	t.eq(data.heroLineup.QB, "gus_cannon", "an owned QB stays in the QB slot")
 	t.eq(data.heroLineup.WR, nil, "a QB can't sit in the WR slot")
 	t.eq(data.heroLineup.RB, nil, "an unowned hero leaves the lineup")
-	t.eq(data.heroPacks.fake, nil, "unknown hero packs are dropped")
+	t.eq(data.heroPacks.fake, 3, "unknown hero packs are kept, never deleted")
 	t.eq(data.firstWinHeroPack, false, "first-win flag defaults to false")
 end
