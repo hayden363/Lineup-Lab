@@ -8,7 +8,8 @@
 --   2. The game reads ChallengeService.getActive(player) and applies the
 --      scenario (start yard line, clock, play limits, opponent style).
 --   3. The game reports plays with ChallengeService.recordEvent. Every
---      event is also forwarded to MasteryService (Play Mastery), during an
+--      event is also forwarded to MasteryService (Play Mastery) and
+--      HeroService (Hero XP), during an
 --      attempt or not, so the game only reports to this one function.
 --   4. When the drive, half or game is over, the game calls
 --      ChallengeService.finish(player, won).
@@ -90,33 +91,39 @@ type MasteryForward = {
 	abandonGame: (player: Player) -> (),
 }
 
-local masteryModule: MasteryForward? = nil
-local masteryTried = false
+-- HeroService (Hero XP, the first-win Hero pack) takes the same events.
+local forwardModules: { [string]: MasteryForward | false } = {}
 
-local function mastery(): MasteryForward?
-	if not masteryTried then
-		masteryTried = true
-		local moduleScript = script.Parent:FindFirstChild("MasteryService")
-		if moduleScript and moduleScript:IsA("ModuleScript") then
-			local ok, result = pcall(require, moduleScript)
-			if ok and typeof(result) == "table" then
-				masteryModule = result :: any
-			else
-				warn(`[ChallengeService] MasteryService failed to load: {result}`)
-			end
+local function forwardTo(name: string): MasteryForward?
+	local cached = forwardModules[name]
+	if cached ~= nil then
+		return if cached then cached else nil
+	end
+	forwardModules[name] = false
+	local moduleScript = script.Parent:FindFirstChild(name)
+	if moduleScript and moduleScript:IsA("ModuleScript") then
+		local ok, result = pcall(require, moduleScript)
+		if ok and typeof(result) == "table" then
+			forwardModules[name] = result :: any
+			return result :: any
+		else
+			warn(`[ChallengeService] {name} failed to load: {result}`)
 		end
 	end
-	return masteryModule
+	return nil
 end
 
+-- Tells MasteryService and HeroService. A failure in one never stops the
+-- other, or Challenges.
 local function tellMastery(label: string, fn: (MasteryForward) -> ())
-	local service = mastery()
-	if not service then
-		return
-	end
-	local ok, err = pcall(fn, service)
-	if not ok then
-		warn(`[ChallengeService] MasteryService.{label} failed: {err}`)
+	for _, name in { "MasteryService", "HeroService" } do
+		local service = forwardTo(name)
+		if service then
+			local ok, err = pcall(fn, service)
+			if not ok then
+				warn(`[ChallengeService] {name}.{label} failed: {err}`)
+			end
+		end
 	end
 end
 
@@ -345,6 +352,24 @@ local function finishChallenge(player: Player, attempt: Attempt): Types.Challeng
 			Collection.grantPlay(player, chapterDef.signaturePlayId)
 		end)
 		Collection.toast(player, `Chapter mastered! {host}'s signature play is yours.`, "reward")
+	end
+
+	if #newStars > 0 then
+		safely("heroStars", function()
+			local heroes = forwardTo("HeroService") :: any
+			if heroes and heroes.awardStars then
+				heroes.awardStars(player, #newStars)
+			end
+		end)
+	end
+	if bossFirstClear then
+		safely("heroPack", function()
+			local heroes = forwardTo("HeroService") :: any
+			if heroes and heroes.grantPack then
+				heroes.grantPack(player, "hero", 1)
+				table.insert(packs, "hero")
+			end
+		end)
 	end
 
 	local result: Types.ChallengeResult = {

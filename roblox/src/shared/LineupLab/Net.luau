@@ -19,6 +19,8 @@ Net.FUNCTIONS = {
 	AbandonChallenge = "AbandonChallenge", -- () -> { ok }
 	StartGauntlet = "StartGauntlet", -- () -> { ok, error }
 	RequestMode = "RequestMode", -- ("Season" | "Versus", friendUserId?) -> { ok, error }
+	OpenHeroPack = "OpenHeroPack", -- (packId) -> HeroPackResult
+	SetHeroLineup = "SetHeroLineup", -- (role, heroId?) -> { ok, error }
 }
 
 -- RemoteEvents (server tells the client)
@@ -27,6 +29,8 @@ Net.EVENTS = {
 	ChallengeResult = "ChallengeResult", -- (ChallengeResult)
 	Toast = "Toast", -- (text, kind) small notifications
 	MasteryUp = "MasteryUp", -- ({ { playId, newTier, boostLabel?, traitName? } })
+	HeroUp = "HeroUp", -- ({ HeroUp })
+	HeroPackEarned = "HeroPackEarned", -- (packId, reason) e.g. ("hero_first", "FirstWin")
 }
 
 local FOLDER = "LineupLabRemotes"

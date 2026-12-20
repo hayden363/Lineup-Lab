@@ -11,6 +11,8 @@
 --   * the playbook and reward choices only keep known, owned plays
 --   * challenge, chapter and Gauntlet progress get their flags and counters
 --   * arrays are rebuilt so they have no holes (JSON stops at the first one)
+--   * heroes get rating / xp / copies / games back, and the hero lineup only
+--     keeps owned heroes in their own role's slot
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -19,6 +21,7 @@ local Types = require(Shared:WaitForChild("Types"))
 local Plays = require(Shared:WaitForChild("Plays"))
 local Mastery = require(Shared:WaitForChild("Mastery"))
 local PlaybookRules = require(Shared:WaitForChild("PlaybookRules"))
+local Heroes = require(Shared:WaitForChild("Heroes"))
 
 local Sanitize = {}
 
@@ -66,6 +69,10 @@ function Sanitize.defaultData(): Types.PlayerData
 		chapters = {},
 		gauntlet = { active = false, wins = 0, losses = 0, bestWins = 0, completed = false },
 		pendingChoices = {},
+		heroes = {},
+		heroLineup = {},
+		heroPacks = {},
+		firstWinHeroPack = false,
 	}
 end
 
@@ -125,6 +132,24 @@ function Sanitize.ownedPlay(raw: any): Types.OwnedPlay
 		progress = if tier >= Mastery.MAX_TIER then 0 else whole(t.progress, 0, 1e6, 0),
 		filmStudy = if film > 0 then film else nil,
 		finish = if typeof(finish) == "string" and KNOWN_FINISH[finish] then finish else nil,
+	}
+end
+
+-- An owned hero with every field present and in range. A rating below the
+-- hero's starting rating is raised to it.
+function Sanitize.ownedHero(raw: any, heroId: string?): Types.OwnedHero
+	local t: { [string]: any } = if typeof(raw) == "table" then raw else {}
+	local def = if heroId then Heroes.get(heroId) else nil
+	local floor = if def then Heroes.START_RATING[def.rarity] else Heroes.MIN_RATING
+	local rating = whole(t.rating, floor, Heroes.MAX_RATING, floor)
+	local need = Heroes.xpToNext(rating)
+	local xp = if finite(t.xp) then math.max(0, math.floor(t.xp)) else 0
+	return {
+		rating = rating,
+		-- leftover XP never reaches a whole point (that would be a missed level)
+		xp = if need then math.min(xp, need - 1) else 0,
+		copies = whole(t.copies, 1, 1e6, 1),
+		games = whole(t.games, 0, 1e9, 0),
 	}
 end
 
@@ -282,6 +307,40 @@ function Sanitize.playerData(stored: any): Types.PlayerData
 		table.remove(choices, 1)
 	end
 	data.pendingChoices = choices
+
+	-- Heroes: ratings in range, lineup only holds owned heroes in the right
+	-- slot, hero packs only of known kinds. Heroes the catalogue doesn't know
+	-- are kept as they are (never deleted), just left out of the lineup.
+	local heroes: { [string]: Types.OwnedHero } = {}
+	for id, raw in data.heroes do
+		if isId(id) and typeof(raw) == "table" then
+			heroes[id] = Sanitize.ownedHero(raw, id)
+		end
+	end
+	data.heroes = heroes
+
+	local lineup: { [string]: string } = {}
+	for role, heroId in data.heroLineup do
+		if Heroes.isRole(role) and typeof(heroId) == "string" and heroes[heroId] then
+			local def = Heroes.get(heroId)
+			if def and def.role == role then
+				lineup[role] = heroId
+			end
+		end
+	end
+	data.heroLineup = lineup
+
+	local heroPacks: { [string]: number } = {}
+	for id, count in data.heroPacks do
+		if typeof(id) == "string" and Heroes.getPack(id) then
+			local n = whole(count, 0, Sanitize.MAX_PACKS_PER_KIND, 0)
+			if n > 0 then
+				heroPacks[id] = n
+			end
+		end
+	end
+	data.heroPacks = heroPacks
+	data.firstWinHeroPack = data.firstWinHeroPack == true
 
 	data.version = Sanitize.DATA_VERSION
 	return data :: Types.PlayerData

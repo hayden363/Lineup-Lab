@@ -67,6 +67,69 @@ export type PendingChoice = {
 	options: { string }, -- play ids, choose one
 }
 
+-- Heroes ------------------------------------------------------------------
+
+export type HeroRole = "QB" | "WR" | "RB" | "TE"
+
+-- How a hero's card portrait is drawn (UI/HeroArt). Every hero is an
+-- original character; none is based on a real person.
+export type HeroArt = {
+	primary: Color3, -- jersey and helmet
+	secondary: Color3, -- trim, stripes, numbers
+	accent: Color3, -- glow, motif and background energy
+	skin: Color3,
+	helmet: "Classic" | "Visor" | "Stripe" | "Wings" | "Flame" | "Retro",
+	face: "Grin" | "Focus" | "Shades" | "Beard" | "Mustache" | "Wink",
+	motif: "Bolt" | "Star" | "Flame" | "Comet" | "Crown" | "Wave" | "Gear" | "Moon" | "Rocket" | "Waffle",
+	backdrop: "Rays" | "Grid" | "Stripes" | "Halftone" | "Burst" | "Aurora",
+	imageId: string?, -- optional uploaded art (rbxassetid://...) drawn instead
+}
+
+export type HeroDef = {
+	id: string,
+	name: string, -- full name on the card
+	nickname: string, -- short name, e.g. "Cannon"
+	role: HeroRole,
+	rarity: Rarity,
+	number: number, -- jersey number
+	tagline: string, -- one funny line on the back of the card
+	art: HeroArt,
+}
+
+export type OwnedHero = {
+	rating: number, -- the hero's level: starts by rarity, max Heroes.MAX_RATING (99)
+	xp: number, -- toward the next rating point
+	copies: number, -- times pulled from packs
+	games: number, -- finished games played in the lineup
+}
+
+export type HeroPull = {
+	heroId: string,
+	rarity: Rarity,
+	isNew: boolean,
+	xpGained: number, -- duplicates only
+	ratingFrom: number,
+	ratingTo: number,
+	equipped: boolean, -- went straight into an empty lineup slot
+}
+
+export type HeroPackResult = {
+	ok: boolean,
+	error: string?,
+	packId: string?,
+	heroes: { HeroPull }?,
+}
+
+-- One hero's rating going up, sent to the client for the level-up screen.
+export type HeroUp = {
+	heroId: string,
+	from: number,
+	to: number,
+	xpGained: number,
+	source: string, -- "Game", "Duplicate", "Stars" or "Studio"
+	newTier: string?, -- set when the hero reached a new tier (Pro, Star ...)
+}
+
 export type PlayerData = {
 	version: number,
 	coins: number,
@@ -82,6 +145,11 @@ export type PlayerData = {
 	-- Owned plays the catalogue no longer has, kept so they come back if the
 	-- play returns. The server fills this when it loads a save; never shown.
 	retiredPlays: { [string]: OwnedPlay }?,
+	-- Heroes (see Heroes.luau)
+	heroes: { [string]: OwnedHero }, -- by hero id
+	heroLineup: { [string]: string }, -- HeroRole -> hero id
+	heroPacks: { [string]: number }, -- unopened hero packs by pack id
+	firstWinHeroPack: boolean, -- the first-win Hero pack has been given
 }
 
 -- What a player sees when a card comes out of a pack.
@@ -123,6 +191,10 @@ export type GameEventDetails = {
 	down: number?, -- 1 to 4, the down the play started on
 	quarter: number?, -- 1 to 4 (5 for overtime)
 	twoMinute: boolean?, -- true inside the last two minutes of a half
+	-- who caught a completed pass, for Hero XP: "WR", "TE" or "RB". If it's
+	-- left out, Deep and Medium catches count for the WR hero and Short
+	-- catches for the TE hero.
+	receiverRole: string?,
 }
 
 -- A counter a challenge objective checks. Counted per attempt.

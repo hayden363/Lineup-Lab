@@ -75,7 +75,9 @@ end
 -- Picks a rarity using the odds. `roll` is a number from 0 up to 100 (the
 -- server passes Random:NextNumber(0, 100)). `minimum` re-weights the roll so
 -- nothing below that tier can come out, keeping the higher tiers' ratios.
-function Rarity.pick(roll: number, minimum: Types.Rarity?): Types.Rarity
+-- `odds` defaults to Rarity.ODDS (play packs); hero packs pass their own.
+function Rarity.pick(roll: number, minimum: Types.Rarity?, odds: { [Types.Rarity]: number }?): Types.Rarity
+	local weights = odds or Rarity.ODDS
 	-- NaN or out-of-range rolls would otherwise fall through to Legendary.
 	if roll ~= roll then
 		roll = 0
@@ -84,13 +86,13 @@ function Rarity.pick(roll: number, minimum: Types.Rarity?): Types.Rarity
 	local floor = if minimum then Rarity.rank(minimum) else 1
 	local total = 0
 	for i = floor, #Rarity.ORDER do
-		total += Rarity.ODDS[Rarity.ORDER[i]]
+		total += weights[Rarity.ORDER[i]]
 	end
 	local scaled = roll / 100 * total
 	local acc = 0
 	for i = floor, #Rarity.ORDER do
 		local tier = Rarity.ORDER[i]
-		acc += Rarity.ODDS[tier]
+		acc += weights[tier]
 		if scaled < acc then
 			return tier
 		end

@@ -21,6 +21,11 @@
 --     ServerStorage.LineupLabAPI.GetPlaybook:Invoke(player) -> { playId }
 --     ServerStorage.LineupLabAPI.GrantCoins:Invoke(player, amount)
 --     ServerStorage.LineupLabAPI.GrantPack:Invoke(player, packId, count?)
+--     ServerStorage.LineupLabAPI.GrantHeroPack:Invoke(player, packId, count?)
+--   GetPlayBoosts now returns Play Mastery and hero lineup boosts together
+--   (each stat capped at Heroes.STAT_CAP). Heroes level up from the same
+--   gameplay events; pass details.receiverRole ("WR", "TE" or "RB") on
+--   PassComplete and Touchdown if the game knows who caught it.
 --
 -- Gameplay events (Challenges and Play Mastery):
 --   Report EVERY gameplay event to ChallengeService.recordEvent(player,
@@ -65,6 +70,7 @@ local ServerStorage = game:GetService("ServerStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LineupLab")
 local Net = require(Shared:WaitForChild("Net"))
 local PlaybookRules = require(Shared:WaitForChild("PlaybookRules"))
+local Plays = require(Shared:WaitForChild("Plays"))
 
 Net.createAll()
 
@@ -131,6 +137,32 @@ do
 	end
 end
 
+type HeroServiceModule = {
+	init: () -> (),
+	beginGame: (player: Player) -> (),
+	openPack: (player: Player, packId: string) -> any,
+	setLineup: (player: Player, role: any, heroId: any) -> any,
+	grantPack: (player: Player, packId: string, count: number?) -> (),
+	getBoosts: (player: Player, playType: any) -> any,
+	combine: (mastery: any, heroes: any) -> any,
+}
+
+local HeroService: HeroServiceModule? = nil
+do
+	local moduleScript = script.Parent:FindFirstChild("HeroService")
+	if moduleScript and moduleScript:IsA("ModuleScript") then
+		local ok, result = pcall(require, moduleScript)
+		if ok and typeof(result) == "table" then
+			HeroService = result :: any
+		else
+			warn(`[LineupLab] HeroService failed to load: {result}`)
+		end
+	else
+		warn("[LineupLab] HeroService module not found; Heroes are off")
+	end
+end
+
+local HEROES_MISSING = "Heroes aren't available right now. Try again later."
 local CHALLENGES_MISSING = "Challenges aren't available right now. Try again later."
 local GENERIC_ERROR = "Something went wrong. Try again."
 local MIN_INTERVAL = 0.25
@@ -227,6 +259,28 @@ handle(Net.FUNCTIONS.OpenPack, function(player, packId: any)
 	return Collection.openPack(player, packId)
 end)
 
+handle(Net.FUNCTIONS.OpenHeroPack, function(player, packId: any)
+	if not isId(packId) then
+		return badRequest()
+	end
+	local heroes = HeroService
+	if not heroes then
+		return { ok = false, error = HEROES_MISSING }
+	end
+	return heroes.openPack(player, packId)
+end)
+
+handle(Net.FUNCTIONS.SetHeroLineup, function(player, role: any, heroId: any)
+	if not isId(role) or (heroId ~= nil and not isId(heroId)) then
+		return badRequest()
+	end
+	local heroes = HeroService
+	if not heroes then
+		return { ok = false, error = HEROES_MISSING }
+	end
+	return heroes.setLineup(player, role, heroId)
+end)
+
 handle(Net.FUNCTIONS.BuyPack, function(player, packId: any)
 	if not isId(packId) then
 		return badRequest()
@@ -320,12 +374,20 @@ do
 			if inGame == true and mastery then
 				mastery.beginGame(player)
 			end
+			local heroes = HeroService
+			if inGame == true and heroes then
+				heroes.beginGame(player)
+			end
 		end
 	end)
 	bind("BeginGame", function(player: any)
 		local mastery = MasteryService
 		if isPlayer(player) and mastery then
 			mastery.beginGame(player)
+		end
+		local heroes = HeroService
+		if isPlayer(player) and heroes then
+			heroes.beginGame(player)
 		end
 	end)
 	bind("RecordGameEvent", function(player: any, event: any, value: any, details: any)
@@ -357,13 +419,30 @@ do
 		end
 		return challenges.finish(player, if typeof(won) == "boolean" then won else nil)
 	end)
-	bind("GetPlayBoosts", function(player: any, playId: any): { boosts: any, trait: any }
-		local mastery = MasteryService
-		if not isPlayer(player) or typeof(playId) ~= "string" or not mastery then
-			return { boosts = {}, trait = nil }
+	-- Play Mastery boosts plus the hero lineup's, each stat capped at
+	-- Heroes.STAT_CAP. heroBoosts lists the hero part on its own.
+	bind("GetPlayBoosts", function(player: any, playId: any): { boosts: any, trait: any, heroBoosts: any }
+		if not isPlayer(player) or typeof(playId) ~= "string" then
+			return { boosts = {}, trait = nil, heroBoosts = {} }
 		end
-		local boosts, trait = mastery.getBoosts(player, playId)
-		return { boosts = boosts, trait = trait }
+		local boosts, trait = {}, nil
+		local mastery = MasteryService
+		if mastery then
+			boosts, trait = mastery.getBoosts(player, playId)
+		end
+		local heroes = HeroService
+		local def = Plays.get(playId)
+		if heroes and def then
+			local heroBoosts = heroes.getBoosts(player, def.type)
+			return { boosts = heroes.combine(boosts, heroBoosts), trait = trait, heroBoosts = heroBoosts }
+		end
+		return { boosts = boosts, trait = trait, heroBoosts = {} }
+	end)
+	bind("GrantHeroPack", function(player: any, packId: any, count: any)
+		local heroes = HeroService
+		if isPlayer(player) and typeof(packId) == "string" and heroes then
+			heroes.grantPack(player, packId, if typeof(count) == "number" then count else nil)
+		end
 	end)
 	bind("GetPlaybook", function(player: any): { string }
 		return if isPlayer(player) then Collection.getPlaybook(player) else {}
@@ -390,6 +469,13 @@ if MasteryService then
 	local ok, err = pcall(MasteryService.init)
 	if not ok then
 		warn(`[LineupLab] MasteryService.init errored: {err}`)
+	end
+end
+
+if HeroService then
+	local ok, err = pcall(HeroService.init)
+	if not ok then
+		warn(`[LineupLab] HeroService.init errored: {err}`)
 	end
 end
 

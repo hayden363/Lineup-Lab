@@ -91,6 +91,16 @@ type CutsceneServiceModule = {
 	playFor: (player: Player, name: string, options: any) -> (),
 }
 
+type HeroServiceModule = {
+	grantPack: (player: Player, packId: string, count: number?) -> (),
+	debugAddXp: (player: Player, heroId: string, amount: number) -> boolean,
+	beginGame: (player: Player) -> (),
+	abandonGame: (player: Player) -> (),
+	recordEvent: (player: Player, event: any, value: number?, details: any) -> (),
+}
+local HeroService: HeroServiceModule? = tryRequire(script.Parent, "HeroService")
+local Heroes = require(Shared:WaitForChild("Heroes"))
+
 local ChallengeService: ChallengeServiceModule? = tryRequire(script.Parent, "ChallengeService")
 local MasteryService: MasteryServiceModule? = tryRequire(script.Parent, "MasteryService")
 local GameModes: GameModesModule? = tryRequire(script.Parent, "GameModes")
@@ -381,6 +391,85 @@ commands.pack = function(player, args)
 	end
 	Collection.grantPack(player, packId, count)
 	return done(`Added {count} x {pack.name}. Open it in My Team.`)
+end
+
+-- Heroes ------------------------------------------------------------------
+
+commands.heroPack = function(player, args)
+	local packId = str(args, "packId", 40)
+	local count = int(args, "count", 1, 10) or 1
+	local pack = if packId then Heroes.getPack(packId) else nil
+	local service = HeroService
+	if not packId or not pack then
+		return refuse("Unknown hero pack.")
+	end
+	if not service then
+		return refuse("HeroService isn't loaded.")
+	end
+	service.grantPack(player, packId, count)
+	return done(`Added {count} x {pack.name}.`)
+end
+
+commands.heroXp = function(player, args)
+	local heroId = str(args, "heroId", 40)
+	local amount = int(args, "amount", 1, 100000)
+	local def = if heroId then Heroes.get(heroId) else nil
+	local service = HeroService
+	if not heroId or not def or not amount then
+		return refuse("Pick a hero and an amount.")
+	end
+	if not service then
+		return refuse("HeroService isn't loaded.")
+	end
+	if not IS_STUDIO then
+		return refuse(`Hero XP is Studio-only. {STUDIO_ONLY}`)
+	end
+	if not service.debugAddXp(player, heroId, amount) then
+		return refuse(`You don't have {def.nickname} yet. Open a hero pack first.`)
+	end
+	local data = PlayerData.get(player)
+	local owned = data and data.heroes[heroId]
+	return done(`{def.nickname} is now {if owned then owned.rating else "?"}.`)
+end
+
+-- A short made-up game, so the demo can show the first-win Hero pack and
+-- Hero XP without wiring a real match: a long catch, a touchdown pass, a
+-- 40-yard run and a win.
+commands.demoWin = function(player, args)
+	local service = HeroService
+	if not service then
+		return refuse("HeroService isn't loaded.")
+	end
+	if not IS_STUDIO then
+		return refuse(`The demo game is Studio-only. {STUDIO_ONLY}`)
+	end
+	local won = bool(args, "won") ~= false
+	service.beginGame(player)
+	service.recordEvent(player, "PlayCalled", nil, { playType = "Deep", playId = "four_verts" })
+	service.recordEvent(player, "PassComplete", 34, { playType = "Deep", receiverRole = "WR" })
+	service.recordEvent(player, "Touchdown", nil, { playType = "Deep", receiverRole = "WR" })
+	service.recordEvent(player, "PlayCalled", nil, { playType = "Run", playId = "hb_dive" })
+	service.recordEvent(player, "Rush", 41, { playType = "Run" })
+	service.recordEvent(player, "FirstDown", nil, { playType = "Run" })
+	service.recordEvent(player, "GameEnd", nil, { won = won, margin = if won then 7 else -7 })
+	return done(if won then "Demo game won. Heroes got their XP." else "Demo game lost. Heroes got Reps XP.")
+end
+
+commands.heroReset = function(player, _args)
+	if not IS_STUDIO then
+		return refuse(`Hero reset is Studio-only. {STUDIO_ONLY}`)
+	end
+	local service = HeroService
+	if service then
+		service.abandonGame(player)
+	end
+	PlayerData.update(player, function(data)
+		data.heroes = {}
+		data.heroLineup = {}
+		data.heroPacks = {}
+		data.firstWinHeroPack = false
+	end)
+	return done("Heroes cleared. The next win gives the Rookie Heroes pack again.")
 end
 
 commands.coins = function(player, args)

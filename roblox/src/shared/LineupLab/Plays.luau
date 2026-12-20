@@ -90,6 +90,27 @@ local function rbFlat(dir: number, p: boolean?)
 	return r(p, RB, v(dir * 0.6, -0.02), v(dir * 0.9, 0.05))
 end
 
+-- A seam: straight up the hash between the numbers and the middle.
+local function seam(x: number, p: boolean?)
+	return r(p, v(x, 0), v(x * 0.8, 0.3), v(x * 0.7, 1))
+end
+-- A whip: start inside, plant, snap back outside.
+local function whip(x: number, p: boolean?)
+	return r(p, v(x, 0), v(x * 0.6, 0.12), v(x * 1.35, 0.12))
+end
+-- A shallow cross just past the line.
+local function shallow(x: number, p: boolean?)
+	return r(p, v(x, 0), v(x * 0.8, 0.08), v(-x * 0.95, 0.14))
+end
+-- A snag: a few steps up, then settle inside.
+local function snag(x: number, p: boolean?)
+	return r(p, v(x, 0), v(x, 0.16), v(x * 0.75, 0.14))
+end
+-- The back runs to the flat, then cuts back up the middle.
+local function angle(dir: number, p: boolean?)
+	return r(p, RB, v(dir * 0.3, 0.02), v(dir * 0.08, 0.28))
+end
+
 local function play(
 	id: string,
 	name: string,
@@ -399,6 +420,122 @@ local LIST: { Types.PlayDef } = {
 			go(Z),
 		}
 	),
+	-- New for the Hero update -----------------------------------------------
+	play(
+		"seams",
+		"Seams",
+		"Deep",
+		"Common",
+		"Gun Doubles",
+		"Both slots up the seams. Hit whoever the safety leaves.",
+		{
+			seam(SL, true),
+			seam(SR),
+			out(X, 0.2),
+			out(Z, 0.2),
+		}
+	),
+	play("yankee", "Yankee", "Deep", "Uncommon", "Singleback Ace", "A deep post and a deep crosser off a hard fake.", {
+		post(X, true),
+		cross(Z, 0.7),
+		run(RB, v(0, 0.02), v(0, -0.2)),
+	}),
+	play("scissors", "Scissors", "Deep", "Rare", "Gun Twins", "Post and corner crossing paths. Somebody gets lost.", {
+		post(SL, true),
+		corner(X),
+		curl(Z),
+		rbFlat(1),
+	}),
+	play(
+		"lab_rocket",
+		"Lab Rocket",
+		"Deep",
+		"Legendary",
+		"Gun Quads",
+		"Four go routes and a wheel. The Lab's loudest call.",
+		{
+			go(X),
+			seam(SL),
+			seam(SR, true),
+			go(Z),
+			wheel(-0.2),
+		}
+	),
+	play(
+		"dagger",
+		"Dagger",
+		"Medium",
+		"Uncommon",
+		"Gun Doubles",
+		"The seam clears the linebacker, the dig sits in the hole.",
+		{
+			seam(SL),
+			dig(X, true),
+			curl(Z),
+			rbFlat(1),
+		}
+	),
+	play("drift", "Drift", "Medium", "Rare", "Gun Bunch", "A play-action drift behind the linebackers.", {
+		r(true, v(SL, 0), v(SL, 0.2), v(-0.1, 0.48)),
+		go(X),
+		out(SR, 0.18),
+		run(RB, v(0, 0.02), v(0, -0.2)),
+	}),
+	play("snag", "Snag", "Short", "Common", "Gun Trips", "Snag, corner and flat: a triangle on one side.", {
+		snag(SR, true),
+		corner(Z),
+		flat(TE),
+		hitch(X),
+	}),
+	play(
+		"shallow_cross",
+		"Shallow Cross",
+		"Short",
+		"Uncommon",
+		"Gun Doubles",
+		"Run away from man coverage just past the line.",
+		{
+			shallow(X, true),
+			dig(SR),
+			go(Z),
+			rbFlat(-1),
+		}
+	),
+	play("whip", "Whip", "Short", "Rare", "Gun Bunch", "Fake inside, snap back out. Unguardable in man.", {
+		whip(SL, true),
+		go(X),
+		curl(Z),
+		rbFlat(1),
+	}),
+	play("texas", "Texas", "Short", "Epic", "Gun Spread", "The back's angle route splits the linebackers.", {
+		angle(1, true),
+		go(X),
+		dig(Z),
+		curl(SL),
+	}),
+	play(
+		"lab_special",
+		"Lab Special",
+		"Short",
+		"Legendary",
+		"Gun Empty",
+		"Direct snap to the back. The quarterback sneaks out and catches it.",
+		{
+			r(true, v(0, -0.12), v(0.55, -0.02), v(0.8, 0.15)),
+			run(RB, v(0.15, -0.1), v(0.2, -0.15)),
+			go(X),
+			go(Z),
+		}
+	),
+	play("pin_pull", "Pin Pull", "Run", "Uncommon", "Singleback", "Linemen pull and lead the back around the edge.", {
+		run(RB, v(0.45, -0.14), v(0.82, 0.08), v(0.85, 0.5)),
+		go(X),
+	}),
+	play("read_option", "Read Option", "Run", "Rare", "Pistol", "The quarterback reads the end: give it or keep it.", {
+		run(v(0, -0.12), v(-0.3, 0.02), v(-0.45, 0.5)),
+		run(RB, v(0.1, -0.05), v(0.15, 0.45)),
+		go(Z),
+	}),
 }
 
 Plays.LIST = LIST
