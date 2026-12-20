@@ -10,7 +10,8 @@
 --   4. it flips to the play card (Epic/Legendary: white flash, sparks,
 --      a bigger pop and the tier name stamped across the screen)
 --   5. a helper line says what it does for you ("NEW! Fills a Deep slot
---      in your Playbook", "+40 XP", "Level up! Now level 3")
+--      in your Playbook", "+1 Film Study: your next game with Smash counts
+--      double", or at Mastery tier 5 "New finish: Aurora")
 -- Tap anywhere to finish the current reveal, tap again for the next card.
 -- Skip All jumps to the summary row; Done closes the overlay.
 
@@ -24,6 +25,7 @@ local Rarity = require(Shared:WaitForChild("Rarity"))
 local Plays = require(Shared:WaitForChild("Plays"))
 local Packs = require(Shared:WaitForChild("Packs"))
 local PlaybookRules = require(Shared:WaitForChild("PlaybookRules"))
+local Mastery = require(Shared:WaitForChild("Mastery"))
 
 local LineupLab = script.Parent.Parent
 local ClientState = require(LineupLab.ClientState)
@@ -37,7 +39,7 @@ local CENTER_Y = 0.45
 local FAST = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local CENTER = UDim2.fromScale(0.5, CENTER_Y)
 
-type Helper = { text: string, sub: string?, color: Color3, tag: string }
+type Helper = { text: string, sub: string?, color: Color3, tag: string, kind: "New" | "Film" | "Finish" }
 
 local function frame(props: { [string]: any }, children: { Instance }?): Frame
 	props.BorderSizePixel = 0
@@ -70,8 +72,16 @@ local function topInset(root: Frame): number
 end
 
 -- What the reveal says about each card. Counts are updated as it goes so a
--- second Deep play doesn't claim the same empty slot.
-local function helperFor(card: Types.PackCard, def: Types.PlayDef?, counts: { [Types.PlayType]: number }): Helper
+-- second Deep play doesn't claim the same empty slot. Duplicates no longer
+-- give XP: below Mastery tier 5 they give a Film Study token (the next game
+-- with that play counts double); at tier 5 they roll a cosmetic finish.
+local function helperFor(
+	card: Types.PackCard,
+	def: Types.PlayDef?,
+	counts: { [Types.PlayType]: number },
+	before: Types.OwnedPlay?,
+	after: Types.OwnedPlay?
+): Helper
 	if card.isNew then
 		if def and counts[def.type] < PlaybookRules.MINIMUM[def.type] then
 			counts[def.type] += 1
@@ -79,6 +89,7 @@ local function helperFor(card: Types.PackCard, def: Types.PlayDef?, counts: { [T
 				text = `NEW! Fills a {def.type} slot in your Playbook`,
 				color = Theme.Color.Field,
 				tag = "NEW",
+				kind = "New",
 			}
 		end
 		return {
@@ -86,20 +97,31 @@ local function helperFor(card: Types.PackCard, def: Types.PlayDef?, counts: { [T
 			sub = "Add it to your Playbook in My Team.",
 			color = Theme.Color.Field,
 			tag = "NEW",
+			kind = "New",
 		}
-	elseif card.leveledUpTo then
+	end
+	local name = if def then def.name else "this play"
+	if Mastery.tierOf(before) >= Mastery.MAX_TIER then
+		local rolled: any = (card :: any).finish
+		local finish: string? = if typeof(rolled) == "string"
+			then rolled
+			elseif after and after.finish then after.finish
+			else nil
+		local legend = PlayCard.tierPalette(Mastery.MAX_TIER, finish)
 		return {
-			text = `Level up! Now level {card.leveledUpTo}`,
-			sub = `+{card.xpGained} XP`,
-			color = Theme.Color.Accent,
-			tag = `LV {card.leveledUpTo}`,
+			text = if finish then `New finish: {finish}` else "New finish unlocked",
+			sub = `{name} is a Lab Legend, so duplicates roll cosmetic finishes.`,
+			color = legend[2]:Lerp(Theme.Color.White, 0.25),
+			tag = if finish then string.upper(finish) else "FINISH",
+			kind = "Finish",
 		}
 	end
 	return {
-		text = `+{card.xpGained} XP`,
-		sub = if def then `Duplicate {def.name}: XP toward its next level.` else nil,
-		color = Theme.Color.Text,
-		tag = `+{card.xpGained} XP`,
+		text = `+1 Film Study: your next game with {name} counts double`,
+		sub = "Upgrade plays by using them in real games. No coins.",
+		color = Theme.Color.Accent,
+		tag = "+1 FILM",
+		kind = "Film",
 	}
 end
 
@@ -479,7 +501,7 @@ return function(root: Frame, params: any?): () -> ()
 		local backBorder = backBody:FindFirstChild("Border") :: UIStroke
 		local backTint = backBody:FindFirstChild("Tint") :: Frame
 
-		local front = PlayCard.new(def, owned, { showLevel = true, isNew = card.isNew })
+		local front = PlayCard.new(def, owned, { showLevel = true, isNew = card.isNew, showcase = true })
 		front.Visible = false
 		front.ZIndex = 3
 		front.Parent = holder
@@ -511,12 +533,13 @@ return function(root: Frame, params: any?): () -> ()
 			Parent = badge,
 		})
 
-		-- helper line under the card
+		-- helper line under the card (two lines when it's long)
+		local helperHeight = if #helper.text > 30 then 48 else 34
 		local helperLabel = Kit.label(helper.text, "Display", 28, {
 			Name = "Helper",
 			AnchorPoint = Vector2.new(0.5, 0),
 			Position = UDim2.new(0.5, 0, CENTER_Y + CARD_HEIGHT / 2, 12),
-			Size = UDim2.new(0.8, 0, 0, 34),
+			Size = UDim2.new(if helperHeight > 34 then 0.86 else 0.8, 0, 0, helperHeight),
 			TextColor3 = helper.color,
 			TextTransparency = 1,
 			ZIndex = 6,
@@ -531,7 +554,7 @@ return function(root: Frame, params: any?): () -> ()
 			local sub = Kit.label(helper.sub, "BodyBold", 17, {
 				Name = "Sub",
 				AnchorPoint = Vector2.new(0.5, 0),
-				Position = UDim2.new(0.5, 0, CENTER_Y + CARD_HEIGHT / 2, 48),
+				Position = UDim2.new(0.5, 0, CENTER_Y + CARD_HEIGHT / 2, helperHeight + 14),
 				Size = UDim2.new(0.7, 0, 0, 20),
 				TextColor3 = Theme.Color.TextDim,
 				TextTransparency = 1,
@@ -784,17 +807,22 @@ return function(root: Frame, params: any?): () -> ()
 					AnchorPoint = Vector2.new(0.5, 1),
 					Position = UDim2.fromScale(0.5, 1),
 					Size = UDim2.new(0.86, 0, 0.11, 0),
-					BackgroundColor3 = if c.isNew
+					BackgroundColor3 = if helper.kind == "New"
 						then Theme.Color.Field
-						elseif c.leveledUpTo then Theme.Color.Accent
-						else Theme.Color.Raised,
+						elseif helper.kind == "Film" then Theme.Color.Accent
+						else helper.color,
 					Parent = item,
 				}, { roundAll() })
 				Kit.label(helper.tag, "Heading", 15, {
 					AnchorPoint = Vector2.new(0.5, 0.5),
 					Position = UDim2.fromScale(0.5, 0.5),
 					Size = UDim2.fromScale(0.84, 0.7),
-					TextColor3 = if c.isNew or c.leveledUpTo then Theme.Color.Background else Theme.Color.Text,
+					TextColor3 = PlayCard.inkOn(
+						if helper.kind == "New"
+							then Theme.Color.Field
+							elseif helper.kind == "Film" then Theme.Color.Accent
+							else helper.color
+					),
 					Parent = tag,
 				})
 				local itemScale = Kit.new("UIScale", { Scale = 0, Parent = item }) :: UIScale
@@ -820,10 +848,12 @@ return function(root: Frame, params: any?): () -> ()
 			Name = "Buttons",
 			AnchorPoint = Vector2.new(0.5, 1),
 			Position = UDim2.new(0.5, 0, 1, -20),
-			Size = UDim2.fromOffset(if newCount > 0 then 440 else 220, 52),
+			Size = UDim2.new(0.94, 0, 0, 52),
 			ZIndex = 4,
 			Parent = stage,
 		}, {
+			-- shrinks with the screen so both buttons fit on small phones
+			Kit.new("UISizeConstraint", { MaxSize = Vector2.new(if newCount > 0 then 440 else 220, 52) }),
 			Kit.new("UIListLayout", {
 				FillDirection = Enum.FillDirection.Horizontal,
 				HorizontalAlignment = Enum.HorizontalAlignment.Center,
@@ -835,7 +865,7 @@ return function(root: Frame, params: any?): () -> ()
 			local toPlaybook = Kit.button("OPEN PLAYBOOK", "Secondary", {
 				Name = "Playbook",
 				LayoutOrder = 1,
-				Size = UDim2.fromOffset(210, 52),
+				Size = UDim2.new(0.5, -6, 1, 0),
 				Parent = buttons,
 			})
 			toPlaybook.Activated:Connect(function()
@@ -847,7 +877,7 @@ return function(root: Frame, params: any?): () -> ()
 		local done = Kit.button("DONE", "Primary", {
 			Name = "Done",
 			LayoutOrder = 2,
-			Size = UDim2.fromOffset(200, 52),
+			Size = if newCount > 0 then UDim2.new(0.5, -6, 1, 0) else UDim2.fromScale(1, 1),
 			Parent = buttons,
 		})
 		done.Activated:Connect(function()
@@ -888,17 +918,40 @@ return function(root: Frame, params: any?): () -> ()
 			return
 		end
 
-		-- Work out each card's helper line and level up front.
+		-- A tier 5 duplicate rolls a finish on the server; give the new profile
+		-- a moment to arrive so the reveal can name it.
+		local needsAfter = false
+		for _, c in cards do
+			local had = if before then before.plays[c.playId] else nil
+			if not c.isNew and Mastery.tierOf(had) >= Mastery.MAX_TIER then
+				needsAfter = true
+			end
+		end
+		if needsAfter then
+			local waitedFor = 0
+			while ClientState.get() == before and waitedFor < 1 do
+				waitedFor += task.wait(0.05)
+			end
+		end
+		local after = ClientState.get()
+
+		-- Work out each card's helper line and how it looks up front.
 		local helpers: { Helper } = {}
 		local ownedList: { Types.OwnedPlay } = {}
 		for i, c in cards do
 			local def = Plays.get(c.playId)
-			helpers[i] = helperFor(c, def, counts)
 			local existing = if before then before.plays[c.playId] else nil
+			local now = if after and after ~= before then after.plays[c.playId] else nil
+			helpers[i] = helperFor(c, def, counts, existing, now)
+			local shown = existing or now
 			ownedList[i] = {
 				count = (if existing then existing.count else 0) + 1,
-				level = c.leveledUpTo or (if existing then existing.level else 1),
+				level = if shown then shown.level else 1,
 				xp = 0,
+				tier = if existing then Mastery.tierOf(existing) else 0,
+				progress = if shown then shown.progress else 0,
+				filmStudy = if now then now.filmStudy elseif existing then existing.filmStudy else 0,
+				finish = if now and now.finish then now.finish elseif existing then existing.finish else nil,
 			}
 		end
 

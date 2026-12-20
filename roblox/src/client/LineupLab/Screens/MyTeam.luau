@@ -8,7 +8,11 @@
 --               and the owned collection to tap from. Save is enabled only
 --               when the playbook is legal; changes apply from the next game.
 --   Collection  every play in the game: owned ones in full colour with
---               their level, the rest as locked cards showing their rarity.
+--               their Mastery tier, the rest as locked cards showing their
+--               rarity. Tapping a card (or the "i" on a Playbook card)
+--               opens its detail sheet with the Play Mastery panel: tier
+--               track, current task and progress, boosts, trait, Film Study
+--               tokens and finish.
 --   Packs       unopened packs to open, the Lab Pack to buy with coins, and
 --               "View odds" on every rolled pack.
 --
@@ -26,6 +30,7 @@ local Rarity = require(Shared:WaitForChild("Rarity"))
 local Plays = require(Shared:WaitForChild("Plays"))
 local Packs = require(Shared:WaitForChild("Packs"))
 local PlaybookRules = require(Shared:WaitForChild("PlaybookRules"))
+local Mastery = require(Shared:WaitForChild("Mastery"))
 
 local LineupLab = script.Parent.Parent
 local ClientState = require(LineupLab.ClientState)
@@ -202,6 +207,8 @@ return function(root: Frame, params: any?): () -> ()
 	local saving = false
 	local statusOverride: { text: string, color: Color3, untilTime: number }? = nil
 	local wide = true
+	-- landscape phones: too narrow for the title and the tabs side by side
+	local compactHeader = false
 	local shownCoins = if profile then profile.coins else 0
 
 	-- Playbook tab hooks, set while that tab is open
@@ -441,6 +448,7 @@ return function(root: Frame, params: any?): () -> ()
 			Position = UDim2.fromOffset(116, 6),
 			Size = if wide then UDim2.new(0, 170, 1, -12) else UDim2.new(1, -(116 + 134), 1, -12),
 			TextXAlignment = Enum.TextXAlignment.Left,
+			Visible = not (wide and compactHeader),
 			Parent = header,
 		})
 		-- coins
@@ -472,10 +480,11 @@ return function(root: Frame, params: any?): () -> ()
 		})
 		if wide then
 			tabsRow.Visible = false
+			local tabsX = if compactHeader then 116 else 296
 			buildTabs(header, {
 				AnchorPoint = Vector2.new(0, 0.5),
-				Position = UDim2.new(0, 296, 0.5, 0),
-				Size = UDim2.new(1, -296 - 140, 0, 46),
+				Position = UDim2.new(0, tabsX, 0.5, 0),
+				Size = UDim2.new(1, -tabsX - 140, 0, 46),
 			})
 			local tabs = header:FindFirstChild("Tabs")
 			if tabs then
@@ -490,8 +499,15 @@ return function(root: Frame, params: any?): () -> ()
 		end
 	end
 
+	local function isCompact(): boolean
+		-- the header is the screen minus the side padding
+		local width = root.AbsoluteSize.X * 0.95
+		return width > 0 and width < 760
+	end
+
 	local function layout()
 		wide = root.AbsoluteSize.X >= root.AbsoluteSize.Y * 1.15
+		compactHeader = isCompact()
 		-- Keep clear of Roblox's top bar when this GUI ignores the inset.
 		local inset = GuiService:GetGuiInset()
 		local parentGui = root.Parent
@@ -582,7 +598,360 @@ return function(root: Frame, params: any?): () -> ()
 		return row
 	end
 
-	-- Detail sheet (Collection) ---------------------------------------------
+	-- Detail sheet (Collection and Playbook) -----------------------------------
+
+	-- The Mastery panel: tier track, current task, boosts, trait, Film Study
+	-- and finish. Built into a vertical list (`list`) with fixed heights.
+	local function masteryPanel(list: Instance, def: Types.PlayDef, owned: Types.OwnedPlay, order: number)
+		local tier = Mastery.tierOf(owned)
+		local panel = frame({
+			Name = "Mastery",
+			LayoutOrder = order,
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = Theme.Color.Raised,
+			Parent = list,
+		}, {
+			Kit.corner(Theme.Radius.Button),
+			Kit.stroke(
+				if tier > 0 then PlayCard.tierPalette(tier, owned.finish)[2] else Theme.Color.Divider,
+				1.5,
+				if tier > 0 then 0.25 else 0
+			),
+			pad(10),
+			Kit.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }),
+		})
+		local n = 0
+		local function nextOrder(): number
+			n += 1
+			return n
+		end
+		local function line(
+			text: string,
+			style: Kit.LabelStyle,
+			size: number,
+			height: number,
+			color: Color3?
+		): TextLabel
+			local l = Kit.label(text, style, size, {
+				LayoutOrder = nextOrder(),
+				Size = UDim2.new(1, 0, 0, height),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				TextColor3 = color or Theme.Color.Text,
+				Parent = panel,
+			})
+			local constraint = l:FindFirstChildOfClass("UITextSizeConstraint")
+			if constraint then
+				constraint.MinTextSize = 9
+			end
+			return l
+		end
+
+		-- title row
+		local titleRow =
+			frame({ Name = "Title", LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 24), Parent = panel })
+		Kit.label("PLAY MASTERY", "Display", 18, {
+			Size = UDim2.fromScale(0.55, 1),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = titleRow,
+		})
+		local tierDef = Mastery.tierDef(tier)
+		local tierPill = frame({
+			Name = "TierPill",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.fromScale(1, 0.5),
+			Size = UDim2.new(0.42, 0, 1, 0),
+			BackgroundColor3 = if tier > 0 then Theme.Color.White else Theme.Color.Panel,
+			Parent = titleRow,
+		}, { roundAll() })
+		if tier > 0 then
+			Kit.new(
+				"UIGradient",
+				{ Color = PlayCard.tierSequence(tier, owned.finish), Rotation = 0, Parent = tierPill }
+			)
+		else
+			Kit.stroke(Theme.Color.Divider, 1).Parent = tierPill
+		end
+		Kit.label(if tierDef then string.upper(tierDef.name) else "UNRANKED", "Heading", 14, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(0.86, 0.66),
+			TextColor3 = if tier > 0 then PlayCard.tierInk(tier, owned.finish) else Theme.Color.TextDim,
+			Parent = tierPill,
+		})
+		line("Upgrade plays by using them in real games. No coins.", "BodyBold", 14, 18, Theme.Color.TextDim)
+
+		-- the 5-step tier track
+		local track =
+			frame({ Name = "Track", LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 50), Parent = panel })
+		frame({
+			Name = "Rail",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0.1, 0, 0, 15),
+			Size = UDim2.new(0.8, 0, 0, 3),
+			BackgroundColor3 = Theme.Color.Divider,
+			Parent = track,
+		}, { roundAll() })
+		if tier > 1 then
+			frame({
+				Name = "RailFill",
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0.1, 0, 0, 15),
+				Size = UDim2.new(0.8 * (math.min(tier, 5) - 1) / 4, 0, 0, 3),
+				BackgroundColor3 = Theme.Color.White,
+				Parent = track,
+			}, {
+				roundAll(),
+				Kit.new("UIGradient", { Color = PlayCard.tierSequence(tier, owned.finish), Rotation = 0 }),
+			})
+		end
+		for i = 1, Mastery.MAX_TIER do
+			local x = 0.1 + 0.8 * (i - 1) / 4
+			local earned = i <= tier
+			local isNext = i == tier + 1
+			local node = frame({
+				Name = `Node{i}`,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(x, 0, 0, 15),
+				Size = UDim2.fromOffset(if isNext then 20 else 18, if isNext then 20 else 18),
+				Rotation = 45,
+				BackgroundColor3 = if earned then Theme.Color.White else Theme.Color.Panel,
+				Parent = track,
+			}, { Kit.corner(4) })
+			if earned then
+				Kit.new("UIGradient", { Color = PlayCard.tierSequence(i, owned.finish), Rotation = 45, Parent = node })
+				Kit.stroke(Theme.Color.White, 1.5, 0.3).Parent = node
+			else
+				local ring =
+					Kit.stroke(if isNext then Theme.Color.Accent else Theme.Color.Divider, if isNext then 2 else 1.5)
+				ring.Parent = node
+				if isNext then
+					loop(ring, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
+						Transparency = 0.7,
+					})
+				end
+			end
+			local name = (Mastery.tierDef(i) :: Mastery.TierDef).name
+			local tag = Kit.label(string.upper(name), "Heading", 10, {
+				AnchorPoint = Vector2.new(0.5, 0),
+				Position = UDim2.new(x, 0, 0, 30),
+				Size = UDim2.new(0.22, 0, 0, 14),
+				TextColor3 = if earned
+					then Theme.Color.Text
+					elseif isNext then Theme.Color.Accent
+					else Theme.Color.TextDim,
+				Parent = track,
+			})
+			local constraint = tag:FindFirstChildOfClass("UITextSizeConstraint")
+			if constraint then
+				constraint.MinTextSize = 7
+			end
+		end
+
+		-- the current task and its progress
+		local nextTask = Mastery.nextTask(def.type, owned)
+		if nextTask then
+			local nextDef = Mastery.tierDef(tier + 1) :: Mastery.TierDef
+			line(`NEXT: {string.upper(nextDef.name)}`, "Heading", 13, 16, Theme.Color.Accent)
+			line(nextTask.text, "BodyBold", 18, 24)
+			local progress = math.max(0, owned.progress or 0)
+			local target = math.max(1, nextTask.target)
+			local barRow =
+				frame({ Name = "Progress", LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 16), Parent = panel })
+			local bar = frame({
+				Name = "Bar",
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.fromScale(0, 0.5),
+				Size = UDim2.new(1, -70, 0, 10),
+				BackgroundColor3 = Theme.Color.Divider,
+				Parent = barRow,
+			}, { roundAll() })
+			local fill = frame({
+				Name = "Fill",
+				Size = UDim2.fromScale(0, 1),
+				BackgroundColor3 = Theme.Color.White,
+				Parent = bar,
+			}, {
+				roundAll(),
+				Kit.new("UIGradient", { Color = PlayCard.tierSequence(tier + 1, owned.finish), Rotation = 0 }),
+			})
+			local fraction = math.clamp(progress / target, 0, 1)
+			Kit.tween(fill, Theme.Motion.Reveal, { Size = UDim2.fromScale(math.max(fraction, 0.03), 1) })
+			Kit.label(`{math.min(progress, target)} / {target}`, "Heading", 14, {
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.fromScale(1, 0.5),
+				Size = UDim2.new(0, 64, 1, 0),
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Parent = barRow,
+			})
+			local nextBoost = Mastery.BOOSTS[def.type][tier + 1]
+			local trait = Mastery.TRAITS[def.type]
+			if nextBoost then
+				line(`Unlocks {nextBoost.label}`, "Body", 14, 18, Theme.Color.TextDim)
+			elseif trait then
+				line(`Unlocks the {trait.name} trait`, "Body", 14, 18, Theme.Color.TextDim)
+			end
+		else
+			line("FULLY MASTERED", "Heading", 15, 18, Theme.Color.Field)
+			line("Every tier earned. Duplicates now roll cosmetic finishes.", "Body", 14, 18, Theme.Color.TextDim)
+		end
+
+		-- Film Study tokens
+		local film = owned.filmStudy or 0
+		if film > 0 then
+			local row = frame({
+				Name = "FilmStudy",
+				LayoutOrder = nextOrder(),
+				Size = UDim2.new(1, 0, 0, 40),
+				BackgroundColor3 = Theme.Color.Accent:Lerp(Theme.Color.Background, 0.82),
+				Parent = panel,
+			}, { Kit.corner(8), Kit.stroke(Theme.Color.Accent, 1, 0.5) })
+			-- a little film strip
+			local strip = frame({
+				Name = "Strip",
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 8, 0.5, 0),
+				Size = UDim2.fromOffset(26, 22),
+				BackgroundColor3 = Theme.Color.Accent,
+				Parent = row,
+			}, { Kit.corner(3) })
+			for k = 0, 2 do
+				for _, y in { 0.12, 0.72 } do
+					frame({
+						AnchorPoint = Vector2.new(0.5, 0),
+						Position = UDim2.fromScale(0.2 + k * 0.3, y),
+						Size = UDim2.fromScale(0.16, 0.16),
+						BackgroundColor3 = Theme.Color.Background,
+						Parent = strip,
+					})
+				end
+			end
+			Kit.label(`FILM STUDY ×{film}`, "Heading", 14, {
+				Position = UDim2.new(0, 42, 0.08, 0),
+				Size = UDim2.new(1, -50, 0.44, 0),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextColor3 = Theme.Color.Accent,
+				Parent = row,
+			})
+			Kit.label("Next game with this play counts double", "BodyBold", 13, {
+				Position = UDim2.new(0, 42, 0.52, 0),
+				Size = UDim2.new(1, -50, 0.4, 0),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextColor3 = Theme.Color.Text,
+				Parent = row,
+			})
+		end
+
+		-- boosts earned
+		local boosts = Mastery.boostsFor(def.type, owned)
+		local pct = math.floor(Mastery.totalBoost(owned) * 100 + 0.5)
+		line(
+			`BOOSTS  ·  +{pct}% OF +{math.floor(Mastery.MAX_BOOST * 100 + 0.5)}% MAX`,
+			"Heading",
+			13,
+			16,
+			Theme.Color.TextDim
+		)
+		if #boosts == 0 then
+			line("None yet. Finish the task above for the first one.", "Body", 14, 18, Theme.Color.TextDim)
+		end
+		for i = 1, #boosts do
+			local boost = Mastery.BOOSTS[def.type][i]
+			local row =
+				frame({ Name = "Boost", LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 20), Parent = panel })
+			local dot = frame({
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 2, 0.5, 0),
+				Size = UDim2.fromOffset(10, 10),
+				Rotation = 45,
+				BackgroundColor3 = Theme.Color.White,
+				Parent = row,
+			}, { Kit.new("UIGradient", { Color = PlayCard.tierSequence(i, owned.finish), Rotation = 45 }) })
+			dot.Name = "Dot"
+			Kit.label(boost.label, "BodyBold", 15, {
+				Position = UDim2.new(0, 20, 0, 0),
+				Size = UDim2.new(1, -20, 1, 0),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextColor3 = Theme.Color.Field:Lerp(Theme.Color.White, 0.3),
+				Parent = row,
+			})
+		end
+
+		-- the signature trait
+		local trait = Mastery.TRAITS[def.type]
+		if trait then
+			local has = tier >= Mastery.MAX_TIER
+			local box = frame({
+				Name = "Trait",
+				LayoutOrder = nextOrder(),
+				Size = UDim2.new(1, 0, 0, 46),
+				BackgroundColor3 = Theme.Color.Panel,
+				Parent = panel,
+			}, { Kit.corner(8) })
+			local boxStroke = Kit.stroke(Theme.Color.White, 1.5, if has then 0 else 0.6)
+			Kit.new("UIGradient", { Color = PlayCard.tierSequence(5, owned.finish), Parent = boxStroke })
+			boxStroke.Parent = box
+			local gem = frame({
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.new(0, 22, 0.5, 0),
+				Size = UDim2.fromOffset(18, 18),
+				Rotation = 45,
+				BackgroundColor3 = if has then Theme.Color.White else Theme.Color.Divider,
+				Parent = box,
+			}, { Kit.corner(3) })
+			if has then
+				Kit.new("UIGradient", { Color = PlayCard.tierSequence(5, owned.finish), Rotation = 45, Parent = gem })
+			end
+			Kit.label(
+				if has then `TRAIT: {string.upper(trait.name)}` else `LAB LEGEND TRAIT: {string.upper(trait.name)}`,
+				"Heading",
+				14,
+				{
+					Position = UDim2.new(0, 42, 0.06, 0),
+					Size = UDim2.new(1, -50, 0.44, 0),
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextColor3 = if has then Theme.Color.Text else Theme.Color.TextDim,
+					Parent = box,
+				}
+			)
+			Kit.label(trait.description, "Body", 13, {
+				Position = UDim2.new(0, 42, 0.5, 0),
+				Size = UDim2.new(1, -50, 0.44, 0),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextColor3 = Theme.Color.TextDim,
+				Parent = box,
+			})
+		end
+
+		-- cosmetic finish
+		if owned.finish then
+			local row =
+				frame({ Name = "Finish", LayoutOrder = nextOrder(), Size = UDim2.new(1, 0, 0, 24), Parent = panel })
+			Kit.label("FINISH", "Heading", 13, {
+				Size = UDim2.new(0, 60, 1, 0),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextColor3 = Theme.Color.TextDim,
+				Parent = row,
+			})
+			local chip = frame({
+				Position = UDim2.new(0, 64, 0, 0),
+				Size = UDim2.new(0.5, 0, 1, 0),
+				BackgroundColor3 = Theme.Color.White,
+				Parent = row,
+			}, {
+				roundAll(),
+				Kit.new("UIGradient", { Color = PlayCard.tierSequence(5, owned.finish), Rotation = 0 }),
+			})
+			Kit.label(string.upper(owned.finish), "Heading", 13, {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(0.86, 0.66),
+				TextColor3 = PlayCard.tierInk(5, owned.finish),
+				Parent = chip,
+			})
+		end
+	end
 
 	local function openDetail(def: Types.PlayDef)
 		local existing = root:FindFirstChild("Detail")
@@ -609,54 +978,63 @@ return function(root: Frame, params: any?): () -> ()
 			Name = "Sheet",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.53),
-			Size = if wide then UDim2.fromScale(0.72, 0.84) else UDim2.fromScale(0.94, 0.72),
+			Size = if wide then UDim2.fromScale(0.8, 0.88) else UDim2.fromScale(0.94, 0.8),
 			ZIndex = 2,
 			Parent = layer,
 		})
-		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(820, 560), Parent = panel })
+		Kit.new("UISizeConstraint", { MaxSize = Vector2.new(900, 600), Parent = panel })
 		pad(14).Parent = panel
 		local scale = Kit.new("UIScale", { Scale = 0.9, Parent = panel }) :: UIScale
 		Kit.tween(scale, Theme.Motion.Reveal, { Scale = 1 })
 
 		local cardHolder = frame({
 			Name = "CardHolder",
-			Size = if wide then UDim2.fromScale(0.4, 1) else UDim2.fromScale(0.46, 1),
+			Size = if wide then UDim2.fromScale(0.38, 1) else UDim2.fromScale(1, 0.42),
 			Parent = panel,
 		})
 		local card = PlayCard.new(def, owned, {
 			state = if owned then "Normal" else "Locked",
 			showLevel = true,
+			showcase = true,
 		})
+		card.AnchorPoint = Vector2.new(0.5, 0.5)
+		card.Position = UDim2.fromScale(0.5, 0.5)
+		card.Size = UDim2.fromScale(if wide then 0.9 else 1, if wide then 1 else 0.94)
 		card.Parent = cardHolder
 
-		local info = frame({
+		local info = scroller({
 			Name = "Info",
-			Position = if wide then UDim2.fromScale(0.44, 0) else UDim2.fromScale(0.5, 0),
-			Size = if wide then UDim2.fromScale(0.56, 1) else UDim2.fromScale(0.5, 1),
+			Position = if wide then UDim2.fromScale(0.41, 0) else UDim2.fromScale(0, 0.44),
+			Size = if wide then UDim2.fromScale(0.59, 1) else UDim2.fromScale(1, 0.56),
+			ScrollBarThickness = 3,
 			Parent = panel,
+		})
+		Kit.new("UIPadding", { PaddingRight = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8), Parent = info })
+		Kit.new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = info })
+
+		local rarityColor: Color3 = Rarity.COLOR[def.rarity]
+		-- name and close
+		local top = frame({ Name = "Top", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 44), Parent = info })
+		Kit.label(def.name, "Display", 32, {
+			Name = "Name",
+			Size = UDim2.new(1, -104, 1, 0),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			Parent = top,
 		})
 		local close = Kit.button("CLOSE", "Secondary", {
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.fromScale(1, 0),
 			Size = UDim2.fromOffset(96, 44),
-			Parent = info,
+			Parent = top,
 		})
 		close.Activated:Connect(function()
 			layer:Destroy()
 		end)
-		local rarityColor: Color3 = Rarity.COLOR[def.rarity]
-		Kit.label(def.name, "Display", 34, {
-			Name = "Name",
-			Position = UDim2.fromScale(0, 0.12),
-			Size = UDim2.fromScale(1, 0.14),
-			TextXAlignment = Enum.TextXAlignment.Left,
-			Parent = info,
-		})
 		-- tags
 		local tags = frame({
 			Name = "Tags",
-			Position = UDim2.fromScale(0, 0.28),
-			Size = UDim2.fromScale(1, 0.09),
+			LayoutOrder = 2,
+			Size = UDim2.new(1, 0, 0, 28),
 			Parent = info,
 		}, {
 			Kit.new("UIListLayout", {
@@ -665,14 +1043,17 @@ return function(root: Frame, params: any?): () -> ()
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}),
 		})
-		local function tag(text: string, color: Color3, order: number)
+		local function tag(text: string, color: Color3, order: number, sequence: ColorSequence?)
 			local t = frame({
 				Name = "Tag",
 				LayoutOrder = order,
-				Size = UDim2.fromScale(0.32, 1),
-				BackgroundColor3 = color,
+				Size = UDim2.fromScale(0.31, 1),
+				BackgroundColor3 = if sequence then Theme.Color.White else color,
 				Parent = tags,
 			}, { roundAll() })
+			if sequence then
+				Kit.new("UIGradient", { Color = sequence, Rotation = 0, Parent = t })
+			end
 			Kit.label(text, "Heading", 14, {
 				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(0.5, 0.5),
@@ -683,18 +1064,28 @@ return function(root: Frame, params: any?): () -> ()
 		end
 		tag(string.upper(Plays.TYPE_LABEL[def.type]), Theme.PlayTypeColor[def.type], 1)
 		tag(string.upper(def.rarity), rarityColor, 2)
-		Kit.label(def.formation, "BodyBold", 18, {
+		local tier = Mastery.tierOf(owned)
+		local tierDef = Mastery.tierDef(tier)
+		if owned and tierDef then
+			tag(
+				string.upper(tierDef.name),
+				PlayCard.tierPalette(tier, owned.finish)[2],
+				3,
+				PlayCard.tierSequence(tier, owned.finish)
+			)
+		end
+		Kit.label(def.formation, "BodyBold", 17, {
 			Name = "Formation",
-			Position = UDim2.fromScale(0, 0.4),
-			Size = UDim2.fromScale(1, 0.07),
+			LayoutOrder = 3,
+			Size = UDim2.new(1, 0, 0, 20),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextColor3 = Theme.Color.TextDim,
 			Parent = info,
 		})
-		Kit.label(def.blurb, "Body", 18, {
+		Kit.label(def.blurb, "Body", 17, {
 			Name = "Blurb",
-			Position = UDim2.fromScale(0, 0.49),
-			Size = UDim2.fromScale(1, 0.14),
+			LayoutOrder = 4,
+			Size = UDim2.new(1, 0, 0, 40),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Top,
 			Parent = info,
@@ -703,45 +1094,6 @@ return function(root: Frame, params: any?): () -> ()
 		local statusText: string
 		local statusColor: Color3
 		if owned then
-			local level = owned.level
-			local need = Plays.xpForNextLevel(level)
-			Kit.label(`LEVEL {level}`, "Heading", 18, {
-				Name = "Level",
-				Position = UDim2.fromScale(0, 0.66),
-				Size = UDim2.fromScale(0.5, 0.07),
-				TextXAlignment = Enum.TextXAlignment.Left,
-				TextColor3 = rarityColor,
-				Parent = info,
-			})
-			local boost = math.floor(((Plays.LEVEL_BOOST[level] or 1) - 1) * 100 + 0.5)
-			Kit.label(
-				if need then `{owned.xp} / {need} XP  ·  +{boost}% boost` else `MAX LEVEL  ·  +{boost}% boost`,
-				"BodyBold",
-				15,
-				{
-					Name = "Xp",
-					Position = UDim2.fromScale(0.5, 0.66),
-					Size = UDim2.fromScale(0.5, 0.07),
-					TextXAlignment = Enum.TextXAlignment.Right,
-					TextColor3 = Theme.Color.TextDim,
-					Parent = info,
-				}
-			)
-			local track = frame({
-				Name = "XpBar",
-				Position = UDim2.fromScale(0, 0.75),
-				Size = UDim2.new(1, 0, 0, 10),
-				BackgroundColor3 = Theme.Color.Divider,
-				Parent = info,
-			}, { roundAll() })
-			local fill = frame({
-				Name = "Fill",
-				Size = UDim2.fromScale(0, 1),
-				BackgroundColor3 = Theme.Color.White,
-				Parent = track,
-			}, { roundAll(), Kit.gradient(rarityColor, Rarity.COLOR_2[def.rarity], 0) })
-			local fraction = if need then math.clamp(owned.xp / need, 0, 1) else 1
-			Kit.tween(fill, Theme.Motion.Reveal, { Size = UDim2.fromScale(math.max(fraction, 0.02), 1) })
 			if table.find(draft, def.id) then
 				statusText = "In your Playbook."
 				statusColor = Theme.Color.Field
@@ -759,15 +1111,18 @@ return function(root: Frame, params: any?): () -> ()
 			statusText = `Not owned yet. {def.rarity} plays come out of every rolled pack.`
 			statusColor = Theme.Color.TextDim
 		end
-		Kit.label(statusText, "BodyBold", 16, {
+		Kit.label(statusText, "BodyBold", 15, {
 			Name = "Status",
-			Position = UDim2.fromScale(0, 0.82),
-			Size = UDim2.fromScale(1, 0.16),
+			LayoutOrder = 5,
+			Size = UDim2.new(1, 0, 0, 34),
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Top,
 			TextColor3 = statusColor,
 			Parent = info,
 		})
+		if owned then
+			masteryPanel(info, def, owned, 6)
+		end
 	end
 
 	-- Playbook tab ----------------------------------------------------------
@@ -935,6 +1290,25 @@ return function(root: Frame, params: any?): () -> ()
 				card.Parent = grid
 				cards[def.id] = card
 				local hit = PlayCard.button(card)
+				-- "i" opens the detail sheet (Mastery) without toggling the card
+				local infoButton = Kit.new("TextButton", {
+					Name = "Info",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new(0, 10, 0, 10),
+					Size = UDim2.fromOffset(26, 26),
+					AutoButtonColor = false,
+					BackgroundColor3 = Theme.Color.Background,
+					BackgroundTransparency = 0.1,
+					Text = "i",
+					FontFace = Theme.Font.Display,
+					TextColor3 = Theme.Color.Text,
+					TextSize = 16,
+					ZIndex = 62,
+					Parent = card,
+				}, { roundAll(), Kit.stroke(Theme.Color.White, 1.5, 0.35) }) :: TextButton
+				infoButton.Activated:Connect(function()
+					openDetail(def)
+				end)
 				hit.Activated:Connect(function()
 					local index = table.find(draft, def.id)
 					local label = Plays.TYPE_LABEL[def.type]
@@ -1107,7 +1481,12 @@ return function(root: Frame, params: any?): () -> ()
 					Parent = tile,
 				})
 				local owned = p.plays[def.id]
-				Kit.label(`{string.upper(def.rarity)}  ·  LV {if owned then owned.level else 1}`, "Heading", 11, {
+				local slotTier = Mastery.tierDef(Mastery.tierOf(owned))
+				local sub = string.upper(def.rarity)
+				if slotTier then
+					sub ..= `  ·  {string.upper(slotTier.name)}`
+				end
+				Kit.label(sub, "Heading", 11, {
 					Name = "Sub",
 					Position = UDim2.new(0, 15, 0.6, 0),
 					Size = UDim2.new(1, -38, 0.3, 0),
@@ -1718,6 +2097,8 @@ return function(root: Frame, params: any?): () -> ()
 			if nowWide ~= wide then
 				layout()
 				renderBody()
+			elseif isCompact() ~= compactHeader then
+				layout()
 			end
 		end)
 	end)

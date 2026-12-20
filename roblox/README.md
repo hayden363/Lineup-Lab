@@ -1,4 +1,22 @@
-# Lineup Lab (Roblox): cutscenes and intro
+# Lineup Lab (Roblox): menus, play cards, Challenges, cutscenes and intro
+
+What's in this folder:
+
+- `docs/DESIGN.md`: the design for play cards, packs, the Playbook, Play
+  Mastery upgrades, Next Game and Play a Friend stadiums, Challenges and the
+  Gauntlet, the loading screen and on-field effects.
+- `src/first`: the loading screen with the rebuilt Lineup Lab logo.
+- `src/shared/LineupLab`: plays, rarities and odds, packs, playbook rules,
+  Mastery, Challenges chapters.
+- `src/server/LineupLab`: saving, packs, playbook, Challenges, Mastery,
+  stadium builder and game-mode hooks.
+- `src/client/LineupLab`: the hub, My Team, pack opening, Challenges and
+  every other screen.
+- `src/client/Field`: receiver icons and on-field effects.
+- `src/client/Cinematic` and `src/shared/Cinematic`: the cutscene system
+  (below).
+
+## Cutscenes and intro
 
 A drop-in system that gives the game a movie-style intro and lets you add
 cutscenes anywhere: widescreen film bars, fades, a warm film colour grade with

@@ -220,7 +220,7 @@ local function seedFor(profile: Types.Profile?): number
 	local attempts = 0
 	if profile and profile.challenges then
 		for _, progress in profile.challenges do
-			attempts += progress.attempts
+			attempts += progress.attempts or 0
 		end
 	end
 	return math.abs(Players.LocalPlayer.UserId) + math.floor(os.time() / 86400) + attempts

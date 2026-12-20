@@ -10,6 +10,7 @@
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ReplicatedFirst = game:GetService("ReplicatedFirst")
 local UserInputService = game:GetService("UserInputService")
 
 local CinematicPlayer = require(script.Parent:WaitForChild("Cinematic"):WaitForChild("CinematicPlayer"))
@@ -60,6 +61,15 @@ local function playIntro()
 		return
 	end
 	character:WaitForChild("HumanoidRootPart", 10)
+
+	-- let the Lineup Lab loading screen finish its logo first, so the intro
+	-- plays in full right after it
+	if ReplicatedFirst:FindFirstChild("LineupLabLoading") then
+		local waitStart = os.clock()
+		while player:GetAttribute("LineupLabLoadingDone") ~= true and os.clock() - waitStart < 30 do
+			task.wait(0.1)
+		end
+	end
 
 	local seen = false
 	if not (RunService:IsStudio() and ALWAYS_FULL_INTRO_IN_STUDIO) then

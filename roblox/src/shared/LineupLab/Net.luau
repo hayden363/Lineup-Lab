@@ -26,6 +26,7 @@ Net.EVENTS = {
 	ProfileChanged = "ProfileChanged", -- (Profile)
 	ChallengeResult = "ChallengeResult", -- (ChallengeResult)
 	Toast = "Toast", -- (text, kind) small notifications
+	MasteryUp = "MasteryUp", -- ({ { playId, newTier, boostLabel?, traitName? } })
 }
 
 local FOLDER = "LineupLabRemotes"

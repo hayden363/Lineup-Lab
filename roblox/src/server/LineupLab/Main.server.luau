@@ -22,8 +22,41 @@
 --     ServerStorage.LineupLabAPI.GrantCoins:Invoke(player, amount)
 --     ServerStorage.LineupLabAPI.GrantPack:Invoke(player, packId, count?)
 --
--- Challenges: ChallengeService (separate module) gets gameplay events via
--- ChallengeService.recordEvent; see docs/DESIGN.md.
+-- Gameplay events (Challenges and Play Mastery):
+--   Report EVERY gameplay event to ChallengeService.recordEvent(player,
+--   event, value, details), in every mode, not just during a challenge. It
+--   counts the event for an active challenge and forwards it to
+--   MasteryService (Play Mastery, the card upgrade system). Don't also call
+--   MasteryService.recordEvent yourself, or events are counted twice.
+--   With each play's events send:
+--     details.playId     the play card that was called (needed for Mastery)
+--     details.playType   "Deep" | "Medium" | "Short" | "Run"
+--     details.down       1 to 4, the down the play started on
+--     details.quarter    1 to 4 (5 for overtime)
+--     details.twoMinute  true inside the last two minutes of a half
+--   and "GameEnd" with details.won when the game is over (that commits
+--   Mastery progress; an unfinished game gives nothing).
+--
+--   local ChallengeService = require(LL.ChallengeService)
+--   local MasteryService = require(LL.MasteryService)
+--   MasteryService.beginGame(player)            -- at kickoff (challenges do it for you)
+--   ChallengeService.recordEvent(player, "PassComplete", 23,
+--       { playId = id, playType = "Medium", down = 3, quarter = 2, twoMinute = false })
+--   local boosts, trait = MasteryService.getBoosts(player, playId)  -- when a play is called
+--       -- each boost: { stat, amount, situational? }; multiply that stat by
+--       -- (1 + amount), only on 3rd down / in the red zone when situational
+--       -- is "ThirdDown" / "RedZone". trait (tier 5): { id, name, description }.
+--   ChallengeService.recordEvent(player, "GameEnd", nil, { won = true, margin = 7 })
+--   MasteryService.abandonGame(player)          -- if the player quits a game
+--   Challenges: read ChallengeService.getActive(player) -> (challengeId?, scenario?)
+--   at match start and call ChallengeService.finish(player, won) when the
+--   drive, half or game is over (Option B: .GetActiveChallenge:Invoke(player)
+--   -> { challengeId, scenario } and .FinishChallenge:Invoke(player, won)).
+--   Option B: ServerStorage.LineupLabAPI.RecordGameEvent:Invoke(player, event, value, details),
+--     .BeginGame:Invoke(player) (SetInGame(player, true) also does this) and
+--     .GetPlayBoosts:Invoke(player, playId) -> { boosts = {...}, trait = trait? }
+--   The client hears every tier gained on the "MasteryUp" RemoteEvent.
+--   See docs/DESIGN.md and Shared.LineupLab.Mastery.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -54,9 +87,12 @@ local GameModes = require(script.Parent:WaitForChild("GameModes"))
 
 type ChallengeServiceModule = {
 	init: (() -> ())?,
+	recordEvent: (player: Player, event: any, value: number?, details: any) -> (),
 	start: (player: Player, challengeId: string) -> any,
 	abandon: (player: Player) -> any,
 	startGauntlet: (player: Player) -> any,
+	finish: (player: Player, won: boolean?) -> any,
+	getActive: (player: Player) -> (string?, any),
 }
 
 local ChallengeService: ChallengeServiceModule? = nil
@@ -69,6 +105,29 @@ do
 		else
 			warn(`[LineupLab] ChallengeService failed to load: {result}`)
 		end
+	end
+end
+
+type MasteryServiceModule = {
+	init: () -> (),
+	beginGame: (player: Player) -> (),
+	abandonGame: (player: Player) -> (),
+	recordEvent: (player: Player, event: any, value: number?, details: any) -> (),
+	getBoosts: (player: Player, playId: string) -> (any, any),
+}
+
+local MasteryService: MasteryServiceModule? = nil
+do
+	local moduleScript = script.Parent:FindFirstChild("MasteryService")
+	if moduleScript and moduleScript:IsA("ModuleScript") then
+		local ok, result = pcall(require, moduleScript)
+		if ok and typeof(result) == "table" then
+			MasteryService = result :: any
+		else
+			warn(`[LineupLab] MasteryService failed to load: {result}`)
+		end
+	else
+		warn("[LineupLab] MasteryService module not found; Play Mastery is off")
 	end
 end
 
@@ -257,7 +316,54 @@ do
 	bind("SetInGame", function(player: any, inGame: any)
 		if isPlayer(player) then
 			Collection.setInGame(player, inGame == true)
+			local mastery = MasteryService
+			if inGame == true and mastery then
+				mastery.beginGame(player)
+			end
 		end
+	end)
+	bind("BeginGame", function(player: any)
+		local mastery = MasteryService
+		if isPlayer(player) and mastery then
+			mastery.beginGame(player)
+		end
+	end)
+	bind("RecordGameEvent", function(player: any, event: any, value: any, details: any)
+		if not isPlayer(player) or typeof(event) ~= "string" then
+			return
+		end
+		local amount: number? = if typeof(value) == "number" then value else nil
+		local info = if typeof(details) == "table" then details else nil
+		local challenges = ChallengeService
+		local mastery = MasteryService
+		if challenges then
+			challenges.recordEvent(player, event, amount, info)
+		elseif mastery then
+			mastery.recordEvent(player, event, amount, info)
+		end
+	end)
+	bind("GetActiveChallenge", function(player: any): { challengeId: string?, scenario: any }
+		local challenges = ChallengeService
+		if not isPlayer(player) or not challenges then
+			return { challengeId = nil, scenario = nil }
+		end
+		local challengeId, scenario = challenges.getActive(player)
+		return { challengeId = challengeId, scenario = scenario }
+	end)
+	bind("FinishChallenge", function(player: any, won: any): any
+		local challenges = ChallengeService
+		if not isPlayer(player) or not challenges then
+			return nil
+		end
+		return challenges.finish(player, if typeof(won) == "boolean" then won else nil)
+	end)
+	bind("GetPlayBoosts", function(player: any, playId: any): { boosts: any, trait: any }
+		local mastery = MasteryService
+		if not isPlayer(player) or typeof(playId) ~= "string" or not mastery then
+			return { boosts = {}, trait = nil }
+		end
+		local boosts, trait = mastery.getBoosts(player, playId)
+		return { boosts = boosts, trait = trait }
 	end)
 	bind("GetPlaybook", function(player: any): { string }
 		return if isPlayer(player) then Collection.getPlaybook(player) else {}
@@ -279,6 +385,13 @@ end
 PlayerData.onLoaded(function(player)
 	Collection.grantStarter(player)
 end)
+
+if MasteryService then
+	local ok, err = pcall(MasteryService.init)
+	if not ok then
+		warn(`[LineupLab] MasteryService.init errored: {err}`)
+	end
+end
 
 if ChallengeService and ChallengeService.init then
 	local ok, err = pcall(ChallengeService.init)

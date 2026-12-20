@@ -1192,7 +1192,7 @@ return function(root: Frame, _params: any?): () -> ()
 		-- top bar and Daily Drive chip
 		local barH = if h < 420 then 46 else 52
 		topBar.Size = UDim2.new(1, -28, 0, barH)
-		local playerW = math.clamp(w * 0.32, 170, 260)
+		local playerW = math.clamp(w * 0.32, 150, 260)
 		local coinW = if w < 400 then 116 else 140
 		playerChip.Size = UDim2.new(0, playerW, 1, 0)
 		coinPill.Size = UDim2.new(0, coinW, 1, 0)

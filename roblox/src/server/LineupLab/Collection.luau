@@ -17,6 +17,7 @@ local Rarity = require(Shared:WaitForChild("Rarity"))
 local Plays = require(Shared:WaitForChild("Plays"))
 local Packs = require(Shared:WaitForChild("Packs"))
 local PlaybookRules = require(Shared:WaitForChild("PlaybookRules"))
+local Mastery = require(Shared:WaitForChild("Mastery"))
 
 local PlayerData = require(script.Parent:WaitForChild("PlayerData"))
 
@@ -43,44 +44,57 @@ local function utcDay(): number
 	return math.floor(os.time() / 86400)
 end
 
--- Max XP kept on a max-level play: the size of the last level-up.
-local function xpCap(): number
-	return Plays.XP_TO_LEVEL[#Plays.XP_TO_LEVEL] or 0
+-- A cosmetic finish for a max-tier play, never the one it already has (so
+-- every duplicate shows something new).
+local function rollFinish(current: string?): string
+	local options: { string } = {}
+	for _, finish in Mastery.FINISHES do
+		if finish ~= current then
+			table.insert(options, finish)
+		end
+	end
+	if #options == 0 then
+		return current or Mastery.FINISHES[1]
+	end
+	return options[rng:NextInteger(1, #options)]
 end
 
 -- Adds one copy of a play to `data` and says what happened. No yields.
+--
+-- Duplicates feed Play Mastery (see Mastery.luau) instead of coin-free XP:
+-- below max tier a duplicate is +1 Film Study (the next game with that play
+-- counts double); at max tier it rolls a new cosmetic finish. PackCard keeps
+-- its shape, so for a duplicate xpGained is 0 and leveledUpTo is nil; the
+-- client reads the play's tier, filmStudy and finish from the profile.
+-- The old level/xp fields are left alone for old saves.
 local function applyPlay(data: Types.PlayerData, playId: string): Types.PackCard
 	local def = Plays.get(playId)
 	local rarity: Types.Rarity = if def then def.rarity else "Common"
 	local owned = data.plays[playId]
 	if not owned then
-		data.plays[playId] = { count = 1, level = 1, xp = 0 }
+		data.plays[playId] = { count = 1, level = 1, xp = 0, tier = 0, progress = 0 }
 		return { playId = playId, rarity = rarity, isNew = true, xpGained = 0 }
 	end
 
-	local gained = Rarity.DUPLICATE_XP[rarity] or 0
-	local startLevel = owned.level
 	owned.count += 1
-	owned.xp += gained
-	while owned.level < Plays.MAX_LEVEL do
-		local need = Plays.xpForNextLevel(owned.level)
-		if not need or owned.xp < need then
-			break
-		end
-		owned.xp -= need
-		owned.level += 1
+	local tier = Mastery.tierOf(owned)
+	if typeof(tier) ~= "number" or tier ~= tier then
+		tier = 0
 	end
-	if owned.level >= Plays.MAX_LEVEL then
-		owned.level = Plays.MAX_LEVEL
-		owned.xp = math.min(owned.xp, xpCap())
+	if tier < Mastery.MAX_TIER then
+		local film = owned.filmStudy
+		local current = if typeof(film) == "number" and film == film then math.max(0, math.floor(film)) else 0
+		owned.filmStudy = current + 1
+	else
+		owned.finish = rollFinish(owned.finish)
 	end
 
 	return {
 		playId = playId,
 		rarity = rarity,
 		isNew = false,
-		xpGained = gained,
-		leveledUpTo = if owned.level > startLevel then owned.level else nil,
+		xpGained = 0,
+		leveledUpTo = nil,
 	}
 end
 
@@ -424,6 +438,8 @@ function Collection.savePlaybook(
 end
 
 function Collection.setInGame(player: Player, value: boolean)
+	-- the client hides the menus while this is true (see App.client.luau)
+	player:SetAttribute("LineupLabInMatch", value)
 	if value then
 		inGame[player] = true
 	else

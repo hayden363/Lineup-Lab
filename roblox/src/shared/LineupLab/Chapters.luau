@@ -103,6 +103,7 @@ local function obj(text: string, stat: Types.Stat, target: number, atMost: boole
 end
 
 type ScenarioExtras = {
+	side: ("Offense" | "Defense")?,
 	scoreDiff: number?,
 	onlyPlayTypes: { Types.PlayType }?,
 	opponentStyle: string?,
@@ -117,6 +118,7 @@ local function drive(
 	local e: ScenarioExtras = extras or {}
 	return {
 		kind = "Drive",
+		side = e.side,
 		startYardLine = startYardLine,
 		maxPlays = maxPlays,
 		clockSeconds = clockSeconds,

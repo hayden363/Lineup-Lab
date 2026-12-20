@@ -7,7 +7,9 @@
 --   1. Main calls ChallengeService.start / startGauntlet from the remotes.
 --   2. The game reads ChallengeService.getActive(player) and applies the
 --      scenario (start yard line, clock, play limits, opponent style).
---   3. The game reports plays with ChallengeService.recordEvent.
+--   3. The game reports plays with ChallengeService.recordEvent. Every
+--      event is also forwarded to MasteryService (Play Mastery), during an
+--      attempt or not, so the game only reports to this one function.
 --   4. When the drive, half or game is over, the game calls
 --      ChallengeService.finish(player, won).
 
@@ -75,6 +77,49 @@ end
 local active: { [Player]: Attempt } = {}
 local initialized = false
 
+-- MasteryService, required lazily (and safely) the first time it's needed,
+-- so a problem there can never break Challenges.
+type MasteryForward = {
+	recordEvent: (
+		player: Player,
+		event: Types.GameEventName,
+		value: number?,
+		details: Types.GameEventDetails?
+	) -> (),
+	beginGame: (player: Player) -> (),
+	abandonGame: (player: Player) -> (),
+}
+
+local masteryModule: MasteryForward? = nil
+local masteryTried = false
+
+local function mastery(): MasteryForward?
+	if not masteryTried then
+		masteryTried = true
+		local moduleScript = script.Parent:FindFirstChild("MasteryService")
+		if moduleScript and moduleScript:IsA("ModuleScript") then
+			local ok, result = pcall(require, moduleScript)
+			if ok and typeof(result) == "table" then
+				masteryModule = result :: any
+			else
+				warn(`[ChallengeService] MasteryService failed to load: {result}`)
+			end
+		end
+	end
+	return masteryModule
+end
+
+local function tellMastery(label: string, fn: (MasteryForward) -> ())
+	local service = mastery()
+	if not service then
+		return
+	end
+	local ok, err = pcall(fn, service)
+	if not ok then
+		warn(`[ChallengeService] MasteryService.{label} failed: {err}`)
+	end
+end
+
 -- Helpers ----------------------------------------------------------------
 
 local function freshStats(): { [string]: number }
@@ -92,6 +137,7 @@ local function copyScenario(scenario: Types.Scenario): Types.Scenario
 	end
 	return {
 		kind = scenario.kind,
+		side = scenario.side,
 		startYardLine = scenario.startYardLine,
 		scoreDiff = scenario.scoreDiff,
 		clockSeconds = scenario.clockSeconds,
@@ -388,9 +434,30 @@ function ChallengeService.init()
 		return
 	end
 	initialized = true
-	Players.PlayerRemoving:Connect(function(player)
-		-- Leaving mid-attempt counts as nothing: no reward, no Gauntlet loss.
+	-- Leaving mid-challenge counts as nothing. Leaving mid-Gauntlet counts as
+	-- a loss (like abandon), so a losing game can't be skipped by leaving.
+	-- This runs just before the final save.
+	PlayerData.onRelease(function(player)
+		local attempt = active[player]
 		active[player] = nil
+		if attempt and attempt.kind == "Gauntlet" and os.clock() - attempt.startedAt <= STALE_SECONDS then
+			PlayerData.update(player, function(data: Types.PlayerData)
+				local run = ensureGauntlet(data)
+				if not run.active then
+					return
+				end
+				run.losses += 1
+				if run.losses >= Chapters.GAUNTLET.lives then
+					run.active = false
+				end
+			end)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		-- Deferred so the release callback above sees the attempt first.
+		task.defer(function()
+			active[player] = nil
+		end)
 	end)
 end
 
@@ -419,6 +486,9 @@ function ChallengeService.start(player: Player, challengeId: any): StartResult
 
 	local attempt = newAttempt("Challenge", def.id, def.scenario)
 	active[player] = attempt
+	tellMastery("beginGame", function(service)
+		service.beginGame(player)
+	end)
 	return { ok = true, scenario = copyScenario(attempt.scenario) }
 end
 
@@ -456,6 +526,9 @@ function ChallengeService.startGauntlet(player: Player): StartResult
 
 	local attempt = newAttempt("Gauntlet", Chapters.GAUNTLET_ID, ready)
 	active[player] = attempt
+	tellMastery("beginGame", function(service)
+		service.beginGame(player)
+	end)
 	return { ok = true, scenario = copyScenario(attempt.scenario) }
 end
 
@@ -464,6 +537,12 @@ end
 function ChallengeService.abandon(player: Player): { ok: boolean }
 	local attempt = active[player]
 	active[player] = nil
+	if attempt then
+		-- A quit attempt gives no Play Mastery progress either.
+		tellMastery("abandonGame", function(service)
+			service.abandonGame(player)
+		end)
+	end
 	if attempt and attempt.kind == "Gauntlet" and os.clock() - attempt.startedAt <= STALE_SECONDS then
 		finishGauntlet(player, attempt, false, true)
 	end
@@ -480,13 +559,19 @@ function ChallengeService.getActive(player: Player): (string?, Types.Scenario?)
 	return attempt.challengeId, copyScenario(attempt.scenario)
 end
 
--- Called by the game for every gameplay event during an attempt.
+-- Called by the game for every gameplay event (during an attempt or not;
+-- every event is forwarded to MasteryService first).
 function ChallengeService.recordEvent(
 	player: Player,
 	event: Types.GameEventName,
 	value: number?,
 	details: Types.GameEventDetails?
 )
+	-- Play Mastery counts every event, in or out of a challenge.
+	tellMastery("recordEvent", function(service)
+		service.recordEvent(player, event, value, details)
+	end)
+
 	local attempt = currentAttempt(player)
 	if not attempt or attempt.gameEnded and event ~= "GameEnd" then
 		return
@@ -553,6 +638,14 @@ function ChallengeService.finish(player: Player, won: boolean?): Types.Challenge
 	end
 	if typeof(won) == "boolean" and not attempt.gameEnded then
 		attempt.stats.wins = if won then 1 else 0
+	end
+	if not attempt.gameEnded then
+		-- The attempt is over even though the game sent no GameEnd, so its
+		-- Play Mastery progress counts too.
+		local didWin = attempt.stats.wins > 0
+		tellMastery("recordEvent", function(service)
+			service.recordEvent(player, "GameEnd", nil, { won = didWin })
+		end)
 	end
 	if attempt.kind == "Gauntlet" then
 		return finishGauntlet(player, attempt, attempt.stats.wins > 0, false)

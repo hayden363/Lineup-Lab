@@ -41,6 +41,15 @@ end
 local currentStadium: Model? = nil
 local currentStyle: StadiumStyle? = nil
 
+-- Each request can rebuild a whole stadium (thousands of parts) and toast a
+-- friend, so a player may only ask this often.
+local REQUEST_COOLDOWN = 5
+local lastRequest: { [Player]: number } = {}
+
+Players.PlayerRemoving:Connect(function(player)
+	lastRequest[player] = nil
+end)
+
 -- Builds (or reuses) the stadium of `style` around the field. Returns the
 -- model, or nil if there is no builder or no field.
 function GameModes.ensureStadium(style: StadiumStyle): Model?
@@ -108,8 +117,14 @@ function GameModes.request(player: Player, mode: string, friendUserId: number?):
 	if Collection.isInGame(player) then
 		return { ok = false, error = "You're already in a game." }
 	end
+	local now = os.clock()
+	local last = lastRequest[player]
+	if last and now - last < REQUEST_COOLDOWN then
+		return { ok = false, error = "Hang on, your game is getting ready." }
+	end
 
 	if mode == "Season" then
+		lastRequest[player] = now
 		runHook("onSeason", GameModes.onSeason, player)
 		return { ok = true }
 	end
@@ -127,6 +142,7 @@ function GameModes.request(player: Player, mode: string, friendUserId: number?):
 	if Collection.isInGame(friend) then
 		return { ok = false, error = `{friend.DisplayName} is in a game right now.` }
 	end
+	lastRequest[player] = now
 	runHook("onVersus", GameModes.onVersus, player, friend)
 	return { ok = true }
 end

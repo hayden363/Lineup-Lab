@@ -26,8 +26,8 @@ The menu becomes a stadium concourse with four big tiles:
 - The old starter "Quick Slants" pack is removed. New players open the
   **Rookie Playbook** pack: exactly 1 Deep, 3 Medium, 3 Short and 3 Run, all
   Common, which is a complete legal playbook. It is set as their playbook.
-- **Duplicates level up the play** you already own (Play XP), up to level 5,
-  with a small capped boost (+2% per level, +8% max) so nothing runs away.
+- **Plays upgrade through Play Mastery** (below), by being used in real
+  games. Duplicates feed Mastery instead of coins.
 
 ## Packs and odds
 
@@ -72,18 +72,20 @@ Playbook" or "+40 XP: Smash is now level 3".
 
 ## Challenges (replaces Career)
 
-**Six chapters, one host character each.** All are original parody
-characters. None of them uses a real person's name, face or likeness, which
-would be a rights problem and is against Roblox's rules.
+**Six chapters, one host character each.** The hosts are parody caricatures
+of famous football personality types, with spoof names and cartoon styling.
+None of them uses a real person's name, photo or face, because Roblox's
+rules don't allow using real people without permission and a game can be
+taken down for it.
 
-| # | Host | Who they are | Teaches |
+| # | Host | The caricature | Teaches |
 | --- | --- | --- | --- |
-| 1 | Grandma Gridiron | Coached for 50 years, still yells "run the ball" | Run plays |
-| 2 | Professor Pigskin | Turns every play into a spreadsheet | Short passing |
-| 3 | Showtime Sully | Flashy cornerback who never stops talking | Deep shots |
-| 4 | Coach Grumbles | Has never smiled. Defense wins | Getting stops |
-| 5 | DJ Two-Minute | Halftime DJ who only plays at max tempo | Two-minute drill |
-| 6 | Captain Comeback | Thinks no lead is safe, even yours | Comebacks |
+| 1 | Grandma Gridiron | The old-school legend coach | Run plays |
+| 2 | Professor Pigskin | The booth analyst who draws on everything ("BOOM!") | Short passing |
+| 3 | Showtime Sully | The flashy shutdown corner with 40 pairs of sunglasses | Deep shots |
+| 4 | Coach Grumbles | The hooded genius coach who never answers a question | Getting stops (on defense) |
+| 5 | DJ Two-Minute | The halftime show superstar | Two-minute drill |
+| 6 | Captain Comeback | The ageless quarterback with too many rings | Comebacks |
 
 **Each chapter:** 5 challenges and a boss. Challenges are short drive
 scenarios (about 1 to 2 minutes): "Score from your own 30 in 6 plays",
@@ -110,6 +112,48 @@ rules.
 **Progress is saved on the server after every attempt** and confirmed on
 screen.
 
+## Play Mastery (card upgrades)
+
+Cards upgrade by being **used well in real games, never with coins**.
+
+| Tier | Name | Example task (Deep pass) | Boost | Card look |
+| --- | --- | --- | --- | --- |
+| 1 | Scouted | Complete it 2 times | +2% core stat (deep throw accuracy) | Brushed-steel frame, light sweep |
+| 2 | Drilled | Gain 100 yards with it | +2% second stat (separation) | Play art breaks out of the frame |
+| 3 | Chrome | Break a 40+ yard gain | +2% on 3rd down or in the red zone | Chrome frame, parallax, sparks |
+| 4 | Gold | Score 2 touchdowns with it | +2% pocket time or lead blocking | Gold frame, orbiting embers |
+| 5 | Lab Legend | 4th-quarter TD in a win | A signature trait (Moonball, Back-Shoulder, Hot Read, Second Effort) | Rotating prism frame, holo, crest |
+
+- Each play type has its own tasks and boost kinds. The total boost is
+  capped at +8%, so skill still decides games.
+- Progress only counts in finished games, and one game can move a play up at
+  most one tier, so nobody can farm one play against the CPU.
+- **Duplicates** become Film Study tokens: your next game with that play
+  counts double. After tier 5, duplicates roll a cosmetic finish (Foil,
+  Prism, Ink, Gold Leaf, Aurora).
+- Each upgrade gets its own moment after the game: the old frame shatters,
+  the new material sweeps on, and the boost or trait slams in.
+
+## Loading screen
+
+A night-stadium loading screen that builds the Lineup Lab logo piece by
+piece (tile, football, laces, bars, rising arrow, shine), slams in the
+wordmark, shows a progress bar and tips, then hands straight to the
+cinematic intro. The logo is rebuilt from UI shapes because Roblox can only
+show images that were uploaded to it. Upload `static/icons/source2.png` and
+paste its id into `LOGO_IMAGE_ID` to use the real image instead.
+
+## On the field
+
+- **Receiver icons**, the way Madden does them: small X, Y, RB, A and B
+  badges just above each receiver's head (PlayStation shapes on a
+  PlayStation controller, 1 to 5 on a keyboard, tappable on phones). The
+  primary read pulses and covered receivers dim.
+- **Players feel cooler:** a team-colour outline on the ball carrier, a ring
+  under your player, speed trails at top speed, bursts for jukes, catches,
+  big hits, interceptions and touchdowns (with confetti), and a flame aura
+  for a player on a hot streak. Phones get a lighter version automatically.
+
 ## Feel and look
 
 - Night-game broadcast style: dark navy panels, gold action buttons, field
@@ -122,6 +166,10 @@ screen.
 - No pay prompts on load. Menus open instantly.
 
 ## Wiring into the game (needs the place file)
+
+See also the header comment in `src/server/LineupLab/Main.server.luau` and
+`src/client/Field/README.md`.
+
 
 These modules are drop-in. Hooking them into the existing game needs the
 `.rbxlx`:

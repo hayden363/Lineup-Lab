@@ -402,8 +402,9 @@ local function onPlayerAdded(player: Player)
 			released = false,
 			lastSaved = os.clock(),
 		}
-		if not player.Parent then
-			-- They left during the load: release the lock we just took.
+		if not player.Parent or closing then
+			-- They left (or the server is closing) during the load: release
+			-- the lock we just took.
 			save(player, profile, true)
 			return
 		end
@@ -552,7 +553,10 @@ function PlayerData.start()
 		local startedAt = os.clock()
 		-- Give the spawned releases a moment to register as pending saves.
 		task.wait(0.1)
-		while (pendingSaves > 0 or next(profiles) ~= nil) and os.clock() - startedAt < CLOSE_TIMEOUT do
+		while
+			(pendingSaves > 0 or next(profiles) ~= nil or next(loading) ~= nil)
+			and os.clock() - startedAt < CLOSE_TIMEOUT
+		do
 			task.wait(0.25)
 		end
 	end)

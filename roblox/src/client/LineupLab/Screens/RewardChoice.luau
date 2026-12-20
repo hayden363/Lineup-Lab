@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LineupLab"
 local Types = require(Shared:WaitForChild("Types"))
 local Rarity = require(Shared:WaitForChild("Rarity"))
 local Plays = require(Shared:WaitForChild("Plays"))
+local Mastery = require(Shared:WaitForChild("Mastery"))
 
 local LineupLab = script.Parent.Parent
 local ClientState = require(LineupLab.ClientState)
@@ -182,7 +183,10 @@ return function(root: Frame, params: any?): () -> ()
 			card.Size = UDim2.fromScale(1, 0.86)
 			card.Parent = item
 			Kit.label(
-				if owned then `You own it (Lv {owned.level}): adds XP` else "New to your collection",
+				if not owned
+					then "New to your collection"
+					elseif Mastery.tierOf(owned) >= Mastery.MAX_TIER then "You own it: rolls a new finish"
+					else "You own it: +1 Film Study",
 				"BodyBold",
 				15,
 				{

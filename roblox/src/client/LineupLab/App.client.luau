@@ -34,9 +34,12 @@ local Router = require(Folder:WaitForChild("Router"))
 
 local Shared = ReplicatedStorage:WaitForChild("Shared"):WaitForChild("LineupLab")
 local Types = require(Shared:WaitForChild("Types"))
+local Net = require(Shared:WaitForChild("Net"))
 
 local SCREENS = { "Hub", "MyTeam", "Matchup", "FriendPicker", "Challenges" }
-local OVERLAYS = { "PackOpening", "RewardChoice", "Odds", "ChallengeResult" }
+local OVERLAYS = { "PackOpening", "RewardChoice", "Odds", "ChallengeResult", "MasteryUp" }
+-- Overlays that are a "big moment": only one of these at a time.
+local BIG_OVERLAYS = { "PackOpening", "ChallengeResult", "RewardChoice", "MasteryUp" }
 local PROFILE_WAIT_SECONDS = 20
 local QUIET_SECONDS = 1
 
@@ -208,6 +211,20 @@ refreshVisible()
 
 local rookieShown = false
 local shownChoices: { [string]: boolean } = {}
+-- Challenge results wait here for a quiet moment, so one that arrives during
+-- a match isn't closed by the Hub reopening when the match ends.
+local pendingResults: { Types.ChallengeResult } = {}
+-- Mastery upgrades the server sent, waiting for a quiet moment
+local pendingMastery: { { playId: string, newTier: number, boostLabel: string?, traitName: string? } } = {}
+
+local function bigOverlayOpen(): boolean
+	for _, name in BIG_OVERLAYS do
+		if isOpen(name) then
+			return true
+		end
+	end
+	return false
+end
 
 local function quiet(): boolean
 	return not cinematicUp and not inMatch and os.clock() - quietSince >= QUIET_SECONDS
@@ -219,12 +236,22 @@ checkQueue = function()
 		return
 	end
 	-- one big moment at a time
-	if isOpen("PackOpening") or isOpen("ChallengeResult") or isOpen("RewardChoice") then
+	if bigOverlayOpen() then
+		return
+	end
+	if #pendingResults > 0 and registered.ChallengeResult then
+		Router.overlay("ChallengeResult", table.remove(pendingResults, 1))
 		return
 	end
 	if not rookieShown and registered.PackOpening and (profile.packs.rookie or 0) > 0 then
 		rookieShown = true
 		Router.overlay("PackOpening", { packId = "rookie", mode = "open" })
+		return
+	end
+	if #pendingMastery > 0 and registered.MasteryUp then
+		local list = pendingMastery
+		pendingMastery = {}
+		Router.overlay("MasteryUp", { list = list })
 		return
 	end
 	local choice: Types.PendingChoice? = profile.pendingChoices and profile.pendingChoices[1]
@@ -236,9 +263,47 @@ end
 
 -- An overlay closing may let the next one open.
 gui.ChildRemoved:Connect(function(child)
-	if child.Name == "PackOpening" or child.Name == "ChallengeResult" or child.Name == "RewardChoice" then
+	if table.find(BIG_OVERLAYS, child.Name) then
 		task.delay(0.35, checkQueue)
 	end
+end)
+
+-- Play Mastery: the server fires "MasteryUp" with the plays that reached a
+-- new tier after a finished game. Queue them; the celebration plays when the
+-- menu is back and nothing else big is showing.
+task.spawn(function()
+	local eventName = (Net.EVENTS :: any).MasteryUp or "MasteryUp"
+	local ok, remote = pcall(Net.event, eventName)
+	if not ok or not remote then
+		warn(`[LineupLab] MasteryUp event unavailable: {remote}`)
+		return
+	end
+	remote.OnClientEvent:Connect(function(list: any)
+		if typeof(list) ~= "table" then
+			return
+		end
+		-- accept { list = {...} } as well as the list itself
+		local items = if typeof(list.list) == "table" then list.list else list
+		for _, item in items do
+			if
+				typeof(item) == "table"
+				and typeof(item.playId) == "string"
+				and typeof(item.newTier) == "number"
+				and #pendingMastery < 20
+			then
+				table.insert(pendingMastery, {
+					playId = item.playId,
+					newTier = item.newTier,
+					boostLabel = if typeof(item.boostLabel) == "string" then item.boostLabel else nil,
+					traitName = if typeof(item.traitName) == "string" then item.traitName else nil,
+				})
+			end
+		end
+		quietSince = math.max(quietSince, os.clock())
+		task.delay(QUIET_SECONDS + 0.1, function()
+			checkQueue()
+		end)
+	end)
 end)
 
 ClientState.onChallengeResult(function(result: Types.ChallengeResult)
@@ -249,7 +314,10 @@ ClientState.onChallengeResult(function(result: Types.ChallengeResult)
 		Toast.show(gui, if result.completed then "Challenge complete!" else "Not this time", "info")
 		return
 	end
-	Router.overlay("ChallengeResult", result)
+	if #pendingResults < 5 then
+		table.insert(pendingResults, result)
+	end
+	checkQueue()
 end)
 
 ClientState.onToast(function(text: string, kind: string?)
@@ -260,7 +328,9 @@ ClientState.onToast(function(text: string, kind: string?)
 end)
 
 ClientState.subscribe(function()
-	checkQueue()
+	-- the server saves (and sends the profile) just before it sends a
+	-- challenge result; wait a beat so the result shows before its reward
+	task.delay(0.4, checkQueue)
 end)
 
 -- Start --------------------------------------------------------------------
