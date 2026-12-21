@@ -244,6 +244,13 @@ class NeedsFile(unittest.TestCase):
         for word in ("teams must be all 32", "position DT", "reasons", "method"):
             self.assertIn(word, problems)
 
+    def test_every_need_shows_as_a_chip_never_a_more_count(self):
+        # Owner, Dec 21: "Don't put +1 more ... Just put the two things."
+        js = open(os.path.join(ROOT, "static", "mockdraft.js")).read()
+        self.assertNotIn("more</span>", js)
+        self.assertNotIn("slice(0, max)", js)
+        self.assertIn("return list.map(", js)
+
     def test_served_with_the_board_and_never_wrong_when_missing(self):
         r = TestClient(server.app).get("/api/mockdraft")
         self.assertEqual(r.status_code, 200)

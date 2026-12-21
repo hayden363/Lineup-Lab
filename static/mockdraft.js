@@ -153,15 +153,13 @@
   // ---- team needs (computed offline from real snap, contract and play-by-play data; see engine/team_needs.py)
   const needsOf = (team) => ((view.data && view.data.needs && view.data.needs.teams[team]) || []);
   const needTitle = (team, n) => `${team} ${n.pos}: ${n.reasons.join("; ")}`;
-  // Tappable chips (reasons in the tip); `max` chips then "+N more". A plain text line when `plain`.
-  function needChips(team, max, plain) {
+  // Every need as a chip (reasons in the tip); never a "+N more" count. Non-tappable when `plain`.
+  function needChips(team, plain) {
     const list = needsOf(team);
     if (!list.length) return "";
-    const shown = list.slice(0, max).map((n) => plain
+    return list.map((n) => plain
       ? `<span class="md-need" title="${esc(needTitle(team, n))}">${esc(n.pos)}</span>`
-      : `<span class="md-need" role="button" tabindex="${plain === false ? 0 : -1}" data-md="need" data-team="${esc(team)}" data-needpos="${esc(n.pos)}" title="${esc(needTitle(team, n))}">${esc(n.pos)}</span>`);
-    const more = list.length - shown.length;
-    return shown.join("") + (more > 0 ? `<span class="md-need-more">+${more} more</span>` : "");
+      : `<span class="md-need" role="button" tabindex="${plain === false ? 0 : -1}" data-md="need" data-team="${esc(team)}" data-needpos="${esc(n.pos)}" title="${esc(needTitle(team, n))}">${esc(n.pos)}</span>`).join("");
   }
 
   function showTip(el) {
@@ -258,7 +256,7 @@
       <div class="md-modes">${card("all", "Draft for every team", "You make all 32 picks.")}${card("team", "Draft for one team", "Everyone else picks automatically.")}</div>
       ${s.mode === "team" ? `<h2 class="md-h2">Pick your team</h2><div class="md-teams">${Object.keys(teams)
         .sort((a, b) => teams[a].picks[0] - teams[b].picks[0])
-        .map((a) => `<button type="button" class="md-team${s.team === a ? " on" : ""}" data-md="team" data-team="${esc(a)}" aria-pressed="${s.team === a}">${logo(a)}<span><strong>${esc(teams[a].name)}</strong><em>Pick ${teams[a].picks.join(", ")}</em>${needsOf(a).length ? `<span class="md-needs-row"><i>Needs</i>${needChips(a, 3, true)}</span>` : ""}</span></button>`).join("")}</div>
+        .map((a) => `<button type="button" class="md-team${s.team === a ? " on" : ""}" data-md="team" data-team="${esc(a)}" aria-pressed="${s.team === a}">${logo(a)}<span><strong>${esc(teams[a].name)}</strong><em>Pick ${teams[a].picks.join(", ")}</em>${needsOf(a).length ? `<span class="md-needs-row"><i>Needs</i>${needChips(a, true)}</span>` : ""}</span></button>`).join("")}</div>
         <p class="muted md-small">Teams not listed have no first round pick in this projection.</p>` : ""}
       <button type="button" class="primary-btn md-start" data-md="start"${s.mode === "team" && !s.team ? " disabled" : ""}>Start mock draft</button>
       <p class="muted md-small">${d.prospects.length} prospects. Projected order from standings as of ${esc(niceDate(d.order.as_of))}.</p>
@@ -286,7 +284,7 @@
       <div class="md-clock-main">${logo(k.team)}<div class="md-clock-who"><span class="md-kicker">${kicker}</span>
         <strong>${esc(k.name)}</strong><span class="muted">${esc(k.record)}${via}</span></div>
         <div class="md-clock-num" aria-label="Pick ${n} of ${ROUND}"><span>Pick</span><strong>${n}</strong><em>of ${ROUND}</em></div></div>
-      ${needsOf(k.team).length ? `<div class="md-clock-needs"><span class="md-next-label">Top needs</span><span class="md-need-list">${needChips(k.team, 4, false)}</span>
+      ${needsOf(k.team).length ? `<div class="md-clock-needs"><span class="md-next-label">Top needs</span><span class="md-need-list">${needChips(k.team, false)}</span>
         <button type="button" class="md-how-btn" data-md="how">How needs work</button></div>` : ""}
       ${nextUpHtml(n)}
       <div class="md-clock-foot">${d.mode === "team" ? speedHtml() : ""}<div class="md-actions"><button type="button" class="md-btn" data-md="undo"${canUndo(d) ? "" : " disabled"}>Undo</button>
