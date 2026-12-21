@@ -289,10 +289,10 @@
   }
 
   function gate() {
-    root().innerHTML = '<div class="gate-card"><div class="gate-icon">⬢</div><div class="gate-title">Sync your league to see it here</div><div class="gate-sub">' + (state.user ? "Connect your Sleeper or ESPN league in Settings." : "Sign in, then connect your Sleeper or ESPN league.") +
-      '</div><button class="primary-btn" id="lg-gate-btn">' + (state.user ? "Go to Settings" : "Sign in") + "</button></div>";
+    root().innerHTML = '<div class="gate-card"><div class="gate-icon">⬢</div><div class="gate-title">Sync your league to see it here</div><div class="gate-sub">' + (state.user ? "Type your Sleeper username and pick your team. We only read your league." : "Sign in, then connect your Sleeper or ESPN league.") +
+      '</div><button class="primary-btn" id="lg-gate-btn">' + gateButtonLabel() + "</button></div>";
     var b = document.getElementById("lg-gate-btn");
-    if (b) b.onclick = function () { switchTab("settings"); };
+    if (b) b.onclick = function () { if (state.user) goToLeagueConnect(); else switchTab("settings"); };
   }
 
   window.loadLeagueTab = function () {

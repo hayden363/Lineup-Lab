@@ -58,7 +58,7 @@ class EaseOfUseMarkup(unittest.TestCase):
             self.assertIsNone(re.search(r"\sonclick\s*=", read(rel)), rel)
 
     def test_gate_sends_the_platform(self):
-        gate = block(self.js, "function renderGateConnectLeague()", "\nasync function main()")
+        gate = block(self.js, "function renderGateConnectLeague(", "\nasync function main()")
         self.assertIn('data-platform="espn"', gate)
         self.assertIn("platform: connectPlatform", gate)
 
