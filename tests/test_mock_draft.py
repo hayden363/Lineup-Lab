@@ -284,6 +284,30 @@ class DraftLogic(unittest.TestCase):
                                       kept, gone, c.undo(all)]));""")
         self.assertEqual(out, [True, True, True, 0, True, None, False])
 
+    def test_best_available_is_the_top_of_the_consensus_board(self):
+        out = self.node("""
+          const s = {picks: []};
+          const first = c.bestAvailable(s, data.prospects).consensus_rank;
+          s.picks.push({id: c.bestAvailable(s, data.prospects).id});
+          const second = c.bestAvailable(s, data.prospects).consensus_rank;
+          const none = c.bestAvailable({picks: data.prospects.map(p => ({id: p.id}))}, data.prospects);
+          console.log(JSON.stringify([first, second, none]));""")
+        self.assertEqual(out, [1, 2, None])
+
+    def test_one_at_a_time_computer_picks_stop_on_the_persons_turn(self):
+        out = self.node("""
+          const team = data.order.picks[9].team;
+          const s = c.newState(data, "team", team, null, true);
+          const start = s.picks.length;
+          let steps = 0;
+          while (c.autoStep(s, data.prospects)) steps++;
+          const stopped = s.picks.length === s.order.indexOf(team) && c.isUsersTurn(s);
+          const all = c.newState(data, "all", null, null, true);
+          const none = c.autoStep(all, data.prospects);
+          const refused = !c.userPick(c.newState(data, "team", team, null, true), data.prospects[0].id, data.prospects, null, true);
+          console.log(JSON.stringify([start, steps, stopped, none, refused]));""")
+        self.assertEqual(out, [0, 9, True, None, True])
+
 
 class Wiring(unittest.TestCase):
     def test_tab_is_in_the_sidebar_and_router(self):

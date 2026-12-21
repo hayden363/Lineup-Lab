@@ -26,6 +26,21 @@
   const onClock = (state) => (isDone(state) ? null : state.order[state.picks.length]);
   const isUsersTurn = (state) => !isDone(state) && (state.mode === "all" || onClock(state) === state.team);
 
+  // The best player left by our consensus board (the same order the computer follows), or null when none are left.
+  function bestAvailable(state, prospects) {
+    let best = null;
+    for (const p of available(state, prospects)) if (!best || p.consensus_rank < best.consensus_rank) best = p;
+    return best;
+  }
+
+  // One computer pick, for the slow / normal speeds that show the picks coming in one at a time.
+  function autoStep(state, prospects, rng) {
+    if (isDone(state) || isUsersTurn(state)) return null;
+    const p = autoPick(state, prospects, rng);
+    if (p) state.picks.push({ id: p.id, own: false });
+    return p;
+  }
+
   function runAuto(state, prospects, rng) {
     while (!isDone(state) && !isUsersTurn(state)) {
       const p = autoPick(state, prospects, rng);
@@ -35,16 +50,16 @@
     return state;
   }
 
-  function newState(data, mode, team, rng) {
+  function newState(data, mode, team, rng, stepwise) {
     const state = { v: 1, updated: data.updated, mode, team: mode === "team" ? team : null,
       order: data.order.picks.map((k) => k.team), picks: [], submit: null };
-    return runAuto(state, data.prospects, rng);
+    return stepwise ? state : runAuto(state, data.prospects, rng);
   }
 
-  function userPick(state, id, prospects, rng) {
+  function userPick(state, id, prospects, rng, stepwise) {
     if (!isUsersTurn(state) || !available(state, prospects).some((p) => p.id === id)) return false;
     state.picks.push({ id, own: true });
-    runAuto(state, prospects, rng);
+    if (!stepwise) runAuto(state, prospects, rng);
     return true;
   }
 
@@ -68,14 +83,20 @@
     return saved;
   }
 
-  const core = { ROUND, autoPick, available, newState, userPick, undo, canUndo, restore, isDone, isUsersTurn, onClock };
+  const core = { ROUND, bestAvailable, autoStep, autoPick, available, newState, userPick, undo, canUndo, restore, isDone, isUsersTurn, onClock };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
 
   // ---------------------------------------------------------------- page ----
   const KEY = "ll_mockdraft_v1";
   const POS_ORDER = ["QB", "RB", "WR", "TE", "OT", "IOL", "EDGE", "DL", "LB", "CB", "S"];
   const view = { data: null, draft: null, loading: false, setup: { mode: "all", team: null }, q: "", pos: "ALL",
-    pane: "players", sort: "consensus", notice: "", sending: false, opener: null };
+    pane: "players", sort: "consensus", notice: "", sending: false, opener: null,
+    speed: "normal", hint: null, timer: 0 };
+  const SPEEDS = { slow: 1700, normal: 750, instant: 0 };
+  const SPEED_KEY = "ll_mockdraft_speed";
+  try { const sp = localStorage.getItem(SPEED_KEY); if (sp in SPEEDS) view.speed = sp; } catch (e) { /* default speed */ }
+  // The theme table uses WAS where the pick order says WSH.
+  const themeOf = (abbr) => (window.TEAM_THEMES || {})[abbr === "WSH" ? "WAS" : abbr] || null;
   const root = () => document.getElementById("md-root");
 
   function store() {
@@ -123,6 +144,7 @@
       view.notice = saved && !view.draft ? "The draft board was updated, so your earlier mock was cleared." : "";
       render();
       maybeSubmit();
+      advance();
     } catch (e) {
       if (!view.data) {
         root().innerHTML = `<div class="md-box"><p>${esc(e.message)}</p><button type="button" class="primary-btn" data-md="retry">Try again</button></div>`;
@@ -168,14 +190,45 @@
   }
 
   // ---- draft
+  function nextUpHtml(n) {
+    const items = [];
+    for (let i = n + 1; i <= Math.min(ROUND, n + 4); i++) {
+      const k = pickInfo(i), mine = view.draft.mode === "team" && k.team === view.draft.team;
+      items.push(`<li class="${mine ? "mine" : ""}"><b>${i}</b>${logo(k.team, "md-logo")}<span>${esc(k.team)}</span></li>`);
+    }
+    return items.length ? `<div class="md-next"><span class="md-next-label">Next up</span><ul>${items.join("")}</ul></div>` : "";
+  }
+
   function clockHtml() {
-    const n = view.draft.picks.length + 1, k = pickInfo(n);
+    const d = view.draft, n = d.picks.length + 1, k = pickInfo(n), th = themeOf(k.team);
     const via = k.original !== k.team ? ` · from ${esc(k.original)} (${esc(k.original_record)})` : "";
-    const mine = view.draft.mode === "team" ? "You're on the clock" : "On the clock";
-    return `<div class="md-clock">${logo(k.team)}<div class="md-clock-who"><span class="md-kicker">${mine} · Pick ${n} of ${ROUND}</span>
-      <strong>${esc(k.name)}</strong><span class="muted">${esc(k.record)}${via}</span></div>
-      <div class="md-actions"><button type="button" class="md-btn" data-md="undo"${canUndo(view.draft) ? "" : " disabled"}>Undo</button>
-      <button type="button" class="md-btn" data-md="restart">Restart</button></div></div>`;
+    const users = isUsersTurn(d);
+    const kicker = d.mode === "team" ? (users ? "You're on the clock" : "On the clock · computer picking") : "On the clock";
+    const style = th ? ` style="--md-team:${esc(th.primary)};--md-team-2:${esc(th.secondary)}"` : "";
+    return `<div class="md-clock${th ? " themed" : ""}${users ? "" : " cpu"}"${style}>
+      <div class="md-clock-main">${logo(k.team)}<div class="md-clock-who"><span class="md-kicker">${kicker}</span>
+        <strong>${esc(k.name)}</strong><span class="muted">${esc(k.record)}${via}</span></div>
+        <div class="md-clock-num" aria-label="Pick ${n} of ${ROUND}"><span>Pick</span><strong>${n}</strong><em>of ${ROUND}</em></div></div>
+      ${nextUpHtml(n)}
+      <div class="md-clock-foot">${d.mode === "team" ? speedHtml() : ""}<div class="md-actions"><button type="button" class="md-btn" data-md="undo"${canUndo(d) ? "" : " disabled"}>Undo</button>
+        <button type="button" class="md-btn" data-md="restart">Restart</button></div></div></div>`;
+  }
+
+  function speedHtml() {
+    return `<div class="md-speed" role="group" aria-label="Computer pick speed"><span>Computer speed</span>${["slow", "normal", "instant"]
+      .map((k) => `<button type="button" class="md-chip${view.speed === k ? " on" : ""}" data-md="speed" data-speed="${k}" aria-pressed="${view.speed === k}">${k[0].toUpperCase() + k.slice(1)}</button>`).join("")}</div>`;
+  }
+
+  // Team mode only: the picks the person has made, and how many of their picks are still ahead.
+  function yoursHtml() {
+    const d = view.draft;
+    if (d.mode !== "team") return "";
+    const mine = d.picks.map((m, i) => ({ m, n: i + 1 })).filter((x) => x.m.own);
+    const total = d.order.filter((t) => t === d.team).length;
+    const chips = mine.map(({ m, n }) => { const p = byId(m.id);
+      return `<button type="button" class="md-mine" data-md="card" data-id="${esc(p.id)}">${face(p, "md-face sm")}<span><strong>${esc(p.name)}</strong><em>#${n} · ${esc(p.position)} · ${esc(p.school)}</em></span></button>`; });
+    return `<div class="md-yours"><div class="md-yours-head"><strong>Your picks · ${esc(d.team)}</strong><span>${mine.length} made · ${total - mine.length} left</span></div>
+      ${chips.length ? `<div class="md-yours-list">${chips.join("")}</div>` : `<p class="muted md-small">Your picks show up here.</p>`}</div>`;
   }
 
   function pickRow(n) {
@@ -194,7 +247,9 @@
     const last = made ? `Last pick: ${made}. ${esc(pickInfo(made).team)} took ${esc(byId(view.draft.picks[made - 1].id).name)}` : "No picks yet.";
     const positions = POS_ORDER.filter((pos) => view.data.prospects.some((p) => p.position === pos));
     const hasLl = Object.keys(view.data.lineup_lab.adp).length > 0;
-    root().innerHTML = `${view.notice ? `<p class="md-notice">${esc(view.notice)}</p>` : ""}${clockHtml()}
+    const focused = document.activeElement && document.activeElement.id === "md-search"
+      ? { at: document.activeElement.selectionStart } : null;
+    root().innerHTML = `${view.notice ? `<p class="md-notice">${esc(view.notice)}</p>` : ""}${clockHtml()}${yoursHtml()}
       <p class="muted md-small md-last">${last}</p>
       <div class="md-seg" role="group" aria-label="Show">
         <button type="button" data-md="pane" data-pane="players" class="${view.pane === "players" ? "on" : ""}">Players</button>
@@ -202,7 +257,8 @@
       </div>
       <div class="md-draft" data-pane="${view.pane}">
         <div class="md-players">
-          <input type="search" class="md-search" id="md-search" placeholder="Search player or school" aria-label="Search player or school" value="${esc(view.q)}" autocomplete="off">
+          <div class="md-find"><input type="search" class="md-search" id="md-search" placeholder="Search player or school" aria-label="Search player or school" value="${esc(view.q)}" autocomplete="off">
+            <button type="button" class="md-btn md-best-btn${view.hint ? " on" : ""}" data-md="best" aria-pressed="${!!view.hint}">Best available</button></div>
           <div class="md-chips" role="group" aria-label="Position">${["ALL"].concat(positions)
             .map((pos) => `<button type="button" class="md-chip${view.pos === pos ? " on" : ""}" data-md="pos" data-mdpos="${pos}">${pos === "ALL" ? "All" : pos}</button>`).join("")}</div>
           ${hasLl ? `<div class="md-chips" role="group" aria-label="Sort by">${[["consensus", "Sort: consensus ADP"], ["ll", "Sort: Lineup Lab ADP"]]
@@ -212,7 +268,9 @@
         <div class="md-board"><h2 class="md-h2">Draft board</h2>${Array.from({ length: ROUND }, (_, i) => pickRow(i + 1)).join("")}</div>
       </div>`;
     renderList();
-    document.getElementById("md-search").addEventListener("input", (e) => { view.q = e.target.value; renderList(); });
+    const search = document.getElementById("md-search");
+    search.addEventListener("input", (e) => { view.q = e.target.value; renderList(); });
+    if (focused) { search.focus({ preventScroll: true }); try { search.setSelectionRange(focused.at, focused.at); } catch (e) { /* not supported on search inputs */ } }
   }
 
   function renderList() {
@@ -224,11 +282,13 @@
       .filter((p) => (view.pos === "ALL" || p.position === view.pos) && (!q || `${p.name} ${p.school}`.toLowerCase().includes(q)))
       .sort((a, b) => sortKey(a) - sortKey(b));
     const mine = isUsersTurn(view.draft);
-    list.innerHTML = rows.map((p) => {
+    const best = view.hint ? byId(view.hint) : null;
+    const note = best ? `<p class="md-hint" role="status"><strong>Best available:</strong> ${esc(best.name)}, the highest player left on the consensus ADP board (${best.avg_rank.toFixed(1)}).</p>` : "";
+    list.innerHTML = note + rows.map((p) => {
       const ll = llAdp(p);
       // A div, not a button: the Draft button inside it must not be a button within a button.
-      return `<div class="md-row" role="button" tabindex="0" data-md="card" data-id="${esc(p.id)}">${face(p, "md-face")}
-        <span class="md-who"><strong>${esc(p.name)}</strong><em>${esc(p.position)} · ${schoolLogo(p, "md-school")}${esc(p.school)}</em></span>
+      return `<div class="md-row${p.id === view.hint ? " md-best" : ""}" role="button" tabindex="0" data-md="card" data-id="${esc(p.id)}">${face(p, "md-face")}
+        <span class="md-who"><strong>${esc(p.name)}</strong>${p.id === view.hint ? `<span class="md-best-tag">Best available</span>` : ""}<em>${esc(p.position)} · ${schoolLogo(p, "md-school")}${esc(p.school)}</em></span>
         <span class="md-adp"><strong>${p.avg_rank.toFixed(1)}</strong><em>ADP${ll ? ` · LL ${ll.adp.toFixed(1)}` : ""}</em></span>
         ${mine ? `<button type="button" class="md-draft-btn" data-md="draft" data-id="${esc(p.id)}" aria-label="Draft ${esc(p.name)}">Draft</button>` : ""}</div>`;
     }).join("") || `<p class="muted">No available player matches.</p>`;
@@ -350,10 +410,40 @@
   // The one place a pick is made: the Draft button on a row and the one in the player card both come here.
   function draftPlayer(id) {
     const n = view.draft.picks.length + 1;
-    if (!userPick(view.draft, id, view.data.prospects)) return;
-    closeCard(true); view.q = ""; store(); render(); maybeSubmit();
+    if (!userPick(view.draft, id, view.data.prospects, null, view.speed !== "instant")) return;
+    closeCard(true); view.q = ""; view.hint = null; store(); render(); maybeSubmit();
     window.scrollTo({ top: 0 });
     pickFx(byId(id), n);
+    advance();
+  }
+
+  // The computer's picks. Instant makes them all at once; slow and normal make one, wait, and make the next.
+  function stopAuto() { clearTimeout(view.timer); view.timer = 0; }
+  function advance() {
+    stopAuto();
+    const d = view.draft;
+    if (!d || isDone(d) || isUsersTurn(d) || !root()) return;
+    const step = () => {
+      view.timer = 0;
+      if (view.draft !== d) return;
+      view.hint = null;
+      autoStep(d, view.data.prospects);
+      store(); render();
+      if (isDone(d)) return maybeSubmit();
+      advance();
+    };
+    if (view.speed === "instant") { while (!isDone(d) && !isUsersTurn(d)) autoStep(d, view.data.prospects); view.hint = null; store(); render(); if (isDone(d)) maybeSubmit(); return; }
+    view.timer = setTimeout(step, SPEEDS[view.speed]);
+  }
+
+  function showBest() {
+    if (view.hint) { view.hint = null; return renderDraft(); }
+    const best = bestAvailable(view.draft, view.data.prospects);
+    if (!best) return;
+    view.hint = best.id; view.q = ""; view.pos = "ALL";
+    renderDraft();
+    const row = document.querySelector(".md-row.md-best");
+    if (row) row.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
 
   // ---- actions
@@ -365,9 +455,9 @@
     if (act === "mode") { view.setup.mode = t.dataset.mode; return renderStart(); }
     if (act === "team") { view.setup.team = t.dataset.team; return renderStart(); }
     if (act === "start") {
-      view.draft = newState(view.data, view.setup.mode, view.setup.team);
-      Object.assign(view, { q: "", pos: "ALL", pane: "players", notice: "" });
-      store(); render(); return window.scrollTo({ top: 0 });
+      view.draft = newState(view.data, view.setup.mode, view.setup.team, null, view.speed !== "instant");
+      Object.assign(view, { q: "", pos: "ALL", pane: "players", notice: "", hint: null });
+      store(); render(); window.scrollTo({ top: 0 }); return advance();
     }
     if (act === "pos") {
       view.pos = t.dataset.mdpos;   // not data-pos: skin.js CSS paints that
@@ -383,7 +473,13 @@
     if (act === "card") return openCard(t.dataset.id);
     if (act === "close") return closeCard();
     if (act === "draft") { e.stopPropagation(); return draftPlayer(t.dataset.id); }
-    if (act === "undo") { if (undo(view.draft)) { store(); render(); } return; }
+    if (act === "undo") { stopAuto(); view.hint = null; if (undo(view.draft)) { store(); render(); } advance(); return; }
+    if (act === "best") return showBest();
+    if (act === "speed") {
+      view.speed = t.dataset.speed;
+      try { localStorage.setItem(SPEED_KEY, view.speed); } catch (e) { /* kept for this visit only */ }
+      render(); return advance();
+    }
     if (act === "resend") { view.draft.submit = null; return maybeSubmit(); }
     if (act === "restart") {
       if (t.dataset.armed !== "1") {          // two taps, so one stray tap can't wipe a mock
@@ -392,7 +488,7 @@
         setTimeout(() => { t.dataset.armed = ""; t.textContent = label; }, 3000);
         return;
       }
-      view.draft = null; view.notice = ""; store(); render();
+      stopAuto(); view.draft = null; view.notice = ""; view.hint = null; store(); render();
       return window.scrollTo({ top: 0 });
     }
   }
