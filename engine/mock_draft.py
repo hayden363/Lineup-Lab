@@ -7,6 +7,8 @@ ESPN college stats and photo, and a first-round order projected from real standi
 scripts/refresh_mock_draft.py writes the data file.
 
 Consensus = average rank across the boards that list the player.
+Team needs come from a second committed file (mock_draft_needs_2027.json, built from real snap, contract and play
+data: see team_needs.py) and are served with the board, never fetched per request.
 Lineup Lab ADP = average pick number where PEOPLE took the player in mocks finished here (computer picks never count),
 one counted mock per account per board version, shown only from MIN_DRAFTS picks.
 """
@@ -146,6 +148,26 @@ def load():
         with open(DATA_PATH, encoding="utf-8") as f:
             _cache["data"], _cache["mtime"] = json.load(f), mtime
     return _cache["data"]
+
+
+NEEDS_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mock_draft_needs_2027.json")
+_needs_cache = {"mtime": None, "data": None}
+
+
+def load_needs():
+    """Team needs computed offline by scripts/build_team_needs.py (rule: engine/team_needs.py). None when the file is
+    missing or fails validation, so the page simply shows no needs rather than wrong ones."""
+    try:
+        mtime = os.path.getmtime(NEEDS_PATH)
+        if _needs_cache["mtime"] != mtime:
+            from engine import team_needs
+            with open(NEEDS_PATH, encoding="utf-8") as f:
+                doc = json.load(f)
+            _needs_cache["data"] = None if team_needs.validate_needs(doc, POSITIONS) else doc
+            _needs_cache["mtime"] = mtime
+        return _needs_cache["data"]
+    except (OSError, ValueError):
+        return None
 
 
 def validate_data(data):

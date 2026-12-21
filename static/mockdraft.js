@@ -12,9 +12,26 @@
     return prospects.filter((p) => !taken.has(p.id));
   }
 
-  function autoPick(state, prospects, rng) {
-    const pool = available(state, prospects).sort((a, b) => a.consensus_rank - b.consensus_rank)
-      .slice(0, AUTO_WEIGHTS.length);
+  // Needs-aware computer: the highest-ADP player left who fills one of the team's listed needs goes to the front of
+  // the pool (where the weights favour him) when he is within NEED_WINDOW consensus spots of the best player left.
+  const NEED_WINDOW = 6;
+  function needsMap(data) {
+    const out = {}, t = data && data.needs && data.needs.teams;
+    if (t) for (const k of Object.keys(t)) out[k] = t[k].map((n) => n.pos);
+    return out;
+  }
+
+  function autoPick(state, prospects, rng, needs) {
+    const sorted = available(state, prospects).sort((a, b) => a.consensus_rank - b.consensus_rank);
+    const want = needs && !isDone(state) ? needs[state.order[state.picks.length]] : null;
+    if (want && want.length && sorted.length) {
+      const fit = sorted.find((p) => want.includes(p.position));
+      if (fit && fit !== sorted[0] && fit.consensus_rank - sorted[0].consensus_rank <= NEED_WINDOW) {
+        sorted.splice(sorted.indexOf(fit), 1);
+        sorted.unshift(fit);
+      }
+    }
+    const pool = sorted.slice(0, AUTO_WEIGHTS.length);
     if (!pool.length) return null;
     const total = pool.reduce((s, _, i) => s + AUTO_WEIGHTS[i], 0);
     let roll = (rng || Math.random)() * total;
@@ -34,16 +51,16 @@
   }
 
   // One computer pick, for the slow / normal speeds that show the picks coming in one at a time.
-  function autoStep(state, prospects, rng) {
+  function autoStep(state, prospects, rng, needs) {
     if (isDone(state) || isUsersTurn(state)) return null;
-    const p = autoPick(state, prospects, rng);
+    const p = autoPick(state, prospects, rng, needs);
     if (p) state.picks.push({ id: p.id, own: false });
     return p;
   }
 
-  function runAuto(state, prospects, rng) {
+  function runAuto(state, prospects, rng, needs) {
     while (!isDone(state) && !isUsersTurn(state)) {
-      const p = autoPick(state, prospects, rng);
+      const p = autoPick(state, prospects, rng, needs);
       if (!p) break;
       state.picks.push({ id: p.id, own: false });
     }
@@ -53,13 +70,13 @@
   function newState(data, mode, team, rng, stepwise) {
     const state = { v: 1, updated: data.updated, mode, team: mode === "team" ? team : null,
       order: data.order.picks.map((k) => k.team), picks: [], submit: null };
-    return stepwise ? state : runAuto(state, data.prospects, rng);
+    return stepwise ? state : runAuto(state, data.prospects, rng, needsMap(data));
   }
 
-  function userPick(state, id, prospects, rng, stepwise) {
+  function userPick(state, id, prospects, rng, stepwise, needs) {
     if (!isUsersTurn(state) || !available(state, prospects).some((p) => p.id === id)) return false;
     state.picks.push({ id, own: true });
-    if (!stepwise) runAuto(state, prospects, rng);
+    if (!stepwise) runAuto(state, prospects, rng, needs);
     return true;
   }
 
@@ -83,7 +100,7 @@
     return saved;
   }
 
-  const core = { ROUND, bestAvailable, autoStep, autoPick, available, newState, userPick, undo, canUndo, restore, isDone, isUsersTurn, onClock };
+  const core = { ROUND, NEED_WINDOW, needsMap, bestAvailable, autoStep, autoPick, available, newState, userPick, undo, canUndo, restore, isDone, isUsersTurn, onClock };
   if (typeof module !== "undefined" && module.exports) { module.exports = core; return; }
 
   // ---------------------------------------------------------------- page ----
@@ -133,6 +150,63 @@
     return `<img class="${cls}" src="${proxyImg(`https://a.espncdn.com/i/teamlogos/ncaa/500/${p.school_espn_id}.png`)}" data-fb-hide alt="" loading="lazy" decoding="async">`;
   }
 
+  // ---- team needs (computed offline from real snap, contract and play-by-play data; see engine/team_needs.py)
+  const needsOf = (team) => ((view.data && view.data.needs && view.data.needs.teams[team]) || []);
+  const needTitle = (team, n) => `${team} ${n.pos}: ${n.reasons.join("; ")}`;
+  // Tappable chips (reasons in the tip); `max` chips then "+N more". A plain text line when `plain`.
+  function needChips(team, max, plain) {
+    const list = needsOf(team);
+    if (!list.length) return "";
+    const shown = list.slice(0, max).map((n) => plain
+      ? `<span class="md-need" title="${esc(needTitle(team, n))}">${esc(n.pos)}</span>`
+      : `<span class="md-need" role="button" tabindex="${plain === false ? 0 : -1}" data-md="need" data-team="${esc(team)}" data-needpos="${esc(n.pos)}" title="${esc(needTitle(team, n))}">${esc(n.pos)}</span>`);
+    const more = list.length - shown.length;
+    return shown.join("") + (more > 0 ? `<span class="md-need-more">+${more} more</span>` : "");
+  }
+
+  function showTip(el) {
+    hideTip();
+    const team = el.dataset.team, n = needsOf(team).find((x) => x.pos === el.dataset.needpos);
+    if (!n) return;
+    const tip = document.createElement("div");
+    tip.id = "md-tip";
+    tip.setAttribute("role", "tooltip");
+    tip.innerHTML = `<strong>${esc(team)} · ${esc(n.pos)} need</strong><ul>${n.reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`;
+    document.body.appendChild(tip);
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+    const below = r.bottom + 8 + h <= window.innerHeight || r.top - 8 - h < 0;
+    tip.style.left = left + "px";
+    tip.style.top = Math.max(8, below ? r.bottom + 8 : r.top - 8 - h) + "px";
+    view.tipFor = el;
+  }
+  function hideTip() {
+    const tip = document.getElementById("md-tip");
+    if (tip) tip.remove();
+    view.tipFor = null;
+  }
+
+  function howNeedsHtml() {
+    const nd = view.data.needs;
+    if (!nd) return "";
+    return `<p><strong>Team needs</strong> (as of ${esc(niceDate(nd.as_of))}, through week ${esc(nd.through_week)}): ${esc(nd.method)}</p>
+      <p class="md-small">Sources: ${nd.sources.map((s) => link(s.url, s.name)).join(", ")}.</p>`;
+  }
+  function openHow() {
+    closeCard(true);
+    view.opener = document.activeElement;
+    const overlay = document.createElement("div");
+    overlay.id = "md-overlay";
+    overlay.innerHTML = `<div class="md-card" role="dialog" aria-modal="true" aria-label="How needs work">
+      <div class="md-card-head"><div><h2>How needs work</h2><p class="muted">Computed from real data. Never typed in by hand.</p></div>
+        <button type="button" class="md-close" data-md="close" aria-label="Close">×</button></div>
+      <div class="md-card-body md-how">${howNeedsHtml()}<p class="md-small">The computer weighs these too: it takes the best player left who fills one of the team's needs when he is within ${NEED_WINDOW} spots of the best player left. The Best available button ignores needs.</p></div></div>`;
+    overlay.addEventListener("click", (e) => { if (e.target === overlay) closeCard(); else onClick(e); });
+    document.body.appendChild(overlay);
+    document.body.classList.add("md-locked");
+    overlay.querySelector(".md-close").focus();
+  }
+
   async function load() {
     if (view.loading || !root()) return;
     view.loading = true;
@@ -155,6 +229,7 @@
   }
 
   function render() {
+    hideTip();
     if (!view.data) return;
     if (!view.draft) return renderStart();
     if (isDone(view.draft)) return renderResults();
@@ -165,7 +240,8 @@
   function aboutHtml() {
     const d = view.data, o = d.order;
     return `<details class="md-box md-about"><summary>Where this comes from (updated ${esc(niceDate(d.updated))})</summary>
-      <p><strong>Projected order</strong> from NFL standings as of ${esc(niceDate(o.as_of))}. ${esc(o.note)} The order is not final. Team needs are not shown.</p>
+      <p><strong>Projected order</strong> from NFL standings as of ${esc(niceDate(o.as_of))}. ${esc(o.note)} The order is not final.</p>
+      ${howNeedsHtml()}
       <p><strong>Traded first round picks:</strong> ${o.trades.map((t) => esc(t.why)).join("; ")}. Sources: ${o.trade_sources.map((s) => link(s.url, s.name)).join(", ")}.</p>
       <p><strong>Consensus ADP</strong> is the average rank across these public boards (read ${esc(niceDate(d.board.sources[0].fetched))}):</p>
       <ul>${d.board.sources.map((s) => `<li>${link(s.url, s.name)}${s.published ? ` · ${esc(niceDate(s.published))}` : ""}</li>`).join("")}</ul>
@@ -182,7 +258,7 @@
       <div class="md-modes">${card("all", "Draft for every team", "You make all 32 picks.")}${card("team", "Draft for one team", "Everyone else picks automatically.")}</div>
       ${s.mode === "team" ? `<h2 class="md-h2">Pick your team</h2><div class="md-teams">${Object.keys(teams)
         .sort((a, b) => teams[a].picks[0] - teams[b].picks[0])
-        .map((a) => `<button type="button" class="md-team${s.team === a ? " on" : ""}" data-md="team" data-team="${esc(a)}" aria-pressed="${s.team === a}">${logo(a)}<span><strong>${esc(teams[a].name)}</strong><em>Pick ${teams[a].picks.join(", ")}</em></span></button>`).join("")}</div>
+        .map((a) => `<button type="button" class="md-team${s.team === a ? " on" : ""}" data-md="team" data-team="${esc(a)}" aria-pressed="${s.team === a}">${logo(a)}<span><strong>${esc(teams[a].name)}</strong><em>Pick ${teams[a].picks.join(", ")}</em>${needsOf(a).length ? `<span class="md-needs-row"><i>Needs</i>${needChips(a, 3, true)}</span>` : ""}</span></button>`).join("")}</div>
         <p class="muted md-small">Teams not listed have no first round pick in this projection.</p>` : ""}
       <button type="button" class="primary-btn md-start" data-md="start"${s.mode === "team" && !s.team ? " disabled" : ""}>Start mock draft</button>
       <p class="muted md-small">${d.prospects.length} prospects. Projected order from standings as of ${esc(niceDate(d.order.as_of))}.</p>
@@ -194,7 +270,8 @@
     const items = [];
     for (let i = n + 1; i <= Math.min(ROUND, n + 4); i++) {
       const k = pickInfo(i), mine = view.draft.mode === "team" && k.team === view.draft.team;
-      items.push(`<li class="${mine ? "mine" : ""}"><b>${i}</b>${logo(k.team, "md-logo")}<span>${esc(k.team)}</span></li>`);
+      const nd = needsOf(k.team).slice(0, 3).map((x) => x.pos).join(" ");
+      items.push(`<li class="${mine ? "mine" : ""}"${nd ? ` title="${esc(k.team)} needs: ${esc(nd)}"` : ""}><b>${i}</b>${logo(k.team, "md-logo")}<span>${esc(k.team)}</span>${nd ? `<em class="md-needs-mini">${esc(nd)}</em>` : ""}</li>`);
     }
     return items.length ? `<div class="md-next"><span class="md-next-label">Next up</span><ul>${items.join("")}</ul></div>` : "";
   }
@@ -209,6 +286,8 @@
       <div class="md-clock-main">${logo(k.team)}<div class="md-clock-who"><span class="md-kicker">${kicker}</span>
         <strong>${esc(k.name)}</strong><span class="muted">${esc(k.record)}${via}</span></div>
         <div class="md-clock-num" aria-label="Pick ${n} of ${ROUND}"><span>Pick</span><strong>${n}</strong><em>of ${ROUND}</em></div></div>
+      ${needsOf(k.team).length ? `<div class="md-clock-needs"><span class="md-next-label">Top needs</span><span class="md-need-list">${needChips(k.team, 4, false)}</span>
+        <button type="button" class="md-how-btn" data-md="how">How needs work</button></div>` : ""}
       ${nextUpHtml(n)}
       <div class="md-clock-foot">${d.mode === "team" ? speedHtml() : ""}<div class="md-actions"><button type="button" class="md-btn" data-md="undo"${canUndo(d) ? "" : " disabled"}>Undo</button>
         <button type="button" class="md-btn" data-md="restart">Restart</button></div></div></div>`;
@@ -235,11 +314,13 @@
     const k = pickInfo(n), made = view.draft.picks[n - 1], p = made && byId(made.id);
     const current = n === view.draft.picks.length + 1;
     const mine = view.draft.mode === "team" && k.team === view.draft.team;
-    const inner = `<span class="md-num">${n}</span>${logo(k.team)}<span class="md-pick-team">${esc(k.team)}</span>` +
+    const nd = needsOf(k.team).slice(0, 3);
+    const inner = `<span class="md-num">${n}</span>${logo(k.team)}<span class="md-pick-team">${esc(k.team)}${nd.length ? `<span class="md-needs-line">${nd.map((x) => `<span class="md-need" role="button" tabindex="-1" data-md="need" data-team="${esc(k.team)}" data-needpos="${esc(x.pos)}" title="${esc(needTitle(k.team, x))}">${esc(x.pos)}</span>`).join("")}</span>` : ""}</span>` +
       (p ? `${face(p, "md-face sm")}<span class="md-pick-name"><strong>${esc(p.name)}</strong><em>${esc(p.position)} · ${esc(p.school)}</em></span>`
         : `<span class="md-pick-name muted">${current ? "On the clock" : ""}</span>`);
     const cls = `md-pick${current ? " current" : ""}${mine ? " mine" : ""}`;
-    return p ? `<button type="button" class="${cls}" data-md="card" data-id="${esc(p.id)}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
+    // A div, not a button: the need chips inside it are tappable.
+    return p ? `<div role="button" tabindex="0" class="${cls}" data-md="card" data-id="${esc(p.id)}">${inner}</div>` : `<div class="${cls}">${inner}</div>`;
   }
 
   function renderDraft() {
@@ -410,7 +491,7 @@
   // The one place a pick is made: the Draft button on a row and the one in the player card both come here.
   function draftPlayer(id) {
     const n = view.draft.picks.length + 1;
-    if (!userPick(view.draft, id, view.data.prospects, null, view.speed !== "instant")) return;
+    if (!userPick(view.draft, id, view.data.prospects, null, view.speed !== "instant", needsMap(view.data))) return;
     closeCard(true); view.q = ""; view.hint = null; store(); render(); maybeSubmit();
     window.scrollTo({ top: 0 });
     pickFx(byId(id), n);
@@ -427,12 +508,12 @@
       view.timer = 0;
       if (view.draft !== d) return;
       view.hint = null;
-      autoStep(d, view.data.prospects);
+      autoStep(d, view.data.prospects, null, needsMap(view.data));
       store(); render();
       if (isDone(d)) return maybeSubmit();
       advance();
     };
-    if (view.speed === "instant") { while (!isDone(d) && !isUsersTurn(d)) autoStep(d, view.data.prospects); view.hint = null; store(); render(); if (isDone(d)) maybeSubmit(); return; }
+    if (view.speed === "instant") { while (!isDone(d) && !isUsersTurn(d)) autoStep(d, view.data.prospects, null, needsMap(view.data)); view.hint = null; store(); render(); if (isDone(d)) maybeSubmit(); return; }
     view.timer = setTimeout(step, SPEEDS[view.speed]);
   }
 
@@ -452,6 +533,8 @@
     if (!t || t.disabled) return;
     const act = t.dataset.md;
     if (act === "retry") return load();
+    if (act === "need") { e.stopPropagation(); return view.tipFor === t ? hideTip() : showTip(t); }
+    if (act === "how") return openHow();
     if (act === "mode") { view.setup.mode = t.dataset.mode; return renderStart(); }
     if (act === "team") { view.setup.team = t.dataset.team; return renderStart(); }
     if (act === "start") {
@@ -495,10 +578,20 @@
 
   const host = root();
   if (host) host.addEventListener("click", onClick);
+  // Hover shows a need's reasons on a mouse; tap/click does it everywhere; anything else dismisses it.
+  document.addEventListener("mouseover", (e) => {
+    const t = e.target.closest && e.target.closest(".md-need[data-md='need']");
+    if (t && t !== view.tipFor && window.matchMedia("(hover: hover)").matches) showTip(t);
+    else if (!t && view.tipFor && !e.target.closest("#md-tip")) hideTip();
+  });
+  document.addEventListener("click", (e) => { if (view.tipFor && !e.target.closest(".md-need, #md-tip")) hideTip(); });
+  window.addEventListener("scroll", () => { if (view.tipFor) hideTip(); }, { passive: true });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeCard(); const fx = document.getElementById("md-fx"); if (fx) fx.click(); }
-    const row = e.target.closest && e.target.closest(".md-row");
+    if (e.key === "Escape") { hideTip(); closeCard(); const fx = document.getElementById("md-fx"); if (fx) fx.click(); }
+    const row = e.target.closest && e.target.closest(".md-row, .md-pick[data-md='card']");
     if (row && e.target === row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openCard(row.dataset.id); }
+    const need = e.target.matches && e.target.matches(".md-need[data-md='need']");
+    if (need && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.target.click(); }
   });
 
   window.MockDraft = Object.assign({ load }, core);
