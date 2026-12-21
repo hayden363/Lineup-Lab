@@ -5482,7 +5482,13 @@ async function loadDraftTab() {
     const data = await api("/api/myteam/drafts");
     if (!data.drafts.length) {
       picker.style.display = "";
-      picker.innerHTML = `<div class="hint">No drafts found for this league yet.</div>`;
+      picker.innerHTML = `<div class="empty draft-empty">
+        <div>Your league's draft shows up here once it's set up in Sleeper.</div>
+        <div class="draft-empty-actions">
+          <button type="button" class="pill" data-go-tab="board">Open Big Board</button>
+          <button type="button" class="pill" data-go-tab="mockdraft">Try a mock draft</button>
+        </div></div>`;
+      picker.querySelectorAll("[data-go-tab]").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.goTab)));
       return;
     }
     if (data.drafts.length === 1) {
@@ -5978,6 +5984,12 @@ function renderNews(data, scope) {
   }
   // The big FEATURED slot is for a story's own photo; a stand-in headshot or logo would just be blown up.
   list.innerHTML = data.items.map((it, i) => newsCardHtml(it, i === 0 && it.match_kind !== "team" && !!it.image, i)).join("");
+  // A photo that already failed (or is blocked) before the error listener could see it must not leave an empty box.
+  const sweepBroken = () => list.querySelectorAll("img[data-news-img]").forEach((img) => {
+    if (img.complete && !img.naturalWidth && img.getAttribute("src")) newsImgGiveUp(img);
+  });
+  sweepBroken();
+  setTimeout(sweepBroken, 4000);
 }
 
 // Last answer per tab, kept for a few minutes so switching tabs (or coming back) paints at once while a
@@ -6238,6 +6250,8 @@ function onSubmit(form, handler) {
 function wireAuthPanel(container, mode, onSuccess) {
   const renderForm = (m) => {
     const area = $("#auth-form-area");
+    const nextLine = document.getElementById("auth-next");
+    if (nextLine) nextLine.hidden = m !== "signup";
     if (m === "login") {
       area.innerHTML = `<form class="form-grid" id="auth-form" novalidate>
         <input type="text" id="auth-identifier" name="username" aria-label="Username or email" placeholder="Username or email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
@@ -6265,8 +6279,8 @@ function wireAuthPanel(container, mode, onSuccess) {
     } else {
       area.innerHTML = `<form class="form-grid signup-form" id="auth-form" novalidate>
         <div class="field">
-          <input type="text" id="auth-username" aria-label="Username" placeholder="Username (3-20 chars, letters/numbers/_)" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
-          <div class="field-hint" id="hint-username"></div>
+          <input type="text" id="auth-username" aria-label="Username" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+          <div class="field-hint" id="hint-username" data-default="3-20 letters, numbers or _">3-20 letters, numbers or _</div>
         </div>
         <div class="field">
           <input type="email" id="auth-email" aria-label="Email" placeholder="Email" autocomplete="email">
@@ -6277,12 +6291,12 @@ function wireAuthPanel(container, mode, onSuccess) {
           <div class="pw-strength" id="pw-strength"><div class="pw-strength-bar" id="pw-strength-bar"></div></div>
           <div class="field-hint" id="hint-password"></div>
         </div>
-        <label class="terms-row">
+        <label class="terms-row" for="auth-terms">
           <input type="checkbox" id="auth-terms">
           <span>I agree to the <a href="/legal/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/legal/privacy" target="_blank" rel="noopener">Privacy Policy</a></span>
         </label>
         <button type="submit" class="primary-btn" id="auth-submit" disabled>Create Account</button>
-        <div class="form-msg" id="auth-msg" role="alert"></div>
+        <div class="form-msg" id="auth-msg" role="alert">Fill in the fields and tick the box to create your account.</div>
       </form>`;
 
       const uField = $("#auth-username"), eField = $("#auth-email"), pField = $("#auth-password");
@@ -6300,11 +6314,11 @@ function wireAuthPanel(container, mode, onSuccess) {
 
       const checkUsername = () => {
         const v = uField.value.trim();
-        if (!v) { setHint(uHint, uField, "", false); valid.username = false; }
+        if (!v) { setHint(uHint, uField, "", false); uHint.textContent = uHint.dataset.default; valid.username = false; }
         else if (!/^[a-zA-Z0-9_]{3,20}$/.test(v)) {
           setHint(uHint, uField, "3-20 characters: letters, numbers, underscore only.", false);
           valid.username = false;
-        } else { setHint(uHint, uField, "", true); uField.classList.add("valid"); valid.username = true; }
+        } else { setHint(uHint, uField, "", true); uHint.textContent = uHint.dataset.default; uField.classList.add("valid"); valid.username = true; }
         updateSubmit();
       };
 
@@ -6359,7 +6373,8 @@ function wireAuthPanel(container, mode, onSuccess) {
         // a greyed-out button with no reason is a dead end: say what is left to do
         const msg = $("#auth-msg");
         msg.className = "form-msg";
-        msg.textContent = filled && !termsBox.checked ? "Tick the box above to create your account." : "";
+        msg.textContent = !filled ? "Fill in the fields and tick the box to create your account."
+          : !termsBox.checked ? "Tick the box above to create your account." : "";
       };
 
       uField.addEventListener("input", () => { checkUsername(); if (pField.value) checkPassword(); });
@@ -6907,6 +6922,7 @@ function renderGateAuth(mode) {
     ${IS_NATIVE_APP ? "" : `<a class="gate-home-link" href="/welcome">&larr; Home</a>`}
     <div class="gate-mobile-brand"><img src="/icons/icon-192.png" alt=""><span>Lineup Lab</span></div>
     <div class="modal-header"><h2>Welcome</h2></div>
+    <p class="gate-next" id="auth-next" hidden>Next: connect your Sleeper or ESPN league. Takes 30 seconds.</p>
     ${authPanelHtml(mode)}
     <a class="gate-play-link" href="/play">Play today's Daily Drive &rarr; <span>free, no account needed</span></a>
   </div>`;

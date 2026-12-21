@@ -84,7 +84,7 @@ async function loadChatTab() {
     showChat(panel, res.messages);
   } catch (e) {
     if (e.sessionExpired || state.tab !== "chat" || chatState.leagueId !== league) return;   // an ended login is handled once, app-wide
-    if (e.status === 403) showChatVerify(panel); else panel.append(mk("p", "hint", e.message));
+    if (e.status === 403) showChatVerify(panel); else panel.replaceChildren(retryBox(e.message, loadChatTab));
   }
 }
 

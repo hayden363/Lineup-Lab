@@ -1793,18 +1793,26 @@ body.auth-pending .boot-veil { display: flex; }
 
 .terms-row {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 12px;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 6px 2px;
+  font-size: 13px;
   color: var(--muted);
   cursor: pointer;
   line-height: 1.4;
 }
 .terms-row input[type="checkbox"] {
-  margin-top: 2px;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  margin: 0;
   accent-color: var(--accent);
   cursor: pointer;
 }
+.gate-next { margin: -4px 0 12px; font-size: 13px; color: var(--muted); line-height: 1.4; }
+.gate-next[hidden] { display: none; }
+.signup-form .primary-btn:disabled { opacity: 0.6; }
 
 .primary-btn.loading {
   color: transparent;
@@ -6882,4 +6890,13 @@ button, select, input, textarea { font-family: var(--sans); }
 @media (max-width: 480px) {
   .pn-line .injury-flag[data-s]:not(.unavailable) { font-size: 0; letter-spacing: 0; }
   .pn-line .injury-flag[data-s]:not(.unavailable)::after { content: attr(data-s); font-size: 10px; line-height: 1.5; }
+}
+.draft-empty-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 12px; }
+/* Phone bottom bar: exactly five whole tabs fit per screen and the strip snaps to a tab edge, so no label is ever cut in half. */
+@media (max-width: 900px) {
+  #bottom-nav .bn-scroll { scroll-snap-type: x mandatory; gap: 2px; }
+  #bottom-nav .bn-scroll > :is(button, .bn-link) { flex: 0 0 calc((100% - 8px) / 5); min-width: 0; padding: 6px 1px; scroll-snap-align: start; overflow: hidden; }
+  #bottom-nav .bn-scroll > :is(button, .bn-link) span { max-width: 100%; overflow: hidden; text-overflow: clip; }
+  #bottom-nav .bn-scroll.fade-l { --bn-fade-l: 10px; }
+  #bottom-nav .bn-scroll.fade-r { --bn-fade-r: 10px; }
 }

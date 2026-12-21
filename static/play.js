@@ -286,7 +286,7 @@
     if (signedIn === true) navAuth.appendChild(h("a", { "class": "ll-btn", href: "/" }, "Open app"));
     else if (signedIn === false) {
       navAuth.appendChild(h("a", { "class": "ll-btn ghost", href: "/?auth=login" }, "Log in"));
-      navAuth.appendChild(h("a", { "class": "ll-btn", href: "/?auth=signup" }, "Start free"));
+      navAuth.appendChild(h("a", { "class": "ll-btn", href: "/?auth=signup" }, "Sign up free"));
     }
   }
 
@@ -976,7 +976,7 @@
       tabs.appendChild(btns[x[0]]);
     });
     var want = lsGet("dd.tab"); pick(panes[want] ? want : "board");
-    mount(topBar(streak ? h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak)) : null),
+    mount(topBar(streak > 0 ? h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak)) : null),
       h("div", { "class": "dd-results" },
         h("div", { "class": "dd-res-l" }, sum, growCard(boardReq),
           h("div", { "class": "dd-row" }, h("button", { "class": "dd-btn alt", type: "button", onclick: practice }, "Practice mode"),
@@ -1080,7 +1080,7 @@
     var start = h("button", { "class": "dd-btn", type: "button", onclick: function () { startDaily(puzzle, null); } }, "Kickoff");
     var community = h("p", { "class": "dd-small dd-community" });
     setStage("intro"); field.setScene(0, 10, { number: 1 });
-    mount(topBar(h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak))),
+    mount(topBar(streak > 0 ? h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak)) : null),
       h("div", { "class": "dd-hero" }, h("div", { "class": "k" }, "Lineup Lab · Night game"),
         h("div", { "class": "plate" }, h("h1", null, "The Daily Drive")),
         h("div", null, h("span", { "class": "d" }, longDate(date) + (date === puzzle.today ? " · today" : " · archive")))),
