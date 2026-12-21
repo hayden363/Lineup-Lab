@@ -587,7 +587,7 @@ function switchTab(tab) {
   activeSection.classList.add("tab-fade-in");
   if (typeof ThemeFX !== "undefined") ThemeFX.tabWipe();
   window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
-  document.querySelectorAll(".gate-card .primary-btn").forEach((b) => { b.textContent = state.user ? "Go to Settings" : "Sign in"; });
+  document.querySelectorAll(".gate-card .primary-btn").forEach((b) => { b.textContent = gateButtonLabel(); });
   // Signed in, "Sign in, then connect Sleeper…" is half wrong; keep the
   // markup's copy for signed-out visitors.
   const draftGateTitle = $("#draft-gate .gate-title");
@@ -597,7 +597,7 @@ function switchTab(tab) {
   }
   document.querySelectorAll("#myteam-gate .gate-sub, #startsit-gate .gate-sub, #trade-analyzer-gate .gate-sub").forEach((sub) => {
     if (sub.dataset.def == null) sub.dataset.def = sub.textContent;
-    sub.textContent = state.user ? "Connect your Sleeper or ESPN league in Settings." : sub.dataset.def;
+    sub.textContent = !state.user ? sub.dataset.def : state.teams.length ? "Connect your Sleeper or ESPN league in Settings." : "Type your Sleeper username and pick your team. We only read your league.";
   });
   if (tab !== "draft") stopDraftPolling();
   if (tab !== "myteam") stopMyTeamLive();
@@ -659,9 +659,14 @@ function initSidebar() {
   $("#sidebar-add-league").addEventListener("click", goToLeagueConnect);
 }
 
-// Settings with the league form in view: the form sits below other blocks,
-// so the gate cards' Settings buttons land on its input, not the top.
+// Where every "connect a league" button goes. With no league yet that is the same one-field connect step people see
+// right after sign-up (username box focused), not the Settings page; with a league already, adding another one
+// lives in Settings, with the form in view: it sits below other blocks, so the button lands on its input.
 function goToLeagueConnect() {
+  if (state.user && !state.teams.length) renderGateConnectLeague({ focus: true, back: state.tab });
+  else goToSettingsConnect();
+}
+function goToSettingsConnect() {
   switchTab("settings");
   if (!state.user) return; // signed out, Settings shows the sign-in card
   setTimeout(() => {
@@ -670,6 +675,9 @@ function goToLeagueConnect() {
     input?.focus();
   }, 150); // after switchTab's own scroll-to-top + tab render
 }
+
+// Label for the button on a gate card (My Team, Start/Sit, Trade, Draft).
+const gateButtonLabel = () => (!state.user ? "Sign in" : state.teams.length ? "Go to Settings" : "Connect your league");
 
 // A connected team's league scoring, from whichever platform it lives on.
 // ESPN teams used to be fetched from the Sleeper endpoint, which always failed.
@@ -778,6 +786,10 @@ async function lookupLeague({ raw, platform, results, onConnected, sleeperUserId
     const again = isServerFailure(e) ? () => lookupLeague({ raw, platform, results, onConnected, sleeperUserId }) : null;
     results.replaceChildren(retryBox(e.message, again, "form-msg error"));
     return;
+  }
+  if (snap.leagues && snap.leagues.length === 1) {
+    // a username with a single league: no list to pick from, go straight to its teams
+    return lookupLeague({ raw: snap.leagues[0].league_id, platform, results, onConnected, sleeperUserId: snap.sleeper_user_id });
   }
   if (snap.leagues) {
     results.innerHTML = `<div class="hint">Pick a league:</div>` + snap.leagues.map((l) => `<div class="league-team-row">
@@ -3896,6 +3908,7 @@ function initTrade() {
   };
   $("#trade-analyze").addEventListener("click", runTrade);
   $("#trade-analyzer-gate-btn")?.addEventListener("click", goToLeagueConnect);
+  $("#startsit-gate-btn")?.addEventListener("click", goToLeagueConnect);   // this button had no handler at all
 }
 
 // ============================================================ TRADE HUB ====
@@ -4537,7 +4550,8 @@ function wvSmartRender() {
   $("#wv-pages").hidden = true;
   track.scrollLeft = 0;
   if (!d.has_league) {
-    $("#wv-smart").innerHTML = `<div class="empty">Connect your Sleeper or ESPN league in Settings to get free agents scored against your roster, with the player to drop.</div>`;
+    $("#wv-smart").innerHTML = `<div class="empty">Connect your Sleeper or ESPN league to get free agents scored against your roster, with the player to drop. <button type="button" class="pill" id="wv-connect">Connect your league</button></div>`;
+    $("#wv-connect")?.addEventListener("click", () => (state.user ? goToLeagueConnect() : switchTab("settings")));
     return;
   }
   if (!d.smart_match.length) {
@@ -5098,7 +5112,7 @@ function resetGate(gate) {
   const t = gate.querySelector(".gate-title"), b = gate.querySelector(".primary-btn");
   if (gate.dataset.defTitle == null) gate.dataset.defTitle = t.textContent;
   t.textContent = gate.dataset.defTitle;
-  b.textContent = state.user ? "Go to Settings" : "Sign in";
+  b.textContent = gateButtonLabel();
   delete b.dataset.retry;
 }
 function showGateRetry(gate, title) {
@@ -5178,7 +5192,8 @@ async function loadMyTeam(week, refresh) {
     content.style.display = "none";
     if (isServerFailure(e)) { showGateRetry(gate, "Couldn't load your team"); return; }
     gate.style.display = "";
-    gate.querySelector(".gate-sub").textContent = e.message || "Connect a league in Settings first.";
+    // no league yet: the card's own "connect" copy, not the server's "connect a league in Settings first"
+    if (state.teams.length) gate.querySelector(".gate-sub").textContent = e.message || "Connect a league in Settings first.";
   }
 }
 
@@ -5941,8 +5956,8 @@ function renderNews(data, scope) {
   const src = (data.sources || []).join(", ");
   if (data.requires_team) {
     $("#news-hint").textContent = `${state.user ? "Connect a league in Settings" : "Sign in and connect a league"} to see ${scope === "opponent" ? "opponent" : "your team's"} news.`;
-    list.innerHTML = `<div class="empty">${state.user ? `Connect a Sleeper or ESPN league in Settings to unlock this tab. <button type="button" class="pill" data-go-settings="1">Go to Settings</button>` : `Sign in and connect a league to unlock this tab. <button type="button" class="pill" data-go-settings="1">Sign in</button>`}</div>`;
-    list.querySelector("[data-go-settings]")?.addEventListener("click", () => switchTab("settings"));
+    list.innerHTML = `<div class="empty">${state.user ? `Connect a Sleeper or ESPN league to unlock this tab. <button type="button" class="pill" data-go-settings="1">${state.teams.length ? "Go to Settings" : "Connect your league"}</button>` : `Sign in and connect a league to unlock this tab. <button type="button" class="pill" data-go-settings="1">Sign in</button>`}</div>`;
+    list.querySelector("[data-go-settings]")?.addEventListener("click", () => (state.user ? goToLeagueConnect() : switchTab("settings")));
     return;
   }
   if (scope === "favorite") {
@@ -6958,7 +6973,7 @@ const gateDriveHtml = () => `<div class="cc-drive">
     <a class="cc-drive-go" href="/play">Play</a>
   </div>`;
 
-function renderGateConnectLeague() {
+function renderGateConnectLeague(opts = {}) {
   showGate();
   $("#gate-root").classList.add("connect-mode");
   $("#gate-headline").innerHTML = `Connect your league. <span>Get this week's answers.</span>`;
@@ -7015,7 +7030,7 @@ function renderGateConnectLeague() {
     });
   });
   const leaveGateFor = (fn) => { hideGate(); initScoringSelect(); fn(); };
-  $("#gate-espn-private").addEventListener("click", () => leaveGateFor(goToLeagueConnect));
+  $("#gate-espn-private").addEventListener("click", () => leaveGateFor(goToSettingsConnect));
   $("#gate-connect-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const raw = $("#gate-connect-input").value.trim();
@@ -7032,7 +7047,12 @@ function renderGateConnectLeague() {
     });
     btn.disabled = false; btn.textContent = submitLabel();
   });
-  $("#gate-skip-league").addEventListener("click", () => leaveGateFor(() => switchTab(DEFAULT_TAB)));
+  // Skip goes back to the tab the person came from (a gate card), else the usual first tab.
+  $("#gate-skip-league").addEventListener("click", () => leaveGateFor(() => switchTab(opts.back || DEFAULT_TAB)));
+  // Typing is the one thing to do here. Not on a phone's first visit, where the keyboard would cover the pitch.
+  if (opts.focus || window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    $("#gate-connect-input").focus({ preventScroll: true });
+  }
 }
 
 async function main() {
