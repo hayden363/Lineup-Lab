@@ -3132,7 +3132,8 @@ class MockDraftSubmit(BaseModel):
 @app.get("/api/mockdraft", dependencies=[Depends(mockdraft_read_limit)])
 def mockdraft_board():
     available, adp = mock_draft.lineup_lab_adp()
-    return {**mock_draft.load(), "lineup_lab": {"available": available, "min_drafts": mock_draft.MIN_DRAFTS, "adp": adp}}
+    return {**mock_draft.load(), "needs": mock_draft.load_needs(),
+            "lineup_lab": {"available": available, "min_drafts": mock_draft.MIN_DRAFTS, "adp": adp}}
 
 
 @app.post("/api/mockdraft/submit", dependencies=[Depends(mockdraft_submit_limit)])

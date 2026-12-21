@@ -1,0 +1,1110 @@
+{
+ "draft_year": 2027,
+ "as_of": "2026-12-21",
+ "season": 2026,
+ "through_week": 15,
+ "labels": [
+  "QB",
+  "RB",
+  "WR",
+  "TE",
+  "OT",
+  "IOL",
+  "EDGE",
+  "DL",
+  "LB",
+  "CB",
+  "S"
+ ],
+ "method": "Computed from real 2026 data, not opinion. Starters are the top players of each position group by snap share over the team's last 6 games. A group is flagged when: a starter spot has no player at 40%+ of the snaps (QB 60%+); a starter's contract ends after 2026; a starter will be 31+ at the draft (running backs 29+); for QB, the team ranks in the bottom 10 in EPA per dropback, or it holds a top-5 pick and changed quarterbacks. Flags add up to a score; the top groups are the needs. Hover or tap a need to see its reasons.",
+ "sources": [
+  {
+   "name": "nflverse snap counts (Pro Football Reference)",
+   "url": "https://github.com/nflverse/nflverse-data/releases/tag/snap_counts"
+  },
+  {
+   "name": "nflverse play-by-play",
+   "url": "https://github.com/nflverse/nflverse-data/releases/tag/pbp"
+  },
+  {
+   "name": "Contracts (Over The Cap, via nflverse)",
+   "url": "https://github.com/nflverse/nflverse-data/releases/tag/contracts"
+  },
+  {
+   "name": "nflverse players file (birth dates)",
+   "url": "https://github.com/nflverse/nflverse-data/releases/tag/players"
+  }
+ ],
+ "teams": {
+  "ARI": [
+   {
+    "pos": "QB",
+    "score": 6.88,
+    "reasons": [
+     "QB play: 26th of 32 teams in EPA per dropback",
+     "no player at 60%+ of the snaps for the starter spot lately"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Gaines)",
+     "starter age 31+ at the 2027 draft: I. Seumalo (33)"
+    ]
+   },
+   {
+    "pos": "S",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (B. Baker)",
+     "starter age 31+ at the 2027 draft: B. Baker (31)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (B. Browning)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (K. Clark)"
+    ]
+   }
+  ],
+  "ATL": [
+   {
+    "pos": "QB",
+    "score": 9.38,
+    "reasons": [
+     "QB change: the starter changed this season and the team holds a top-5 pick",
+     "QB play: 31st of 32 teams in EPA per dropback",
+     "starter's deal ends after 2026 (A. Dalton)",
+     "starter age 31+ at the 2027 draft: A. Dalton (39)"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 4.4,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Taylor, J. Matthews)",
+     "starter age 31+ at the 2027 draft: J. Matthews (35)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 2.75,
+    "reasons": [
+     "1 of 2 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (C. Levin)",
+     "starter age 31+ at the 2027 draft: C. Levin (32)"
+    ]
+   }
+  ],
+  "BAL": [
+   {
+    "pos": "QB",
+    "score": 3.12,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Brissett)",
+     "starter age 31+ at the 2027 draft: J. Brissett (34)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 2.75,
+    "reasons": [
+     "starter's deal ends after 2026 (C. Campbell)",
+     "starter age 31+ at the 2027 draft: C. Campbell (40)"
+    ]
+   },
+   {
+    "pos": "RB",
+    "score": 1.75,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Henry)",
+     "starter age 29+ at the 2027 draft: D. Henry (33)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (M. Humphrey)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 1.5,
+    "reasons": [
+     "starter's deal ends after 2026 (B. Washington)"
+    ]
+   }
+  ],
+  "BUF": [
+   {
+    "pos": "OT",
+    "score": 2.75,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Dawkins)",
+     "starter age 31+ at the 2027 draft: D. Dawkins (33)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 1.5,
+    "reasons": [
+     "starter's deal ends after 2026 (E. Oliver)"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 1.35,
+    "reasons": [
+     "starter's deal ends after 2026 (A. Anderson)"
+    ]
+   }
+  ],
+  "CAR": [
+   {
+    "pos": "WR",
+    "score": 2.5,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "LB",
+    "score": 2.4,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Dodson, B. Okereke)"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (R. Walker)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (M. Jackson)"
+    ]
+   }
+  ],
+  "CHI": [
+   {
+    "pos": "IOL",
+    "score": 4.5,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Thuney, G. Bradbury)",
+     "starter age 31+ at the 2027 draft: J. Thuney (34), G. Bradbury (31)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (K. Raymond)",
+     "starter age 31+ at the 2027 draft: K. Raymond (32)"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Benedet)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (M. Sweat)"
+    ]
+   }
+  ],
+  "CIN": [
+   {
+    "pos": "IOL",
+    "score": 4.5,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Karras, D. Risner)",
+     "starter age 31+ at the 2027 draft: T. Karras (34), D. Risner (31)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Lawrence)",
+     "starter age 31+ at the 2027 draft: J. Allen (32)"
+    ]
+   },
+   {
+    "pos": "TE",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Sample)",
+     "starter age 31+ at the 2027 draft: D. Sample (31)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Turner)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 1.5,
+    "reasons": [
+     "starter's deal ends after 2026 (A. Iosivas)"
+    ]
+   }
+  ],
+  "CLE": [
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (I. McGuire)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 1.5,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Jeudy)"
+    ]
+   },
+   {
+    "pos": "S",
+    "score": 1.35,
+    "reasons": [
+     "starter's deal ends after 2026 (R. Hickman)"
+    ]
+   }
+  ],
+  "DAL": [
+   {
+    "pos": "CB",
+    "score": 5.78,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately",
+     "starter's deal ends after 2026 (J. Porter, C. Durant)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 3.0,
+    "reasons": [
+     "starter's deal ends after 2026 (G. Pickens, R. Flournoy)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (K. Clark)",
+     "starter age 31+ at the 2027 draft: K. Clark (31)"
+    ]
+   }
+  ],
+  "DEN": [
+   {
+    "pos": "WR",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Waddle)",
+     "starter age 31+ at the 2027 draft: C. Sutton (31)"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 2.2,
+    "reasons": [
+     "starter age 31+ at the 2027 draft: G. Bolles (34), M. McGlinchey (32)"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 1.35,
+    "reasons": [
+     "starter's deal ends after 2026 (B. Powers)"
+    ]
+   }
+  ],
+  "DET": [
+   {
+    "pos": "CB",
+    "score": 3.15,
+    "reasons": [
+     "starter's deal ends after 2026 (R. McCreary, R. Ya-Sin)"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 2.75,
+    "reasons": [
+     "starter's deal ends after 2026 (C. Hubbard)",
+     "starter age 31+ at the 2027 draft: C. Hubbard (36)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Wonnum)"
+    ]
+   }
+  ],
+  "GB": [
+   {
+    "pos": "IOL",
+    "score": 4.5,
+    "reasons": [
+     "starter's deal ends after 2026 (L. Tomlinson, K. Zeitler)",
+     "starter age 31+ at the 2027 draft: L. Tomlinson (35), K. Zeitler (37)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 3.15,
+    "reasons": [
+     "starter's deal ends after 2026 (K. Nixon, C. Valentine)"
+    ]
+   },
+   {
+    "pos": "RB",
+    "score": 1.75,
+    "reasons": [
+     "no player at 40%+ of the snaps for the starter spot lately"
+    ]
+   }
+  ],
+  "HOU": [
+   {
+    "pos": "EDGE",
+    "score": 2.75,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Hunter)",
+     "starter age 31+ at the 2027 draft: D. Hunter (32)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Togiai)",
+     "starter age 31+ at the 2027 draft: S. Rankins (33)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 1.5,
+    "reasons": [
+     "starter's deal ends after 2026 (X. Hutchinson)"
+    ]
+   }
+  ],
+  "IND": [
+   {
+    "pos": "DL",
+    "score": 5.0,
+    "reasons": [
+     "1 of 2 starter spots have no player at 40%+ of the snaps lately",
+     "starter's deal ends after 2026 (G. Stewart)",
+     "starter age 31+ at the 2027 draft: G. Stewart (33)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 4.0,
+    "reasons": [
+     "starter's deal ends after 2026 (L. Treadwell, A. Gould)",
+     "starter age 31+ at the 2027 draft: L. Treadwell (31)"
+    ]
+   },
+   {
+    "pos": "QB",
+    "score": 3.75,
+    "reasons": [
+     "QB play: 32nd of 32 teams in EPA per dropback"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 2.25,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (C. Taylor-Britt)"
+    ]
+   }
+  ],
+  "JAX": [
+   {
+    "pos": "CB",
+    "score": 3.68,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately",
+     "starter age 31+ at the 2027 draft: J. Lewis (31)"
+    ]
+   },
+   {
+    "pos": "LB",
+    "score": 3.2,
+    "reasons": [
+     "starter's deal ends after 2026 (F. Oluokun, V. Miller)",
+     "starter age 31+ at the 2027 draft: F. Oluokun (31)"
+    ]
+   },
+   {
+    "pos": "RB",
+    "score": 1.75,
+    "reasons": [
+     "no player at 40%+ of the snaps for the starter spot lately"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Faalele)"
+    ]
+   }
+  ],
+  "KC": [
+   {
+    "pos": "WR",
+    "score": 4.0,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately",
+     "starter's deal ends after 2026 (R. Rice)"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 2.75,
+    "reasons": [
+     "1 of 2 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "TE",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Kelce)",
+     "starter age 31+ at the 2027 draft: T. Kelce (37)"
+    ]
+   },
+   {
+    "pos": "LB",
+    "score": 2.0,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Tranquill)",
+     "starter age 31+ at the 2027 draft: D. Tranquill (31)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (C. Roland-Wallace)"
+    ]
+   }
+  ],
+  "LAC": [
+   {
+    "pos": "EDGE",
+    "score": 4.4,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Tuipulotu, K. Mack)",
+     "starter age 31+ at the 2027 draft: K. Mack (36)"
+    ]
+   },
+   {
+    "pos": "QB",
+    "score": 3.75,
+    "reasons": [
+     "QB play: 30th of 32 teams in EPA per dropback"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Jackson)",
+     "starter age 31+ at the 2027 draft: D. Jackson (31)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Tomlinson)",
+     "starter age 31+ at the 2027 draft: D. Tomlinson (33)"
+    ]
+   },
+   {
+    "pos": "S",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Jefferson)",
+     "starter age 31+ at the 2027 draft: T. Jefferson (35)"
+    ]
+   }
+  ],
+  "LAR": [
+   {
+    "pos": "WR",
+    "score": 5.0,
+    "reasons": [
+     "2 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "QB",
+    "score": 3.12,
+    "reasons": [
+     "starter's deal ends after 2026 (M. Stafford)",
+     "starter age 31+ at the 2027 draft: M. Stafford (39)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 2.75,
+    "reasons": [
+     "starter's deal ends after 2026 (B. Young)",
+     "starter age 31+ at the 2027 draft: M. Garrett (31)"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 2.7,
+    "reasons": [
+     "starter's deal ends after 2026 (K. Dotson, S. Avila)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (A. Donald)",
+     "starter age 31+ at the 2027 draft: A. Donald (35)"
+    ]
+   }
+  ],
+  "LV": [
+   {
+    "pos": "DL",
+    "score": 3.5,
+    "reasons": [
+     "starter's deal ends after 2026 (F. Fatukasi)",
+     "starter age 31+ at the 2027 draft: F. Fatukasi (32), A. Butler (33)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Johnson)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 1.5,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Tucker)"
+    ]
+   }
+  ],
+  "MIA": [
+   {
+    "pos": "QB",
+    "score": 6.25,
+    "reasons": [
+     "QB change: the starter changed this season and the team holds a top-5 pick",
+     "QB play: 28th of 32 teams in EPA per dropback"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (A. Jackson)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Uche)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Brents)"
+    ]
+   }
+  ],
+  "MIN": [
+   {
+    "pos": "QB",
+    "score": 6.88,
+    "reasons": [
+     "QB play: 24th of 32 teams in EPA per dropback",
+     "starter's deal ends after 2026 (K. Cousins)",
+     "starter age 31+ at the 2027 draft: K. Cousins (38)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "S",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (H. Smith)",
+     "starter age 31+ at the 2027 draft: H. Smith (38)"
+    ]
+   },
+   {
+    "pos": "LB",
+    "score": 2.0,
+    "reasons": [
+     "starter's deal ends after 2026 (I. Pace)",
+     "starter age 31+ at the 2027 draft: E. Wilson (32)"
+    ]
+   },
+   {
+    "pos": "RB",
+    "score": 1.75,
+    "reasons": [
+     "starter's deal ends after 2026 (A. Jones)",
+     "starter age 29+ at the 2027 draft: A. Jones (32)"
+    ]
+   }
+  ],
+  "NE": [
+   {
+    "pos": "WR",
+    "score": 4.0,
+    "reasons": [
+     "starter's deal ends after 2026 (M. Hollins, D. Douglas)",
+     "starter age 31+ at the 2027 draft: M. Hollins (33)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (M. Pryor)",
+     "starter age 31+ at the 2027 draft: M. Pryor (32)"
+    ]
+   },
+   {
+    "pos": "S",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (K. Byard)",
+     "starter age 31+ at the 2027 draft: K. Byard (33)"
+    ]
+   },
+   {
+    "pos": "LB",
+    "score": 2.0,
+    "reasons": [
+     "starter's deal ends after 2026 (C. Elliss)",
+     "starter age 31+ at the 2027 draft: R. Spillane (31)"
+    ]
+   }
+  ],
+  "NO": [
+   {
+    "pos": "IOL",
+    "score": 2.7,
+    "reasons": [
+     "starter's deal ends after 2026 (E. McCoy, C. Ruiz)"
+    ]
+   },
+   {
+    "pos": "S",
+    "score": 2.7,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Blackmon, J. Howden)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "QB",
+    "score": 2.5,
+    "reasons": [
+     "QB change: the starter changed this season and the team holds a top-5 pick"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (C. Granderson)"
+    ]
+   }
+  ],
+  "NYG": [
+   {
+    "pos": "DL",
+    "score": 3.5,
+    "reasons": [
+     "starter's deal ends after 2026 (S. Harris)",
+     "starter age 31+ at the 2027 draft: D. Reader (32), S. Harris (35)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 1.5,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Mooney)"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 1.35,
+    "reasons": [
+     "starter's deal ends after 2026 (B. Hudson)"
+    ]
+   }
+  ],
+  "NYJ": [
+   {
+    "pos": "QB",
+    "score": 3.12,
+    "reasons": [
+     "starter's deal ends after 2026 (G. Smith)",
+     "starter age 31+ at the 2027 draft: G. Smith (36)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 2.5,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Onyemata)",
+     "starter age 31+ at the 2027 draft: D. Onyemata (34)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (K. Enagbare)"
+    ]
+   }
+  ],
+  "PHI": [
+   {
+    "pos": "QB",
+    "score": 5.62,
+    "reasons": [
+     "QB play: 27th of 32 teams in EPA per dropback",
+     "starter's deal ends after 2026 (J. Milton)"
+    ]
+   },
+   {
+    "pos": "TE",
+    "score": 2.25,
+    "reasons": [
+     "no player at 40%+ of the snaps for the starter spot lately"
+    ]
+   },
+   {
+    "pos": "S",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (M. Epps)",
+     "starter age 31+ at the 2027 draft: M. Epps (31)"
+    ]
+   },
+   {
+    "pos": "OT",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Mailata)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 1.58,
+    "reasons": [
+     "starter's deal ends after 2026 (R. Woolen)"
+    ]
+   }
+  ],
+  "PIT": [
+   {
+    "pos": "QB",
+    "score": 6.88,
+    "reasons": [
+     "QB play: 25th of 32 teams in EPA per dropback",
+     "starter's deal ends after 2026 (M. Rudolph)",
+     "starter age 31+ at the 2027 draft: M. Rudolph (31)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 2.75,
+    "reasons": [
+     "starter's deal ends after 2026 (A. Highsmith)",
+     "starter age 31+ at the 2027 draft: T. Watt (32)"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 2.7,
+    "reasons": [
+     "starter's deal ends after 2026 (B. Hoffman, S. Anderson)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Ramsey)",
+     "starter age 31+ at the 2027 draft: J. Ramsey (32)"
+    ]
+   },
+   {
+    "pos": "WR",
+    "score": 2.5,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   }
+  ],
+  "SEA": [
+   {
+    "pos": "IOL",
+    "score": 4.95,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Sundell, Q. Nelson, A. Bradford)",
+     "starter age 31+ at the 2027 draft: Q. Nelson (31)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (U. Nwosu)"
+    ]
+   }
+  ],
+  "SF": [
+   {
+    "pos": "WR",
+    "score": 6.0,
+    "reasons": [
+     "starter's deal ends after 2026 (K. Allen, D. Samuel)",
+     "starter age 31+ at the 2027 draft: M. Evans (33), K. Allen (35), D. Samuel (31)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "1 of 3 starter spots have no player at 40%+ of the snaps lately"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (D. Buckner)",
+     "starter age 31+ at the 2027 draft: D. Buckner (33)"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Brendel)",
+     "starter age 31+ at the 2027 draft: J. Brendel (34)"
+    ]
+   },
+   {
+    "pos": "RB",
+    "score": 1.75,
+    "reasons": [
+     "starter's deal ends after 2026 (C. McCaffrey)",
+     "starter age 29+ at the 2027 draft: C. McCaffrey (30)"
+    ]
+   }
+  ],
+  "TB": [
+   {
+    "pos": "QB",
+    "score": 5.0,
+    "reasons": [
+     "QB play: 29th of 32 teams in EPA per dropback",
+     "starter age 31+ at the 2027 draft: B. Mayfield (32)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (V. Vea)",
+     "starter age 31+ at the 2027 draft: V. Vea (32)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 1.65,
+    "reasons": [
+     "starter's deal ends after 2026 (Y. Diaby)"
+    ]
+   }
+  ],
+  "TEN": [
+   {
+    "pos": "DL",
+    "score": 5.0,
+    "reasons": [
+     "1 of 2 starter spots have no player at 40%+ of the snaps lately",
+     "starter's deal ends after 2026 (S. Thomas)",
+     "starter age 31+ at the 2027 draft: S. Thomas (31)"
+    ]
+   },
+   {
+    "pos": "QB",
+    "score": 3.75,
+    "reasons": [
+     "QB play: 23rd of 32 teams in EPA per dropback"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 2.75,
+    "reasons": [
+     "starter's deal ends after 2026 (J. Martin)",
+     "starter age 31+ at the 2027 draft: J. Martin (31)"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 2.25,
+    "reasons": [
+     "starter's deal ends after 2026 (A. Mafi)",
+     "starter age 31+ at the 2027 draft: A. Schlottmann (31)"
+    ]
+   },
+   {
+    "pos": "RB",
+    "score": 1.75,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Pollard)",
+     "starter age 29+ at the 2027 draft: T. Pollard (29)"
+    ]
+   }
+  ],
+  "WSH": [
+   {
+    "pos": "WR",
+    "score": 4.0,
+    "reasons": [
+     "starter's deal ends after 2026 (T. Burks, S. Diggs)",
+     "starter age 31+ at the 2027 draft: S. Diggs (33)"
+    ]
+   },
+   {
+    "pos": "IOL",
+    "score": 3.6,
+    "reasons": [
+     "starter's deal ends after 2026 (C. Paul, L. Patrick)",
+     "starter age 31+ at the 2027 draft: L. Patrick (33)"
+    ]
+   },
+   {
+    "pos": "EDGE",
+    "score": 3.3,
+    "reasons": [
+     "starter's deal ends after 2026 (F. Luvu, K. Chaisson)"
+    ]
+   },
+   {
+    "pos": "CB",
+    "score": 2.62,
+    "reasons": [
+     "starter's deal ends after 2026 (R. Douglas)",
+     "starter age 31+ at the 2027 draft: R. Douglas (32)"
+    ]
+   },
+   {
+    "pos": "DL",
+    "score": 2.5,
+    "reasons": [
+     "starter's deal ends after 2026 (S. Tuttle)",
+     "starter age 31+ at the 2027 draft: S. Tuttle (31)"
+    ]
+   }
+  ]
+ }
+}
