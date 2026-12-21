@@ -31,31 +31,42 @@ def build(season=tn.SEASON, today=None):
     snaps = snaps[snaps["team"].notna()]
     through = int(snaps["week"].max())
 
-    players = pd.read_csv(data.PLAYERS_CSV, usecols=["gsis_id", "pfr_id", "birth_date"]).dropna(subset=["pfr_id"])
+    players = pd.read_csv(data.PLAYERS_CSV, usecols=["gsis_id", "pfr_id", "birth_date", "latest_team", "status"]).dropna(subset=["pfr_id"])
     players = players.drop_duplicates("pfr_id")
-    snaps = snaps.merge(players, how="left", left_on="pfr_player_id", right_on="pfr_id")
+    snaps = snaps.merge(players, how="left", left_on="pfr_player_id", right_on="pfr_id", suffixes=("", "_p"))
 
     import nfl_data_py as nfl
     contracts = nfl.import_contracts()
     contracts = contracts[contracts["gsis_id"].notna()].sort_values(["year_signed", "years"]).drop_duplicates("gsis_id", keep="last")
-    contracts = contracts[["gsis_id", "position", "year_signed", "years", "draft_round", "draft_year"]].rename(
+    contracts = contracts[["gsis_id", "position", "year_signed", "years", "apy_cap_pct", "draft_round", "draft_year"]].rename(
         columns={"position": "contract_pos"})
     snaps = snaps.merge(contracts, how="left", on="gsis_id")
     snaps["group"] = [tn.position_group(c if isinstance(c, str) else None, p) for c, p in zip(snaps["contract_pos"], snaps["position"])]
     snaps = snaps[snaps["group"].notna()]
 
     shares = tn.recent_shares(snaps)
+    starts = tn.season_starts(snaps)
     facts = snaps.drop_duplicates(["team", "player", "group"])[
-        ["team", "player", "group", "birth_date", "year_signed", "years", "draft_round", "draft_year"]]
-    roster = shares.merge(facts, how="left", on=["team", "player", "group"])
+        ["team", "player", "group", "gsis_id", "birth_date", "latest_team", "status", "year_signed", "years", "apy_cap_pct",
+         "draft_round", "draft_year"]]
+    roster = starts.merge(shares, how="outer", on=["team", "player", "group"]).merge(facts, how="left", on=["team", "player", "group"])
+    roster["starts"] = roster["starts"].fillna(0)
+    roster["played"] = roster["played"].fillna(0)
+    roster["share"] = roster["share"].fillna(0.0)
+    games = snaps.groupby("team")["week"].nunique()
+    roster["team_games"] = roster["team"].map(games)
+    roster["current"] = (roster["latest_team"].map(tn.team_key) == roster["team"]) & ~roster["status"].isin(["CUT", "RET"])
     roster["age"] = roster["birth_date"].map(tn.age_at_draft)
     roster["contract_end"] = roster["year_signed"] + roster["years"] - 1
     roster["option"] = (roster["draft_round"] == 1) & (roster["year_signed"] == roster["draft_year"]) & (roster["years"] == 4)
+    roster["franchise"] = (roster["contract_end"] > season) & (roster["apy_cap_pct"] >= 0.10)
 
     pbp = data.load_pbp(season)
     pbp = pbp[(pbp["qb_dropback"] == 1) & pbp["posteam"].notna()].copy()
     pbp["team"] = pbp["posteam"].map(tn.team_key)
-    qb_epa = pbp.groupby("team")["epa"].mean().to_dict()
+    own = pbp.groupby("passer_player_id")["epa"].agg(["mean", "size"])
+    roster["epa"] = roster["gsis_id"].map(own["mean"])
+    roster["dropbacks"] = roster["gsis_id"].map(own["size"])
     changed = {}
     for team, g in pbp.groupby("team"):
         weeks = sorted(g["week"].unique())
@@ -65,15 +76,15 @@ def build(season=tn.SEASON, today=None):
 
     order = mock_draft.load()["order"]["picks"]
     top = {k["team"] for k in order[:tn.TOP_PICKS]}
-    needs = tn.compute_needs(roster, qb_epa, changed, top)
+    needs = tn.compute_needs(roster, changed, top)
     as_of = (today or dt.date.today()).isoformat()
     return {
         "draft_year": tn.DRAFT_YEAR, "as_of": as_of, "season": season, "through_week": through,
         "labels": list(tn.GROUPS),
-        "method": ("Computed from real %d data, not opinion. Starters are the top players of each position group by "
-                   "snap share over the team's last %d games. A group is flagged when: a starter spot has no player at "
+        "method": ("Computed from real %d data, not opinion. Starters are the players who held each spot most of the season "
+                   "(still on the team, so an injured starter stays the starter and his backup does not count), with recent snap share filling any spot nobody held. Recent window: the last %d games. A group is flagged when: a starter spot has no player at "
                    "40%%+ of the snaps (QB 60%%+); a starter's contract ends after %d; a starter will be %d+ at the draft "
-                   "(running backs %d+); for QB, the team ranks in the bottom %d in EPA per dropback, or it holds a top-%d "
+                   "(running backs %d+); for QB, the season starter's own EPA per dropback is in the bottom %d of qualified QBs, or the team holds a top-%d "
                    "pick and changed quarterbacks. Flags add up to a score; the top groups are the needs. Hover or tap a "
                    "need to see its reasons.") % (season, tn.WINDOW_GAMES, season, tn.OLD_AGE["WR"], tn.OLD_AGE["RB"],
                                                  tn.QB_BOTTOM, tn.TOP_PICKS),

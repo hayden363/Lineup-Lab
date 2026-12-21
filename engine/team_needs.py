@@ -8,17 +8,23 @@ Position labels are the ones the prospects use: QB RB WR TE OT IOL EDGE DL LB CB
 DL = interior line).
 
 THE RULE (per team, per position group)
-1. Starters = the top N players of the group by snap share over the team's last 6 games
-   (N: QB 1, RB 1, WR 3, TE 1, OT 2, IOL 3, EDGE 2, DL 2, LB 2, CB 3, S 2). Snap share is offense_pct for the offense
-   and defense_pct for the defense (nflverse snap counts). A player counts from his first game with the team in that
-   window, and a missed game afterwards counts as 0, so a traded-away or injured starter drops out.
-2. Flags, each with a weight (points):
-   - "no starter"   a starter slot with no player at 40%+ of the snaps (QB: 60%+)               +2.5 per empty slot
+1. Starters = the people who really hold the spot, N per group (QB 1, RB 1, WR 3, TE 1, OT 2, IOL 3, EDGE 2, DL 2,
+   LB 2, CB 3, S 2). A start is a game where the player was among the group's top N by snap share (offense_pct for
+   the offense, defense_pct for the defense; nflverse snap counts) and at 40%+ of the snaps (QB 60%+). Season
+   starters = players still on the team (latest team and status from the nflverse players file) with starts in 40%+
+   of the team's games, or in most of the 4+ games they played; franchise-deal players (under contract past 2026 at
+   10%+ of the cap) first, then most starts. So an injured franchise player still holds his spot and the backup
+   filling in does not. Any spot left goes to the best snap share over the team's last 6 games at 40%+ (QB 60%+).
+   Released or traded-away players never count.
+2. Flags, each with a weight (points), applied to those starters only:
+   - "no starter"   a spot nobody held this season and nobody fills now                           +2.5 per empty spot
    - "contract"     a starter's deal ends after 2026 (year_signed + years - 1 <= 2026)            +1.5 each
                     (first-round picks on a 4 year rookie deal are skipped: the fifth-year option exists)
    - "age"          a starter is 31+ at the 2027 draft (RB 29+)                                    +1.0 each
-   - "QB play"      team EPA per dropback is in the bottom 10 of the league                        +3.0
-   - "QB change"    a top-5 pick whose leader in dropbacks changed during the season               +2.0
+   - "QB play"      the starting QB's OWN EPA per dropback (150+ dropbacks) is in the bottom 10 of
+                    the qualified QBs; team EPA and backups are never used                         +3.0
+   - "QB change"    a top-5 pick whose dropback leader changed during the season, and the starter
+                    is not on a franchise deal (past 2026, 10%+ of the cap)                        +2.0
 3. Score = sum of flags x a small draft-value weight for the position (QB 1.25, OT 1.1, EDGE 1.1, CB 1.05, IOL/TE/S 0.9,
    LB 0.8, RB 0.7, others 1.0). The top 5 groups with a score of at least 1.5 are the team's needs, best first; a team
    with fewer than 3 such groups keeps its 3 highest scoring ones.
@@ -45,7 +51,10 @@ W_NO_STARTER, W_CONTRACT, W_AGE, W_QB_PLAY, W_QB_CHANGE = 2.5, 1.5, 1.0, 3.0, 2.
 GROUP_WEIGHT = {"QB": 1.25, "OT": 1.1, "EDGE": 1.1, "CB": 1.05, "IOL": 0.9, "TE": 0.9, "S": 0.9, "LB": 0.8, "RB": 0.7,
                 "WR": 1.0, "DL": 1.0}
 MIN_SCORE, MAX_NEEDS, MIN_NEEDS = 1.5, 5, 3
-QB_BOTTOM = 10          # bottom N of the league in QB EPA per dropback
+QB_BOTTOM = 10          # bottom N of the qualified QBs in EPA per dropback
+QB_MIN_DROPBACKS = 150
+MIN_PLAYED = 4          # games played before 'started most of his games' counts
+SEASON_START_FRAC = 0.4  # started at least this share of the team's games = held the spot
 TOP_PICKS = 5
 
 TEAMS = ("ARI", "ATL", "BAL", "BUF", "CAR", "CHI", "CIN", "CLE", "DAL", "DEN", "DET", "GB", "HOU", "IND", "JAX", "KC",
@@ -128,56 +137,104 @@ def recent_shares(snaps, window=WINDOW_GAMES):
     return pd.DataFrame(rows, columns=["team", "player", "group", "share"])
 
 
+def season_starts(snaps, min_share=MIN_SHARE):
+    """snaps: team, player, week, group, offense_pct, defense_pct. A start = in that game the player was among the
+    group's top N by snap share and at/above the group's minimum share. Returns team, player, group, starts,
+    team_games (the team's games with any snap data)."""
+    rows = []
+    for team, g in snaps.groupby("team"):
+        games = g["week"].nunique()
+        for week, wg in g.groupby("week"):
+            for group, gg in wg.groupby("group"):
+                pct = "offense_pct" if group in OFFENSE else "defense_pct"
+                top = gg.sort_values(pct, ascending=False).head(STARTERS[group])
+                for r in top.to_dict("records"):
+                    if r[pct] >= min_share[group]:
+                        rows.append((team, r["player"], group))
+    out = pd.DataFrame(rows, columns=["team", "player", "group"])
+    out = out.groupby(["team", "player", "group"]).size().rename("starts").reset_index() if len(out) else \
+        pd.DataFrame(columns=["team", "player", "group", "starts"])
+    games = snaps.groupby("team")["week"].nunique().rename("team_games").reset_index()
+    played = snaps.groupby(["team", "player", "group"])["week"].nunique().rename("played").reset_index()
+    return out.merge(games, on="team", how="left").merge(played, on=["team", "player", "group"], how="right")
+
+
 # ---- the rule --------------------------------------------------------------------------------------------
-def team_group_flags(starters, n_slots, min_share, old_age, season=SEASON):
-    """starters: that group's players for one team, best share first, with player/share/age/contract_end/option.
-    Returns (score before the group weight, [reason, ...])."""
-    top = starters[:n_slots]
+def pick_starters(players, n_slots, min_share):
+    """players: one group of one team, dicts with player, share (recent), starts, team_games, current (still on the
+    team), age, contract_end, option. Returns (starters, empty_spots).
+    Season starters first: current players who started at least SEASON_START_FRAC of the team's games, or started
+    most of the (at least MIN_PLAYED) games they played; franchise-deal players first, then most starts, so an injured
+    franchise player still holds his spot. Spots left over go to the best recent snap shares at
+    min_share or more (a fill-in only where nobody held the spot). Released or traded players never count."""
+    here = [p for p in players if p.get("current", True)]
+
+    def holds(p):
+        starts, played = p.get("starts", 0), p.get("played", 0)
+        return (starts >= SEASON_START_FRAC * max(p.get("team_games") or 1, 1)
+                or (played >= MIN_PLAYED and starts >= 0.5 * played))
+    held = sorted([p for p in here if holds(p)],
+                  key=lambda p: (not p.get("franchise"), -p["starts"], -p["share"]))[:n_slots]
+    names = {p["player"] for p in held}
+    fill = sorted([p for p in here if p["player"] not in names and p["share"] >= min_share], key=lambda p: -p["share"])
+    starters = held + fill[:n_slots - len(held)]
+    return starters, n_slots - len(starters)
+
+
+def team_group_flags(starters, empty, n_slots, min_share, old_age, season=SEASON):
+    """starters from pick_starters (each with player/age/contract_end/option). Returns (score before the group
+    weight, [reason, ...])."""
     score, reasons = 0.0, []
-    real = [p for p in top if p["share"] >= min_share]
-    empty = n_slots - len(real)
     if empty > 0:
         score += W_NO_STARTER * empty
-        reasons.append("no player at %d%%+ of the snaps for the starter spot lately" % round(min_share * 100)
+        reasons.append("no one held the starter spot this season (%d%%+ of the snaps)" % round(min_share * 100)
                        if n_slots == 1 else
-                       "%d of %d starter spots have no player at %d%%+ of the snaps lately" % (empty, n_slots, round(min_share * 100)))
-    ending = [p for p in real if p.get("contract_end") is not None and p["contract_end"] <= season and not p.get("option")]
+                       "%d of %d starter spots had no one holding them this season" % (empty, n_slots))
+    ending = [p for p in starters if p.get("contract_end") is not None and p["contract_end"] <= season and not p.get("option")]
     if ending:
         score += W_CONTRACT * len(ending)
         reasons.append("starter's deal ends after %d (%s)" % (season, ", ".join(short_name(p["player"]) for p in ending)))
-    old = [p for p in real if p.get("age") is not None and p["age"] >= old_age]
+    old = [p for p in starters if p.get("age") is not None and p["age"] >= old_age]
     if old:
         score += W_AGE * len(old)
         reasons.append("starter age %d+ at the 2027 draft: %s" % (old_age, ", ".join("%s (%d)" % (short_name(p["player"]), p["age"]) for p in old)))
     return score, reasons
 
 
-def compute_needs(roster, qb_epa, qb_changed, top_pick_teams):
-    """roster: rows team, player, group, share, age, contract_end, option. qb_epa: {team: EPA per dropback}.
-    qb_changed: {team: True} for a team whose dropback leader changed. top_pick_teams: teams holding a top-5 pick.
+def _num(v):
+    return None if v is None or pd.isna(v) else v
+
+
+def compute_needs(roster, qb_changed, top_pick_teams):
+    """roster: rows team, player, group, share, starts, team_games, current, age, contract_end, option and, for QBs,
+    epa + dropbacks (his own EPA per dropback this season) and franchise (deal past 2026 at 10%+ of the cap).
+    qb_changed: {team: True} when the dropback leader changed. top_pick_teams: teams holding a top-5 pick.
     Returns {team: [{"pos", "score", "reasons"}, ...]} for every team in the roster."""
-    ranked = sorted(qb_epa, key=lambda t: -qb_epa[t])           # best first
-    rank = {t: i + 1 for i, t in enumerate(ranked)}
+    q = roster[(roster["group"] == "QB") & (roster["dropbacks"].fillna(0) >= QB_MIN_DROPBACKS)]
+    q = q.sort_values("dropbacks", ascending=False).drop_duplicates("player")
+    ranked = list(q.sort_values("epa", ascending=False)["player"])           # best first
     out = {}
     for team in sorted(set(roster["team"])):
         tr = roster[roster["team"] == team]
         found = []
         for group in GROUPS:
-            gr = tr[tr["group"] == group].sort_values("share", ascending=False)
             players = []
-            for r in gr.to_dict("records"):
-                age = r.get("age")
-                end = r.get("contract_end")
-                players.append({"player": r["player"], "share": r["share"],
-                                "age": None if age is None or pd.isna(age) else int(age),
-                                "contract_end": None if end is None or pd.isna(end) else int(end),
-                                "option": bool(r.get("option"))})
-            score, reasons = team_group_flags(players, STARTERS[group], MIN_SHARE[group], OLD_AGE[group])
-            if group == "QB":
-                if team in rank and rank[team] > len(rank) - QB_BOTTOM:
+            for r in tr[tr["group"] == group].to_dict("records"):
+                players.append({"player": r["player"], "share": r["share"], "starts": r.get("starts") or 0,
+                                "team_games": r.get("team_games") or 1, "played": r.get("played") or 0, "current": bool(r.get("current", True)),
+                                "age": None if _num(r.get("age")) is None else int(r["age"]),
+                                "contract_end": None if _num(r.get("contract_end")) is None else int(r["contract_end"]),
+                                "option": bool(r.get("option")), "franchise": bool(r.get("franchise")),
+                                "epa": _num(r.get("epa")), "dropbacks": _num(r.get("dropbacks"))})
+            starters, empty = pick_starters(players, STARTERS[group], MIN_SHARE[group])
+            score, reasons = team_group_flags(starters, empty, STARTERS[group], MIN_SHARE[group], OLD_AGE[group])
+            if group == "QB" and starters:
+                qb = starters[0]
+                if qb["player"] in ranked and ranked.index(qb["player"]) + 1 > len(ranked) - QB_BOTTOM:
                     score += W_QB_PLAY
-                    reasons.insert(0, "QB play: %s of %d teams in EPA per dropback" % (ordinal(rank[team]), len(rank)))
-                if team in top_pick_teams and qb_changed.get(team):
+                    reasons.insert(0, "QB play: %s is %s of %d QBs in EPA per dropback (%+.2f over %d dropbacks)" % (
+                        short_name(qb["player"]), ordinal(ranked.index(qb["player"]) + 1), len(ranked), qb["epa"], qb["dropbacks"]))
+                if team in top_pick_teams and qb_changed.get(team) and not qb["franchise"]:
                     score += W_QB_CHANGE
                     reasons.insert(0, "QB change: the starter changed this season and the team holds a top-%d pick" % TOP_PICKS)
             if score > 0:

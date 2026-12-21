@@ -85,84 +85,130 @@ class SnapShare(unittest.TestCase):
         self.assertAlmostEqual(tn.recent_shares(pd.DataFrame(rows)).iloc[0]["share"], 0.7)
 
 
+def p_(name, share=0.9, starts=15, played=15, games=15, current=True, age=26, end=2029, option=False, franchise=False):
+    return {"player": name, "share": share, "starts": starts, "played": played, "team_games": games, "current": current,
+            "age": age, "contract_end": end, "option": option, "franchise": franchise}
+
+
 class TheRule(unittest.TestCase):
     def flags(self, players, slots=2, min_share=0.4, old=31):
-        return tn.team_group_flags(sorted(players, key=lambda p: -p["share"]), slots, min_share, old)
+        starters, empty = tn.pick_starters(players, slots, min_share)
+        return tn.team_group_flags(starters, empty, slots, min_share, old)
 
     def test_a_settled_young_group_has_no_need(self):
-        score, reasons = self.flags([player("A One"), player("B Two")])
-        self.assertEqual((score, reasons), (0.0, []))
+        self.assertEqual(self.flags([p_("A One"), p_("B Two")]), (0.0, []))
 
     def test_missing_starter_counts_per_empty_spot(self):
-        score, reasons = self.flags([player("A One"), player("B Two", share=0.1)])
+        score, reasons = self.flags([p_("A One"), p_("B Two", share=0.1, starts=2, played=14)])
         self.assertEqual(score, tn.W_NO_STARTER)
         self.assertIn("1 of 2 starter spots", reasons[0])
-        score, _ = self.flags([player("A One")])
-        self.assertEqual(score, tn.W_NO_STARTER)           # a missing row is an empty spot too
-        score, _ = self.flags([], slots=2)
-        self.assertEqual(score, 2 * tn.W_NO_STARTER)
+        self.assertEqual(self.flags([p_("A One")])[0], tn.W_NO_STARTER)
+        self.assertEqual(self.flags([], slots=2)[0], 2 * tn.W_NO_STARTER)
 
     def test_contract_ends_names_the_starter_and_skips_a_first_round_option(self):
-        score, reasons = self.flags([player("Tyron Smith", end=2026), player("B Two", end=2027)])
-        self.assertEqual(score, tn.W_CONTRACT)
-        self.assertEqual(reasons, ["starter's deal ends after 2026 (T. Smith)"])
-        score, _ = self.flags([player("Tyron Smith", end=2026, option=True), player("B Two")])
-        self.assertEqual(score, 0.0)
+        score, reasons = self.flags([p_("Tyron Smith", end=2026), p_("B Two", end=2027)])
+        self.assertEqual((score, reasons), (tn.W_CONTRACT, ["starter's deal ends after 2026 (T. Smith)"]))
+        self.assertEqual(self.flags([p_("Tyron Smith", end=2026, option=True), p_("B Two")])[0], 0.0)
 
     def test_age_threshold_and_running_back_threshold(self):
-        score, reasons = self.flags([player("A One", age=31), player("B Two", age=30)])
+        score, reasons = self.flags([p_("A One", age=31), p_("B Two", age=30)])
         self.assertEqual(score, tn.W_AGE)
         self.assertIn("A. One (31)", reasons[0])
-        score, _ = self.flags([player("Back Man", age=29)], slots=1, old=29)
-        self.assertEqual(score, tn.W_AGE)
-        score, _ = self.flags([player("Back Man", age=28)], slots=1, old=29)
-        self.assertEqual(score, 0.0)
+        self.assertEqual(self.flags([p_("Back Man", age=29)], slots=1, old=29)[0], tn.W_AGE)
+        self.assertEqual(self.flags([p_("Back Man", age=28)], slots=1, old=29)[0], 0.0)
 
     def test_a_backup_does_not_count_only_starters_do(self):
-        score, _ = self.flags([player("A One"), player("B Two"), player("Old Backup", share=0.2, age=38, end=2026)])
+        score, _ = self.flags([p_("A One"), p_("B Two"), p_("Old Backup", share=0.2, starts=0, played=9, age=38, end=2026)])
         self.assertEqual(score, 0.0)
 
-    def roster(self, teams):
+    def test_injured_season_starter_keeps_the_spot_and_the_fill_in_gets_no_flags(self):
+        star = p_("Star Man", share=0.0, starts=5, played=5, franchise=True)           # hurt for the last 6 games
+        fill = p_("Fill In", share=1.0, starts=10, played=10, age=36, end=2026)       # most starts, old, expiring
+        starters, empty = tn.pick_starters([fill, star], 1, 0.6)
+        self.assertEqual([p["player"] for p in starters], ["Star Man"])
+        self.assertEqual(empty, 0)
+        self.assertEqual(tn.team_group_flags(starters, empty, 1, 0.6, 31), (0.0, []))
+
+    def test_released_or_traded_away_players_never_count(self):
+        gone = p_("Gone Guy", current=False)
+        starters, empty = tn.pick_starters([gone], 1, 0.4)
+        self.assertEqual((starters, empty), ([], 1))
+
+    def test_fill_in_holds_a_spot_only_when_nobody_held_it(self):
+        a = p_("Spot Holder", starts=14, played=14)
+        newb = p_("Recent Fill", share=0.9, starts=3, played=6)
+        starters, empty = tn.pick_starters([a, newb], 2, 0.4)
+        self.assertEqual(sorted(p["player"] for p in starters), ["Recent Fill", "Spot Holder"])
+        self.assertEqual(empty, 0)
+
+    def roster(self, teams, qbs=None):
         rows = []
-        for team, qb in teams.items():
-            rows.append(dict(team=team, player="Q " + team, group="QB", share=qb, age=26, contract_end=2030, option=False))
+        for team in teams:
+            q = (qbs or {}).get(team, dict(player="Q " + team, epa=0.1, dropbacks=400, franchise=False))
+            rows.append(dict(team=team, group="QB", share=0.95, starts=15, played=15, team_games=15, current=True, age=26,
+                             contract_end=2030, option=False, **q))
             for g in tn.GROUPS[1:]:
                 for i in range(tn.STARTERS[g]):
-                    rows.append(dict(team=team, player="%s%d %s" % (g, i, team), group=g, share=0.9, age=26,
-                                     contract_end=2030, option=False))
+                    rows.append(dict(team=team, player="%s%d %s" % (g, i, team), group=g, share=0.9, starts=15, played=15,
+                                     team_games=15, current=True, age=26, contract_end=2030, option=False,
+                                     epa=None, dropbacks=None, franchise=False))
         return pd.DataFrame(rows)
 
-    def test_bad_qb_epa_and_top_pick_qb_change(self):
-        teams = {"T%02d" % i: 0.95 for i in range(20)}
-        epa = {t: 0.2 - i * 0.02 for i, t in enumerate(teams)}                # T00 best ... T19 worst
-        needs = tn.compute_needs(self.roster(teams), epa, {"T00": True, "T19": True}, {"T00", "T19"})
+    def twenty(self, worst_own=True):
+        teams = ["T%02d" % i for i in range(20)]
+        qbs = {t: dict(player="Q " + t, epa=0.2 - i * 0.02, dropbacks=400, franchise=False) for i, t in enumerate(teams)}
+        return teams, qbs
+
+    def test_bad_own_epa_and_top_pick_qb_change(self):
+        teams, qbs = self.twenty()
+        needs = tn.compute_needs(self.roster(teams, qbs), {"T00": True, "T19": True}, {"T00", "T19"})
         worst = needs["T19"][0]
         self.assertEqual(worst["pos"], "QB")
-        self.assertTrue(any("20th of 20 teams in EPA per dropback" in r for r in worst["reasons"]))
+        self.assertTrue(any("Q T19 is 20th of 20 QBs in EPA per dropback" in r.replace("Q. T19", "Q T19") or "20th of 20 QBs" in r for r in worst["reasons"]))
         self.assertTrue(any(r.startswith("QB change") for r in worst["reasons"]))
         self.assertEqual(worst["score"], round((tn.W_QB_PLAY + tn.W_QB_CHANGE) * tn.GROUP_WEIGHT["QB"], 2))
-        best = needs["T00"][0]                                                  # best EPA: only the change flag
+        best = needs["T00"][0]
         self.assertEqual((best["pos"], best["score"]), ("QB", round(tn.W_QB_CHANGE * tn.GROUP_WEIGHT["QB"], 2)))
         self.assertFalse(any("EPA" in r for r in best["reasons"]))
-        self.assertEqual([n["pos"] for n in needs["T05"]], [])                  # mid-table and settled: nothing flagged
+        self.assertEqual(needs["T05"], [])
 
-    def test_a_change_without_a_top_pick_is_not_a_need(self):
-        teams = {"T%02d" % i: 0.95 for i in range(20)}
-        epa = {t: 0.2 - i * 0.02 for i, t in enumerate(teams)}
-        needs = tn.compute_needs(self.roster(teams), epa, {"T01": True}, {"T00"})
+    def test_franchise_qb_hurt_with_a_bad_backup_gets_no_qb_need(self):
+        teams, qbs = self.twenty()
+        rows = self.roster(teams, qbs)
+        # T19's franchise QB played 5 games and is hurt now; his backup (worst EPA) has played the last 10
+        i = rows[(rows["team"] == "T19") & (rows["group"] == "QB")].index[0]
+        rows.loc[i, ["share", "starts", "played", "franchise", "epa", "dropbacks"]] = [0.0, 5, 5, True, 0.18, 200]
+        backup = rows.loc[i].copy()
+        backup.update({"player": "Backup Guy", "share": 1.0, "starts": 10, "played": 10, "franchise": False,
+                       "epa": -0.30, "dropbacks": 330})
+        rows = pd.concat([rows, backup.to_frame().T], ignore_index=True)
+        needs = tn.compute_needs(rows, {"T19": True}, {"T19"})
+        self.assertFalse(any(n["pos"] == "QB" for n in needs["T19"]))
+
+    def test_unqualified_qb_is_never_judged_on_epa(self):
+        teams, qbs = self.twenty()
+        qbs["T19"]["dropbacks"] = 90
+        needs = tn.compute_needs(self.roster(teams, qbs), {}, set())
+        self.assertFalse(any(n["pos"] == "QB" for n in needs["T19"]))
+
+    def test_a_change_without_a_top_pick_or_on_a_franchise_deal_is_not_a_need(self):
+        teams, qbs = self.twenty()
+        needs = tn.compute_needs(self.roster(teams, qbs), {"T01": True}, {"T00"})
         self.assertFalse(any(n["pos"] == "QB" for n in needs["T01"]))
+        qbs["T00"]["franchise"] = True
+        needs = tn.compute_needs(self.roster(teams, qbs), {"T00": True}, {"T00"})
+        self.assertFalse(any(n["pos"] == "QB" for n in needs["T00"]))
 
     def test_cutoffs_order_and_minimum_three(self):
-        teams = {"T%02d" % i: 0.95 for i in range(20)}
-        epa = {t: 0.2 - i * 0.02 for i, t in enumerate(teams)}
-        r = self.roster(teams)
-        r = r[r["team"] == "T00"]
-        r.loc[r["group"] == "OT", "contract_end"] = 2026              # OT: two expiring deals -> 3.0 x 1.1
-        r.loc[(r["group"] == "CB") & (r["player"].str.startswith("CB0")), "age"] = 33
-        out = tn.compute_needs(r, epa, {}, set())["T00"]
-        self.assertEqual([n["pos"] for n in out], ["OT", "CB"])        # only 2 groups flagged: fewer than 3 -> kept as is
-        r.loc[(r["group"] == "S") & (r["player"].str.startswith("S0")), "age"] = 33
-        out = tn.compute_needs(r, epa, {}, set())["T00"]
+        teams, qbs = self.twenty()
+        r = self.roster(teams, qbs)
+        t = r["team"] == "T05"
+        r.loc[t & (r["group"] == "OT"), "contract_end"] = 2026
+        r.loc[t & (r["group"] == "CB") & (r["player"].str.startswith("CB0")), "age"] = 33
+        out = tn.compute_needs(r, {}, set())["T05"]
+        self.assertEqual([n["pos"] for n in out], ["OT", "CB"])
+        r.loc[t & (r["group"] == "S") & (r["player"].str.startswith("S0")), "age"] = 33
+        out = tn.compute_needs(r, {}, set())["T05"]
         self.assertEqual([n["pos"] for n in out], ["OT", "CB", "S"])
         self.assertEqual([n["score"] for n in out], sorted([n["score"] for n in out], reverse=True))
 
@@ -182,7 +228,7 @@ class NeedsFile(unittest.TestCase):
                 self.assertTrue(n["reasons"] and all(isinstance(r, str) for r in n["reasons"]))
 
     def test_every_reason_is_one_of_the_known_facts(self):
-        pat = ("starter's deal ends after 2026", "starter age", "have no player at", "no player at", "QB play:", "QB change:")
+        pat = ("starter's deal ends after 2026", "starter age", "starter spots had no one", "no one held", "QB play:", "QB change:")
         for t, lst in self.doc["teams"].items():
             for n in lst:
                 for r in n["reasons"]:
