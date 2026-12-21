@@ -8,7 +8,11 @@ const APP_URL='/?auth=login';
 const OPEN_APP_URL='/';           // signed in: a bare visit goes straight to the app
 const SIGNUP_URL='/?auth=signup';   // the "free" buttons are for new people: open Create Account, not Sign In
 /* where a visitor came from: ?src= or utm_source on the first visit, kept for sign-up (app.js sends it; the server checks it) */
-try{const q=new URLSearchParams(window.location.search);const v=(q.get('src')||q.get('utm_source')||'').trim().toLowerCase();
+/* no tag: the linking site as "ref-<host>" (same rule as app.js referrerSource) */
+function referrerSource(ref,ownHost){try{const bare=h=>String(h||'').toLowerCase().replace(/^(www|m)\./,'');const host=bare(new URL(ref).hostname);
+  if(!host||host===bare(ownHost)||host==='accounts.google.com')return'';const v=('ref-'+host.replace(/[^a-z0-9]+/g,'-')).slice(0,40).replace(/-+$/,'');
+  return /^[a-z0-9_-]{1,40}$/.test(v)?v:''}catch(e){return''}}
+try{const q=new URLSearchParams(window.location.search);const v=(q.get('src')||q.get('utm_source')||'').trim().toLowerCase()||referrerSource(document.referrer,window.location.hostname);
   if(/^[a-z0-9_-]{1,40}$/.test(v)&&!localStorage.getItem('ll_signup_src'))localStorage.setItem('ll_signup_src',v)}catch(e){}
 const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
 const fmt=(n,d=1)=>Number(n).toFixed(d);

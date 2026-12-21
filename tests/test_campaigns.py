@@ -121,7 +121,40 @@ class SignupSourceTests(Base):
     def test_google_counts_new_web_accounts_only(self):
         self.google(True).assert_called_once_with(9, NAME)
         self.google(False).assert_not_called()
-        self.google(True, app=True).assert_not_called()
+        self.google(True, app=True).assert_called_once_with(9, cp.APP_SOURCE)
+        self.google(False, app=True).assert_not_called()
+
+
+class AppSignupSourceTests(Base):
+    """Signups made inside the iOS app have no ?src= to carry, so they are labelled as the app."""
+
+    def apple(self, created):
+        server._RATE_BUCKETS.clear()
+        with mock.patch.object(server.oauth_layer, "apple_verify_native", return_value={"provider_id": "a", "email": "a@b.co"}), \
+             mock.patch.object(db, "find_or_create_oauth_user", return_value={"id": 5, "username": "a", "email": "a@b.co", "just_created": created}), \
+             mock.patch.object(db, "create_session", return_value="t"), mock.patch.object(server, "_notify_welcome"), \
+             mock.patch.object(db, "set_signup_source") as s:
+            self.assertEqual(self.c.post("/api/auth/apple", json={"identity_token": "x", "nonce": "n"}).status_code, 200)
+        return s
+
+    def test_apple_new_account_is_labelled_as_the_app(self):
+        self.apple(True).assert_called_once_with(5, cp.APP_SOURCE)
+        self.apple(False).assert_not_called()
+
+    def test_password_signup_in_the_app_web_view(self):
+        server._RATE_BUCKETS.clear()
+        body = {"username": "abc", "email": "a@b.co", "password": "long-Passw0rd!"}
+        with mock.patch.object(db, "create_user", return_value={"id": 7, "username": "a", "email": "a@b.co"}), \
+             mock.patch.object(db, "create_session", return_value="t"), \
+             mock.patch.object(server, "_send_verification", return_value="sent"), \
+             mock.patch.object(db, "set_signup_source") as s:
+            r = self.c.post("/api/auth/signup", json=body, headers={"user-agent": "Mozilla/5.0 (iPhone) LineupLabApp/1.0"})
+        self.assertEqual(r.status_code, 200)
+        s.assert_called_once_with(7, cp.APP_SOURCE)
+
+    def test_a_tagged_link_cannot_claim_to_be_the_app_on_the_web(self):
+        self.assertFalse(cp.in_app("Mozilla/5.0 (iPhone) Safari"))
+        self.assertFalse(cp.in_app(None))
 
 
 class CleanSourceTests(unittest.TestCase):

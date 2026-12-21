@@ -30,6 +30,27 @@
   function lsSet(k, v) { try { window.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked: the game still works */ } }
   function lsDel(k) { try { window.localStorage.removeItem(k); } catch (e) { /* ignore */ } }
 
+  // no tag: the linking site as "ref-<host>" (same rule as app.js referrerSource)
+  function referrerSource(ref, ownHost) {
+    try {
+      var bare = function (x) { return String(x || "").toLowerCase().replace(/^(www|m)\./, ""); };
+      var host = bare(new URL(ref).hostname);
+      if (!host || host === bare(ownHost) || host === "accounts.google.com") return "";
+      var v = ("ref-" + host.replace(/[^a-z0-9]+/g, "-")).slice(0, 40).replace(/-+$/, "");
+      return /^[a-z0-9_-]{1,40}$/.test(v) ? v : "";
+    } catch (e) { return ""; }
+  }
+  // where a visitor came from (?src= or utm_source, first visit wins); app.js sends it with sign-up
+  function rememberSignupSource() {
+    try {
+      var q = new URLSearchParams(window.location.search);
+      var v = (q.get("src") || q.get("utm_source") || "").trim().toLowerCase() ||
+        referrerSource(document.referrer, window.location.hostname);
+      if (/^[a-z0-9_-]{1,40}$/.test(v) && !window.localStorage.getItem("ll_signup_src")) window.localStorage.setItem("ll_signup_src", v);
+    } catch (e) { /* storage blocked */ }
+  }
+  rememberSignupSource();
+
   // ---------------------------------------------------------------- helpers
   function h(tag, attrs) {
     var el = document.createElement(tag);

@@ -8,7 +8,8 @@ What each number can and can't say:
   * taps: our own count, minus obvious bots and link previews. One person tapping twice is two taps.
   * installs: Apple's total for the campaign link, typed in by hand (App Store Connect > Analytics). Apple counts
     downloads within 24 hours of the tap and hides small numbers. Unknown stays unknown.
-  * signups / returned: WEB accounts only. The iOS app is a separate cookie jar, so an app signup can't be matched.
+  * signups / returned: WEB accounts only. The iOS app is a separate cookie jar, so an app signup can't be matched
+    to a campaign; its signup_source is APP_SOURCE.
   * signup_source: the /get/ campaign cookie if there is one, else the ?src= or utm_source the browser kept from its
     first visit (clean_source). The report below lists CAMPAIGNS only; any other source is in users.signup_source.
   * returned: last seen 7 or more days after signing up, out of accounts at least 14 days old.
@@ -29,6 +30,8 @@ CAMPAIGNS = ("tiktok-test1", "tiktok-bio", "instagram-bio")      # add one line 
 SOURCE_COOKIE = "ll_src"
 SOURCE_CLAIM_COOKIE = "ll_src_claim"     # carries a ?src= value through Google sign-in (10 minutes)
 SOURCE_MAX_AGE = 30 * 24 * 3600
+APP_SOURCE = "ios-app"                   # signed up inside the iOS app, which carries no ?src=
+APP_AGENT = "LineupLabApp/"              # ios/LineupLab/App/Config.swift userAgentSuffix
 DAY = 24 * 3600
 _IOS = re.compile(r"iPhone|iPad|iPod", re.I)
 _SOURCE_OK = re.compile(r"[a-z0-9_-]{1,40}")
@@ -41,6 +44,11 @@ def known(campaign):
 
 def is_ios(user_agent):
     return bool(_IOS.search(user_agent or ""))
+
+
+def in_app(user_agent):
+    """A request from a web view of the iOS app."""
+    return APP_AGENT in (user_agent or "")
 
 
 def is_bot(user_agent):
