@@ -6964,3 +6964,65 @@ button, select, input, textarea { font-family: var(--sans); }
   .sst-bench-chip { flex: 1 1 100%; }
   .sst-bench-chip > b { margin-left: auto; }
 }
+
+/* Game Plan (game-plan.js): what to do now, inside the matchup card on a phone and across the top of it on a desktop */
+.gp { grid-column: 1 / -1; min-width: 0; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; }
+.gp-head { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 4px; }
+.gp-head h2 { margin: 0; font: 700 14px/1.3 var(--sans); letter-spacing: 0; color: var(--text); }
+.gp-head h2 em { font-style: normal; font-weight: 600; color: var(--muted); }
+.gp-odds { margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.gp-odds b { color: var(--pos); font-size: 14px; }
+.gp-busy { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted-dim); }
+.gp-busy i, .gp-ok i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: gp-blink 1.1s infinite ease-in-out; }
+@keyframes gp-blink { 50% { opacity: .25; } }
+.gp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0 14px; }
+.gp-list > li { min-width: 0; }
+.gp-list > li + li { border-top: 1px solid var(--border); }
+.gp-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 100%; min-height: 48px; padding: 7px 2px; background: none; border: 0; border-radius: 8px; color: var(--text); font: 500 13.5px/1.35 var(--sans); text-align: left; cursor: pointer; }
+.gp-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.gp-n { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: rgba(255, 255, 255, .07); color: var(--muted); font: 700 11px var(--sans); }
+.gp-list > li:first-child .gp-n { background: var(--accent); color: var(--on-accent); }
+.gp-row.hot .gp-n { background: var(--neg); color: #1a0509; }
+.gp-t { flex: 1 1 auto; min-width: 0; }
+.gp-do { display: block; overflow-wrap: anywhere; }
+.gp-do b { font-weight: 700; }
+.gp-sub { display: block; margin-top: 1px; font-size: 12px; color: var(--muted); }
+.gp-bit { display: inline-block; max-width: 100%; margin-right: 12px; }
+.gp-bit:last-child { margin-right: 0; }
+.gp-why { font-style: normal; color: var(--neg); white-space: nowrap; }
+.gp-clock { white-space: nowrap; }
+.gp-clock.soon { color: var(--avg); font-weight: 600; }
+.gp-win { color: var(--pos); white-space: nowrap; }
+.gp-pay { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.gp-pay b { font: 700 16px/1.15 var(--sans); color: var(--pos); }
+.gp-pay small { font-size: 10.5px; color: var(--muted); }
+.gp-row.hot .gp-pay b { color: var(--neg); } .gp-row.hot.k-lineup .gp-pay b { color: var(--pos); }
+.gp-row.k-watch .gp-pay b { color: var(--text); }
+.gp-pay.word b { font-size: 12.5px; color: var(--accent); }
+.gp-rest { display: flex; align-items: center; gap: 9px; min-height: 28px; }
+.gp-rest p { margin: 0; font-size: 13px; line-height: 1.4; color: var(--muted); }
+.gp-rest p b { color: var(--text); }
+.gp-ok { flex: none; width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; background: rgba(47, 217, 160, .16); color: var(--pos); font: 800 12px var(--sans); }
+.gp-rest.busy .gp-ok { background: none; }
+.wa-slot { overflow-x: clip; }      /* the pickup card slides in from the side; it used to widen the whole page while it did */
+@media (hover: hover) { .gp-row:hover .gp-do { color: var(--accent); } }
+.myteam-roster-row.gp-lit { animation: gp-lit 2.4s ease-out; }
+@keyframes gp-lit { 0%, 45% { box-shadow: inset 0 0 0 2px var(--accent); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+@media (min-width: 900px) {
+  /* the week line sits beside the week picker instead of under it: one row less before the matchup */
+  #tab-myteam #myteam-week-controls { float: left; margin-right: var(--space-4); }
+  #tab-myteam .mt-hint { min-height: 52px; }
+  #myteam-content > :not(.mt-hint) { clear: both; }
+  .gp-list { grid-template-columns: repeat(var(--n, 1), minmax(0, 1fr)); }
+  .gp-list > li + li { border-top: 0; }
+  .gp-list > li:nth-child(n + 4) { border-top: 1px solid var(--border); }
+}
+@media (max-width: 640px) {
+  .mt-duel .gp { grid-area: 2 / 1 / 3 / -1; padding: 9px 10px; }
+  .mt-duel .mt-roster-picker { grid-area: 3 / 1 / 4 / -1; }
+  .mt-duel .mt-roster-body { grid-area: 4 / 1 / 5 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gp-busy i, .gp-ok i { animation: none; }
+  .myteam-roster-row.gp-lit { animation: none; outline: 2px solid var(--accent); outline-offset: -2px; }
+}

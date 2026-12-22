@@ -16,9 +16,12 @@ The maths is pure functions (no network) so it can be tested with small fake
 leagues; `build_sleeper` / `build_espn` do the fetching and call them.
 """
 
+import math
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
 
 from . import lineup as lineup_layer, optimizer
 from .flight import FLIGHT
@@ -138,6 +141,89 @@ def build_standings(teams, playoff_teams, reg_weeks, seed_by_points=False):
         r["games_back"] = None if last_in is None or r["rank"] <= n else round(last_in - r["w"], 1)
         r.pop("w")
     return rows, n
+
+
+ODDS_SIMS = 4000
+ODDS_MIN_WEEKS = 3          # fewer scored weeks than this says too little about anyone
+SCORE_SD = (12.0, 24.0, 40.0)   # (low, used when a league has too few weeks to measure its own, high) weekly swing in points
+MEAN_PRIOR = 4              # weeks of league-average scoring each team's own average is blended with
+
+
+def playoff_odds(teams, weekly, schedule, n, seed_by_points=False, sims=ODDS_SIMS, seed=7):
+    """Each team's chance to finish in the top `n`, by playing out the games that are left.
+
+    `teams`: standings rows (roster_id, wins, ties, pf); `weekly`: {roster_id: [points per scored week]};
+    `schedule`: [[(roster_id, roster_id), ...], ...], the league's own remaining pairings, next week first.
+    A team's weekly score is Normal around its scoring average, pulled toward the league's (a few weeks prove little), with
+    the swing measured from this league's own weeks. That average is itself uncertain, so it is drawn once per season.
+    Seeds are wins then points, as in the standings (or points alone when the league seeds that way).
+
+    {roster_id: {odds, if_win, if_lose}} in 0..1; if_win and if_lose split on the next game and are None without one, or
+    when one side of the split almost never happens. None when there is nothing left to play or too little to go on."""
+    ids = [t["roster_id"] for t in teams]
+    counts = [len(weekly.get(r) or []) for r in ids]
+    if not n or n >= len(ids) or not schedule or not counts or min(counts) < ODDS_MIN_WEEKS:
+        return None
+    at = {r: i for i, r in enumerate(ids)}
+    rng = np.random.default_rng(seed)
+    avg = np.array([float(np.mean(weekly[r])) for r in ids])
+    g = np.array(counts, dtype=float)
+    dev = np.concatenate([np.asarray(weekly[r], dtype=float) - avg[i] for i, r in enumerate(ids)])
+    df = dev.size - len(ids)
+    lo, usual, hi = SCORE_SD
+    sd = min(hi, max(lo, math.sqrt(float((dev ** 2).sum()) / df))) if df >= 12 else usual
+    mean = (avg * g + avg.mean() * MEAN_PRIOR) / (g + MEAN_PRIOR)
+    mean = mean + rng.normal(size=(sims, len(ids))) * (sd / np.sqrt(g + MEAN_PRIOR))
+    wins = np.tile(np.array([_wins(t) for t in teams], dtype=float), (sims, 1))
+    pf = np.tile(np.array([float(t["pf"]) for t in teams]), (sims, 1))
+    first = np.full((sims, len(ids)), np.nan)
+    for w, pairs in enumerate(schedule):
+        pts = np.maximum(0.0, mean + rng.normal(size=mean.shape) * sd)
+        for a, b in pairs:
+            if a not in at or b not in at:
+                continue
+            i, j = at[a], at[b]
+            won = pts[:, i] > pts[:, j]
+            wins[:, i] += won
+            wins[:, j] += ~won
+            pf[:, i] += pts[:, i]
+            pf[:, j] += pts[:, j]
+            if w == 0:
+                first[:, i], first[:, j] = won, ~won
+    key = pf if seed_by_points else wins * 1e6 + pf
+    rank = (-key).argsort(axis=1).argsort(axis=1)
+    made = rank < n
+    out = {}
+    for r, i in at.items():
+        def given(v):
+            hit = first[:, i] == v
+            return round(float(made[hit, i].mean()), 3) if hit.sum() >= sims * 0.02 else None
+        out[r] = {"odds": round(float(made[:, i].mean()), 3), "if_win": given(1), "if_lose": given(0)}
+    return out
+
+
+def pairings(entries):
+    """One week's head-to-head pairs from its matchup entries, played or not."""
+    by = {}
+    for e in entries or []:
+        if e.get("matchup_id") is not None:
+            by.setdefault(e["matchup_id"], []).append(e["roster_id"])
+    return [tuple(p) for p in by.values() if len(p) == 2]
+
+
+def add_odds(out, standings, weekly, schedule, n, next_week, seed_by_points=False):
+    """Puts the simulated odds on the standings rows and next week's stakes on the payload. A team the maths has already
+    settled keeps its proof (a simulation never gets to say 100% or 0%, the clinch flags do)."""
+    odds = playoff_odds(standings, weekly, schedule, n, seed_by_points)
+    if not odds:
+        return
+    for r in standings:
+        o = odds[r["roster_id"]]
+        r["odds"] = 1.0 if r.get("clinch") == "clinched" else 0.0 if r.get("clinch") == "eliminated" else o["odds"]
+        r["if_win"], r["if_lose"] = (o["if_win"], o["if_lose"]) if not r.get("clinch") else (None, None)
+    out["standings"]["odds_note"] = (f"Playoff odds play out the {len(schedule)} regular-season week{'s' if len(schedule) != 1 else ''} left "
+                                     f"{ODDS_SIMS:,} times from your league's own schedule and each team's scoring so far. They don't know about injuries or trades.")
+    out["stakes"] = {"week": next_week, "games": [list(p) for p in schedule[0]]}
 
 
 def seed_order(size):
@@ -567,6 +653,17 @@ def _build_sleeper(league_id, force):
     out["standings"] = {"available": True, "rows": standings, "playoff_teams": n}
     if not n:
         out["standings"]["note"] = "This league doesn't list how many teams make the playoffs, so the playoff line is left off."
+    # What is left of the regular season, from the league's own schedule. A league that also plays the median every week, or
+    # seeds by division, is not simulated: those games are not in the schedule feed.
+    left = list(range(last + 1, reg_weeks + 1)) if started and n and last >= ODDS_MIN_WEEKS else []
+    if left and not settings.get("league_average_match") and not settings.get("divisions"):
+        try:
+            with ThreadPoolExecutor(max_workers=6) as pool:
+                ahead = [pairings(e) for e in pool.map(lambda w: sleeper.get_matchups(league_id, w, ttl=3600) or [], left)]
+            if all(ahead):
+                add_odds(out, standings, {rid: d["pts"] for rid, d in rec_all.items()}, ahead, n, left[0], seed_pts)
+        except Exception as e:
+            print(f"[my_league] playoff odds unavailable: {type(e).__name__}")
     seed_note = ("Seeds go by points scored (this league's setting)." if seed_pts else
                  "Seeds go by record, ties broken by points scored. Division winners and custom tiebreakers aren't read.")
     out["playoffs"] = ({"available": True, "playoff_teams": n, "bracket": build_bracket(n), "seeds": [
@@ -755,6 +852,26 @@ def espn_team_row(team):
             "streak": f"{sl}{'W' if str(st).upper().startswith('W') else 'L' if str(st).upper().startswith('L') else 'T'}" if sl and st else None, "form": None}
 
 
+def espn_schedule(teams, reg_weeks):
+    """(scores so far, remaining pairings, next week) from espn_api teams, whose `scores`, `outcomes` ('U' = not played) and
+    `schedule` (opponents) run one entry per matchup week. Anything that doesn't line up gives no schedule at all."""
+    weekly, played = {}, []
+    for t in teams:
+        done = [i for i, o in enumerate((getattr(t, "outcomes", None) or [])[:reg_weeks or 0]) if o != "U"]
+        weekly[t.team_id] = [float(t.scores[i]) for i in done]
+        played.append(len(done))
+    if not played or len(set(played)) != 1 or not reg_weeks:
+        return weekly, [], None
+    ahead = []
+    for w in range(played[0], reg_weeks):
+        opp = {t.team_id: getattr(t.schedule[w], "team_id", t.schedule[w]) for t in teams}
+        pairs = [(a, b) for a, b in opp.items() if a < b and opp.get(b) == a]
+        if len(pairs) != len(teams) // 2:
+            return weekly, [], None
+        ahead.append(pairs)
+    return weekly, ahead, played[0] + 1
+
+
 def build_espn(league_id, my_roster_id, league, espn_s2=None, swid=None, force=False):
     """My League for an ESPN league: standings, the playoff picture, power rankings and the teams page.
     Weekly matchup points, per-player history and the transaction feed aren't read for ESPN, so the
@@ -773,6 +890,12 @@ def build_espn(league_id, my_roster_id, league, espn_s2=None, swid=None, force=F
     out = {"platform": "espn", "league_name": getattr(settings, "name", None), "season": getattr(league, "year", None),
            "week": {"last_scored": None, "regular_season_weeks": reg_weeks}, "started": any(_games(t) for t in teams), "notes": []}
     out["standings"] = {"available": True, "rows": standings, "playoff_teams": n}
+    try:
+        weekly, ahead, next_week = espn_schedule(league.teams, reg_weeks)
+        if ahead and len(getattr(settings, "division_map", None) or {}) < 2:      # division winners would be seeded first
+            add_odds(out, standings, weekly, ahead, n, next_week)
+    except Exception as e:
+        print(f"[my_league] ESPN playoff odds unavailable: {type(e).__name__}")
     out["playoffs"] = ({"available": True, "playoff_teams": n, "bracket": build_bracket(n),
                         "seeds": [{"seed": r["rank"], "roster_id": r["roster_id"], "name": r["name"], "avatar": r["avatar"], "record": _rec_text(r), "clinch": r["clinch"]} for r in standings[:n]],
                         "bubble": [{"seed": r["rank"], "roster_id": r["roster_id"], "name": r["name"], "avatar": r["avatar"], "record": _rec_text(r),

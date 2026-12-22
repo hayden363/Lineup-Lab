@@ -4154,6 +4154,7 @@ function quickAdd(side) {
 function tradeAlertIcon(kind) { return kind === "offer" ? "Offer" : kind === "my_trade" ? "Yours" : "League"; }
 
 function renderTradeAlertUi() {
+  if (window.GamePlan) GamePlan.alerts();      // a pending offer is a line in the Game Plan
   const n = tradeHub.unread;
   const txt = n > 9 ? "9+" : String(n);
   const nav = $("#nav-trade-badge"), bn = $("#bn-trade-badge"), entry = $("#trade-activity-badge");
@@ -5180,14 +5181,17 @@ async function loadMyTeam(week, refresh) {
       ${data.opponent ? teamCardHtml(data.opponent, "opponent")
         : `<div class="myteam-card opponent"><div class="mt-label">OPPONENT</div><div class="mt-name muted">No head-to-head matchup set for week ${esc(data.nfl_week)} yet.</div></div>`}
     </div>`;
-    html = html.replace('<div class="myteam-summary">', replacementBannerHtml(data.my_team) + '<div class="myteam-summary">');
+    // the Game Plan (game-plan.js) leads the matchup card; without that script the plain "can't play" banner stands in
+    html = window.GamePlan ? html.replace('<div class="myteam-summary">', '<div class="myteam-summary">' + GamePlan.slotHtml(data))
+      : html.replace('<div class="myteam-summary">', replacementBannerHtml(data.my_team) + '<div class="myteam-summary">');
     html += leagueMatchupsHtml(data.league_matchups, data.my_team.roster_id);
     html += `<div id="trades-panel"></div>`;
     if (onLiveWeek) content.dataset.lw = "1"; else delete content.dataset.lw;   // holds a line per row so the list doesn't jump when games arrive
     content.innerHTML = html;
     loadTradesPanel();     // first, before any other post-render work: nothing after this line may stop the trades section from loading
     if (window.PlayoffBracket) window.PlayoffBracket.mount(content, data, activeTeam());   // card appears only if the league has a real bracket
-    if (refresh) state.wvCache = null;
+    if (refresh) { state.wvCache = null; if (window.GamePlan) GamePlan.forget(); }
+    if (window.GamePlan) GamePlan.load(data);     // fills in behind the page: Lab, waivers, trades, next week
     mountWaiverAdd();      // after the roster is on screen: fetched in the background, shown only when the engine has a real pickup
     if (data.opponent) initRosterPicker(content);
     $("#mt-refresh").addEventListener("click", async (e) => {
@@ -5283,6 +5287,7 @@ function applyMyTeamLive(live) {
     const wp = live.win_prob != null ? live.win_prob : data.win_prob;
     paintWinProb(content, wp, matchupMargin(data.my_team, data.opponent, live));
   }
+  if (window.GamePlan) GamePlan.live(live, data);
   if (window.LiveFx) LiveFx.ingest(live);     // scoring FX for real rises since the last poll (live-fx.js); nothing on the first poll
 }
 

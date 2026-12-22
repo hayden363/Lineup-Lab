@@ -285,8 +285,12 @@
     const slot = document.createElement("div");
     slot.className = "pb-entry-slot";
     hint.insertAdjacentElement("afterend", slot);
+    entry(slot, String((team && (team.league_id || team.roster_id)) || data.league_name || "") + ":" + wk);
+  }
+
+  // Draws the entry card into `slot` once a real bracket is known (My Team and My League both use it); `shown` runs then.
+  function entry(slot, key, shown) {
     // keep the cache across mounts for the same league + week; never reset it while the sheet is open
-    const key = String((team && (team.league_id || team.roster_id)) || data.league_name || "") + ":" + wk;
     if (!PB.open && PB.key !== key) { PB.cache = {}; PB.at = 0; PB.key = key; }
     PB.key = key;
     // a re-render within a minute reuses the cached bracket instead of asking the server again
@@ -301,8 +305,9 @@
       slot.innerHTML = `<button type="button" class="pb-entry${d.has_live ? " live" : ""}" id="pb-open"><span class="pb-entry-ico">${TROPHY}</span>
         <span class="pb-entry-t"><b>Playoff Bracket${d.has_live ? '<i class="pb-live"><i></i>LIVE</i>' : ""}</b><small>${status}</small></span><span class="pb-entry-go" aria-hidden="true">›</span></button>`;
       slot.querySelector("#pb-open").addEventListener("click", openSheet);
+      if (shown) shown(d);
     }
   }
 
-  window.PlayoffBracket = { mount, open: openSheet, close: closeSheet, _state: PB };
+  window.PlayoffBracket = { mount, entry, open: openSheet, close: closeSheet, _state: PB };
 })();
