@@ -183,5 +183,32 @@ class Wiring(unittest.TestCase):
             self.assertNotIn(gone, html)
 
 
+
+class TradeDeadline(unittest.TestCase):
+    def _sleeper(self, value, week):
+        from engine import sleeper, tools
+        with mock.patch.object(sleeper, "get_league", return_value={"settings": {"trade_deadline": value}}):
+            return tools.trade_deadline("1", week=week)
+
+    def test_sleeper_deadline_is_passed_only_after_its_week(self):
+        self.assertEqual(self._sleeper(11, 11), {"label": "Week 11", "passed": False})
+        self.assertEqual(self._sleeper(11, 12), {"label": "Week 11", "passed": True})
+        for none in (99, 0, None):
+            self.assertIsNone(self._sleeper(none, 15))
+
+    def test_espn_deadline_is_a_timestamp(self):
+        from types import SimpleNamespace as NS
+        from engine import espn, tools
+        ms = 1764781200000
+        for now, passed in ((ms / 1000 - 60, False), (ms / 1000 + 60, True)):
+            with mock.patch.object(espn, "get_league", return_value=NS(settings=NS(trade_deadline=ms))):
+                self.assertEqual(tools.trade_deadline("1", "espn", now=now)["passed"], passed)
+
+    def test_a_failed_lookup_never_blocks_the_page(self):
+        from engine import sleeper, tools
+        with mock.patch.object(sleeper, "get_league", side_effect=RuntimeError("down")):
+            self.assertIsNone(tools.trade_deadline("1", week=15))
+
+
 if __name__ == "__main__":
     unittest.main()

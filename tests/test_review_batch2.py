@@ -270,7 +270,7 @@ class VerdictWording(unittest.TestCase):
         self.assertIn("net rest-of-season value to you", app)
         self.assertNotIn("net value for the side that receives", app)
         self.assertIn("Partial read:", app)                                   # unvalued assets: no confident headline
-        self.assertIn("the trade chart and the rest-of-season numbers point opposite ways", app.replace("The trade chart", "the trade chart"))
+        self.assertIn("but the trade market values what you get back more", app)      # says so when the two yardsticks disagree
         self.assertIn('selectTradeTool("builder"); loadTradeAnalyzer(); });', app)   # Back to builder loads the builder
         i = app.index("function clearSignedInState")
         body = app[i:i + 2200]

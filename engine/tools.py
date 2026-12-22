@@ -12,6 +12,7 @@ import datetime
 import hashlib
 import json
 import time
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -1479,6 +1480,28 @@ def news_rosters(league_id, roster_id, week=None, season=None):
     out = {"nfl_week": week, "my_team": card(mine), "opponent": card(opp) if opp else None}
     _NEWS_ROSTER_CACHE[key] = (time.time(), out)
     return out
+
+
+def trade_deadline(league_id, platform="sleeper", espn_s2=None, swid=None, week=None, now=None):
+    """{"label", "passed"} for the league's trade deadline, or None when it has none or we can't tell. Only a deadline
+    that is certainly over counts as passed: Sleeper's is a week number (99 = none), ESPN's a timestamp in ms (0 = none)."""
+    try:
+        if platform == "espn":
+            from . import espn as espn_layer
+            league = espn_layer.get_league(league_id, espn_layer.resolve_year(), espn_s2=espn_s2, swid=swid)
+            ms = int(getattr(league.settings, "trade_deadline", 0) or 0)
+            if ms <= 0:
+                return None
+            day = datetime.datetime.fromtimestamp(ms / 1000, ZoneInfo("America/New_York"))
+            return {"label": f"{day:%b} {day.day}", "passed": (now or time.time()) * 1000 > ms}
+        last = int((sleeper.get_league(league_id).get("settings") or {}).get("trade_deadline") or 0)
+        if not 1 <= last <= 18:
+            return None
+        week = week or data.current_week(load_bundle()["schedule"])
+        return {"label": f"Week {last}", "passed": int(week) > last}
+    except Exception as e:
+        print(f"[trade] deadline unavailable: {type(e).__name__}: {e}")
+        return None
 
 
 def league_team_list(league_id):

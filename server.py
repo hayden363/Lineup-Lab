@@ -2200,11 +2200,13 @@ def api_trade_teams(user=Depends(require_user)):
         if active.get("platform") == "espn":
             espn_s2, swid = db.get_espn_secrets(user["id"])
             teams = tools.league_team_list_espn(active["league_id"], espn_s2=espn_s2, swid=swid)
+            deadline = tools.trade_deadline(active["league_id"], "espn", espn_s2=espn_s2, swid=swid)
         else:
             teams = tools.league_team_list(active["league_id"])
+            deadline = tools.trade_deadline(active["league_id"])
     except Exception as e:
         raise _league_http_error(e, "load the league's teams")
-    return _clean({"my_roster_id": int(active["roster_id"]), "teams": teams})
+    return _clean({"my_roster_id": int(active["roster_id"]), "teams": teams, "deadline": deadline})
 
 
 @app.get("/api/trade/roster")

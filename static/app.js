@@ -3800,6 +3800,8 @@ function renderTradeRosterList(containerSel, players, side) {
 
 let tradeVersion = 0;
 let tradeTeams = null;
+let tradeTeamsRequest = null;
+let tradeDeadlineReady = Promise.resolve();      // every tool words its answer by the league's deadline, so results wait for it
 function selectTradeTool(tool) {
   $("#tab-trade").dataset.tool = tool;
   $("#trade-tabs").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tool === tool)));
@@ -3815,12 +3817,16 @@ function openTradeTools() {
   tradeVersion++;
   tradeAnalysisVersion++;
   tradeTeams = null;
+  Moves.showDeadline(null);
   closeTradeVerdict();
   // Opens on "Check a trade" unless a link asked for another tool ("Find a trade" on a player card, a trade alert).
   const tool = tradeHub.pendingAlert != null ? "activity" : state.tradeTool || "builder";
   state.tradeTool = null;
   selectTradeTool(tool);
   if (!connected) return;
+  const visit = tradeVersion;
+  const teams = tradeTeamsRequest = api("/api/trade/teams");
+  tradeDeadlineReady = teams.then((d) => { if (visit <= tradeVersion && teams === tradeTeamsRequest) Moves.showDeadline(d.deadline); }).catch(() => { if (teams === tradeTeamsRequest) tradeTeamsRequest = null; });
   loadTradeAlerts();
   if (tradeHub.pendingAlert != null) consumePendingTradeAlert();
   else openTradeTool(tool);
@@ -3844,9 +3850,11 @@ async function loadTradeAnalyzer(offer) {
     if (offer) $(`#trade-${side}-chips`).textContent = "Loading…"; else renderTradeChips(side);     // your picks stay put while the rosters load
   }
   try {
-    const data = tradeTeams || await api("/api/trade/teams");
+    const data = tradeTeams || await (tradeTeamsRequest || api("/api/trade/teams"));
     if (version !== tradeVersion) return;
     tradeTeams = data;
+    Moves.showDeadline(data.deadline);
+    tradeTeamsRequest = null;
     const partners = data.teams.filter((t) => String(t.roster_id) !== String(data.my_roster_id));
     const id = offer?.opponent_roster_id ?? state.tradeOpponentRosterId ?? partners[0]?.roster_id;
     select.innerHTML = partners.map((t) => `<option value="${esc(t.roster_id)}">${esc(t.team_name)}</option>`).join("");
@@ -4013,13 +4021,13 @@ function renderTradeVerdict(host, ctx, data, labels) {
   const chartSays = fiNow == null ? 0 : fiNow > 105 ? -1 : fiNow < 95 ? 1 : 0;
   const rosSays = net > 1.5 ? 1 : net < -1.5 ? -1 : 0;
   const disagree = ev && chartSays && rosSays && chartSays !== rosSays && labels[0] === "You send"
-    ? `<div class="tvs-why">The trade chart and the rest-of-season numbers point opposite ways here: the chart prices market value, the bars below are this season's production.</div>` : "";
+    ? `<div class="tvs-why">${rosSays < 0 ? "The players you send project for more points, but the trade market values what you get back more." : "The players you get project for more points, but the trade market values what you send more."}</div>` : "";
   const hasEngine = ctx.opponentRosterId != null && !ctx.valueOnly;
   // With both rosters known the screen leads with the call (accept / counter / decline) and who gains; without them, or
   // with an asset we can't value, it stays a plain value read.
   const partial = (ctx.unvalued || []).length > 0;
   const call = ev && !partial ? Moves.callFor(ev, net, ctx.source === "finder") : null;
-  const settled = call && call.key === "accept" && ev.verdict.status === "APPROVED";      // nothing to counter: the finder isn't asked
+  const settled = Moves.closed() || (call && call.key === "accept" && ev.verdict.status === "APPROVED");      // nothing to counter, or no trades left this season: the finder isn't asked
   const counter = ctx.canCounter && hasEngine && !settled
     ? `<section class="tvs-panel tvs-counter" id="tvs-counter"><h3>${call && call.key === "decline" ? "What to ask for instead" : call && call.key === "accept" ? "If they say no" : "Counter with this"}</h3><div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Asking the finder for a counter…</span></div></section>` : "";
   const actions = [];
@@ -4041,7 +4049,7 @@ function renderTradeVerdict(host, ctx, data, labels) {
         <div class="tvs-ros">
           <div class="tvs-bar-row"><span>${esc(labels[0])}</span><div class="tvs-track"><i style="width:0" data-w="${(a.total_value / mx * 100).toFixed(1)}"></i></div><b class="thv-num" data-target="${a.total_value}"></b></div>
           <div class="tvs-bar-row"><span>${esc(labels[1])}</span><div class="tvs-track get"><i style="width:0" data-w="${(b.total_value / mx * 100).toFixed(1)}"></i></div><b class="thv-num" data-target="${b.total_value}"></b></div>
-          <div class="tvs-net ${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${net > 0 ? "+" : ""}${FMT.d1(net)} <small>${esc(tvNetNote(labels))}</small></div>
+          ${call ? `<div class="tvs-net-note">Each side's projected points added up. Our call goes by your starting lineup, where a bench player's points don't count.</div>` : `<div class="tvs-net ${net > 0 ? "pos" : net < 0 ? "neg" : ""}">${net > 0 ? "+" : ""}${FMT.d1(net)} <small>${esc(tvNetNote(labels))}</small></div>`}
         </div></section>
     </div>
     <div class="trade-players-compare"><div><div class="tv-k">${esc(labels[0])}</div>${tvsPlayersHtml(a.players)}</div><div><div class="tv-k">${esc(labels[1])}</div>${tvsPlayersHtml(b.players)}</div></div>
@@ -5487,6 +5495,7 @@ async function runAcquire(results, version) {
 }
 
 async function loadTradeFinder(giveIds) {
+  const asked = !!giveIds;
   const version = ++finderVersion;
   const block = $("#trade-finder-block");
   if (!state.user || !activeTeam()) { block.style.display = "none"; return; }
@@ -5508,6 +5517,12 @@ async function loadTradeFinder(giveIds) {
   results.innerHTML = `<div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Scanning the league for realistic trades…</span></div>`;
   stillWorking(results.querySelector(".trade-analyzing span"));
   try {
+    await tradeDeadlineReady;
+    if (version !== finderVersion) return;
+    if (!asked && Moves.closed()) {
+      results.innerHTML = `<div class="empty tf-empty">Trades are closed in your league, so there's nothing to send. To compare players anyway, open "Offer a specific player" above.</div>`;
+      return;
+    }
     const giveQS = giveIds.map((id) => `&give=${encodeURIComponent(id)}`).join("");
     // NOT `scoringQS().replace("&","?")` — that's a no-op when scoringQS()
     // is empty (the common default-scoring case), leaving giveQS glued

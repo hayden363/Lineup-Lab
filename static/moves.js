@@ -62,7 +62,7 @@
     else if (cheap && net >= -VALUE_EDGE) { key = "accept"; why = "Your lineup holds steady and you get back more trade value than you send."; }
     else if (cheap) { key = "even"; why = "You win on trade value, but the player you send projects for more points the rest of the way."; }
     else { key = "even"; why = "Even on value and it barely moves your lineup. Only do it if you prefer the player."; }
-    const words = t.sending ? { accept: "Send it", counter: "Adjust it", decline: "Skip it", even: "Even swap" }
+    const words = t.closed ? { accept: "Good for you", counter: "Close", decline: "Bad for you", even: "Toss-up" } : t.sending ? { accept: "Send it", counter: "Adjust it", decline: "Skip it", even: "Even swap" }
       : { accept: "Accept", counter: "Counter", decline: "Decline", even: "Toss-up" };
     return { key, why, word: words[key], cls: { accept: "tv-ok", counter: "tv-warn", decline: "tv-bad", even: "tv-even" }[key] };
   }
@@ -279,9 +279,18 @@
   }
 
   // ---- trade: the call ----
+  // After the league's deadline a trade can still be judged but not made, so nothing here says "accept" or "send it".
+  let deadlinePassed = false;
+  function showDeadline(d) {
+    deadlinePassed = !!(d && d.passed);
+    const box = $("#trade-deadline");
+    box.hidden = !deadlinePassed;
+    box.innerHTML = deadlinePassed ? `<b>Your league's trade deadline has passed (${esc(d.label)}).</b> You can still see who a trade would help, but it can't go through this season.` : "";
+  }
+
   function callFor(ev, net, sending) {
     const q = ev.quantitative_breakdown;
-    return tradeCall({ my: q.user_starting_delta_ppg, fairness: q.fairness_index, net, status: ev.verdict.status, sending,
+    return tradeCall({ closed: deadlinePassed, my: q.user_starting_delta_ppg, fairness: q.fairness_index, net, status: ev.verdict.status, sending,
       rosterOk: ev.gate_audit ? ev.gate_audit.roster_fit_passed !== false : true });
   }
 
@@ -298,7 +307,7 @@
         <div class="mv-lead">${esc(gainSentence(q.user_starting_delta_ppg, q.opponent_starting_delta_ppg, name))}</div>
         <div class="tvs-why">${esc(c.why)}</div>${extra || ""}</div>
       ${gainBarsHtml(q.user_starting_delta_ppg, q.opponent_starting_delta_ppg, name || "Them")}
-      <div class="mv-their"><b>${sending ? "Will they say yes?" : "If you're the one offering:"}</b> ${t.lead}, ${t.pct}% estimated chance.${t.reason ? ` ${esc(t.reason)}` : ""}</div></div>`;
+      ${deadlinePassed ? "" : `<div class="mv-their"><b>${sending ? "Will they say yes?" : "If you're the one offering:"}</b> ${t.lead}, ${t.pct}% estimated chance.${t.reason ? ` ${esc(t.reason)}` : ""}</div>`}</div>`;
   }
 
   function offerCall(s) {
@@ -311,8 +320,8 @@
     const c = offerCall(s), t = theirAnswer(ev.verdict);
     return `<div class="mv-offer ${c.cls}"><b class="mv-offer-word">${c.word}</b>
       <span class="mv-offer-line">${esc(gainSentence(q.user_starting_delta_ppg, q.opponent_starting_delta_ppg, s.opponent_team_name))}</span>
-      <small>${t.lead}, ${t.pct}% estimated chance they say yes.${t.reason ? ` ${esc(t.reason)}` : ""}</small></div>`;
+      ${deadlinePassed ? "" : `<small>${t.lead}, ${t.pct}% estimated chance they say yes.${t.reason ? ` ${esc(t.reason)}` : ""}</small>`}</div>`;
   }
 
-  root.Moves = { ...pure, factsHtml, renderWaiverAnswer, waiverLoading, initTradeEntry, callFor, callHeroHtml, offerCall, compactCallHtml };
+  root.Moves = { ...pure, showDeadline, closed: () => deadlinePassed, factsHtml, renderWaiverAnswer, waiverLoading, initTradeEntry, callFor, callHeroHtml, offerCall, compactCallHtml };
 })(typeof window !== "undefined" ? window : globalThis);
