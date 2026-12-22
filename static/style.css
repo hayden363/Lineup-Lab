@@ -5262,7 +5262,7 @@ body.sidebar-collapsed .nav-live-dot { position: absolute; top: 9px; right: 16px
 .sst-lineup { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .sst-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
 .sst-row[data-cols="2"] { grid-template-columns: 1fr 1fr; }
-.sst-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; align-content: start; }   /* one position per row, its players side by side */
+.sst-col { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 8px; align-content: start; }   /* one position per row, its players side by side */
 @media (max-width: 700px) { .sst-row[data-cols="2"] { grid-template-columns: 1fr; } }
 /* no cursor glow on Start/Sit */
 #tab-startsit .lab-card::after, #tab-startsit .board-wrap::after, #tab-startsit .news-card::after { display: none !important; }
@@ -6008,6 +6008,7 @@ button.st-team { background: none; border: 0; padding: 0; color: inherit; font: 
 .lc-skel { display: grid; gap: 12px; padding: 16px; }
 .lc-skel i { display: block; position: relative; overflow: hidden; border-radius: 12px; background: var(--panel-2); }
 .lc-skel i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.07) 50%, transparent 70%); animation: lc-skim 1.4s ease-in-out infinite; }
+.lc-skel-txt { margin: 0; font-size: 14px; font-weight: 600; color: var(--muted); }
 .lc-skel .a { height: 64px; } .lc-skel .b { height: 110px; } .lc-skel .c { height: 84px; } .lc-skel .d { height: 62px; }
 @keyframes lc-skin { from { opacity: 0; } to { opacity: 1; } }
 @keyframes lc-skim { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
@@ -6774,15 +6775,33 @@ body.sidebar-collapsed .nav-badge { position: absolute; top: 6px; right: 14px; m
 .sst-slot-name .pn-line .sst-tag { margin: 0; }
 .sst-game { display: block; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 0; }
 .sst-game:empty { display: none; }
+/* a player's name is never cut here: the line wraps (name, then team tag after it) and the game sub-line wraps too */
+.sst-slot-name .pn-line { flex-wrap: wrap; white-space: normal; row-gap: 0; }
+.sst-slot-name .pn-name { min-width: min-content; overflow: visible; text-overflow: clip; }
+.sst-slot-name .sst-game { white-space: normal; overflow: visible; text-overflow: clip; }
+/* the verdict card above already shows the win chance and both projections; the team strip only repeats them on the synced lineup */
+#ss-lineup-advisor:has(.lc) ~ .ss-main .sst-hero.synced .sst-top { display: none; }
 .sst-rng { grid-column: 3 / -1; position: relative; display: block; height: 5px; border-radius: 3px; background: var(--border); margin-top: -2px; }
 .sst-rng-fill { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--accent) 45%, var(--border)); }
 .sst-rng-mark { position: absolute; top: -3px; width: 3px; height: 11px; margin-left: -1.5px; border-radius: 2px; background: var(--accent); box-shadow: 0 0 6px var(--accent-glow); }
 .ss-main { display: grid; gap: var(--space-3, 16px); align-items: start; }
 @media (min-width: 1100px) { .ss-main { grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr); } }
+/* no toughest-calls column: the synced lineup gets the whole width instead of 3/5 of it with an empty gap beside it */
+.ss-main:has(> #ss-tough[hidden]) { grid-template-columns: minmax(0, 1fr); }
 #ss-tough { margin-bottom: var(--space-3, 16px); }
 #ss-tough .lc-sub { margin-bottom: var(--space-2, 10px); }
 .lc-grid { display: grid; gap: var(--space-3, 16px); align-items: start; }
 @media (min-width: 1000px) { .lc-grid { grid-template-columns: minmax(0, 3fr) minmax(260px, 2fr); } }
+/* "Nothing to change": one text column (verdict, note, updated line) beside the gauge, left edges aligned, centered against it.
+   Under 1000px the column dissolves into the grid and the order is verdict, gauge, note, updated line. */
+.lc-vtext { display: contents; }
+.lc-vgrid .lc-why { order: 1; } .lc-vgrid .lc-none { order: 2; padding: 0 16px; margin: 0; } .lc-vgrid .lc-side-col { order: 3; } .lc-vgrid .lc-actions { order: 4; } .lc-vgrid .lc-foot { order: 5; }
+@media (min-width: 1000px) {
+  .lc-vgrid { align-items: center; }
+  .lc-vtext { display: flex; flex-direction: column; justify-content: center; gap: 6px; padding: 0 16px; min-width: 0; }
+  .lc-vtext .lc-why, .lc-vtext .lc-none, .lc-vtext .lc-actions, .lc-vtext .lc-foot { padding: 0; margin: 0; }
+  .lc-vtext .lc-why { font-size: 15px; }
+}
 .lc-recs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .lc-rec { width: 100%; min-height: var(--tap, 44px); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; text-align: left; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel-2); color: var(--text); font: inherit; cursor: pointer; }
 .lc-rec:hover, .lc-rec.on { border-color: var(--accent); }

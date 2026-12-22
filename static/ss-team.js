@@ -239,6 +239,7 @@
     var wp = wpShown(winProb(mine, opp, model.inputs)), st = status(mine), label = model.started ? "live projection" : "projected";
     var rmax = Math.max.apply(null, starters(mine).map(function (p) { return Math.max(+p.ceiling || 0, +p.PROJ || 0); }).concat([1])) * 1.05;
     var bench = mine.filter(function (p) { return !p.is_starter; }).sort(function (a, b) { return (+b.PROJ || 0) - (+a.PROJ || 0); });
+    if (host.classList) host.classList.toggle("synced", mine === model.synced);        // CSS drops the team strip the verdict card repeats (never a previewed swap's numbers)
     host.innerHTML =
       '<div class="sst-top">' +
         '<div class="sst-side"><div class="sst-label">' + esc(model.myName || "Your team") + '</div><div class="sst-score" id="sst-me">' + d1(first ? 0 : me) + '</div><div class="sst-sub">' + label + '</div></div>' +

@@ -100,7 +100,7 @@
       timer = setTimeout(function () {                     // a slow or dead image never holds the card back for long
         imgs.forEach(function (img) { if (!img.__lcDone) { if (img.dataset && img.src) img.dataset.late = img.src; fallback(img); settle(img); } });
         done();
-      }, timeoutMs == null ? 3500 : timeoutMs);
+      }, timeoutMs == null ? 1500 : timeoutMs);
     });
   }
 
@@ -288,19 +288,22 @@
     var title = recs.length ? "Recommended changes" : "Your lineup is already the best one";
     var cardHost = sel ? '<div class="lc-h2h" id="lc-h2h">' + cardHtml(sel.kind === "rec" ? recs[sel.i] : calls[sel.i], sel.kind, res) + "</div>"
       : '<div class="lc-none">Nothing to change this week, and no close calls on your roster.</div>';
-    return '<div class="lc-scan" aria-hidden="true"></div>' +
+    var sideCol = '<aside class="lc-side-col">' + (recs.length > 1 ? recListHtml(recs, sel && sel.kind === "rec" ? sel.i : -1) : "") +
+        '<div class="lc-gaugecard">' + gauge + delta +
+        '<div class="lc-bug">' + sideStat("Your lineup now", res.before, "before") + '<span class="lc-arrow" aria-hidden="true">&#9654;</span>' + sideStat("Lab's lineup", res.after, "after") + "</div></div></aside>";
+    var why = '<p class="lc-why">' + esc(res.why) + "</p>";
+    var actions = '<div class="lc-actions">' + (ok.length ? action : "") + '<div class="lc-note">Preview only. Set your starters in ' + team + ".</div></div>";
+    var foot = '<div class="lc-foot">' + (upd ? "Updated " + esc(upd) + " · " : "") + "projections, matchups and weather as of this load" +
+      (injAsOf && !isNaN(injAsOf) ? " · latest injury note " + esc(injAsOf.toLocaleDateString([], { month: "short", day: "numeric" })) : "") + "</div>";
+    var head = '<div class="lc-scan" aria-hidden="true"></div>' +
       '<div class="lc-head"><div class="lc-lid" aria-hidden="true"><span>Lab result &middot; sealed</span></div>' +
       '<span class="lc-tube" aria-hidden="true" style="--lvl:' + lvl + '"><i></i><b></b><b></b></span>' +
       '<div class="lc-headtxt"><span class="lc-kicker">Week ' + esc(res.week) + (res.opponent ? " · vs " + esc(res.opponent) : "") + "</span><h2>" + title + "</h2></div>" +
-      '<span class="lc-live"><i></i>Game day</span></div>' +
-      '<p class="lc-why">' + esc(res.why) + "</p>" +
-      '<div class="lc-grid"><div class="lc-main">' + cardHost + "</div>" +
-      '<aside class="lc-side-col">' + (recs.length > 1 ? recListHtml(recs, sel && sel.kind === "rec" ? sel.i : -1) : "") +
-        '<div class="lc-gaugecard">' + gauge + delta +
-        '<div class="lc-bug">' + sideStat("Your lineup now", res.before, "before") + '<span class="lc-arrow" aria-hidden="true">&#9654;</span>' + sideStat("Lab's lineup", res.after, "after") + "</div></div></aside></div>" +
-      '<div class="lc-actions">' + (ok.length ? action : "") + '<div class="lc-note">Preview only. Set your starters in ' + team + ".</div></div>" +
-      '<div class="lc-foot">' + (upd ? "Updated " + esc(upd) + " · " : "") + "projections, matchups and weather as of this load" +
-      (injAsOf && !isNaN(injAsOf) ? " · latest injury note " + esc(injAsOf.toLocaleDateString([], { month: "short", day: "numeric" })) : "") + "</div>";
+      '<span class="lc-live"><i></i>Game day</span></div>';
+    // Nothing to compare: the verdict text, the preview note and the "Updated" line share one column (centered against the
+    // gauge) instead of leaving a hole between them. On a phone the column dissolves and the order is text, gauge, note.
+    if (!sel) return head + '<div class="lc-grid lc-vgrid"><div class="lc-vtext">' + why + cardHost + actions + foot + "</div>" + sideCol + "</div>";
+    return head + why + '<div class="lc-grid"><div class="lc-main">' + cardHost + "</div>" + sideCol + "</div>" + actions + foot;
   }
 
   // On a wide card the toughest calls sit in the empty space under the win-chance gauge; on a phone (or a narrow card)
@@ -388,7 +391,7 @@
     host.hidden = false;
     host.classList.add("lc-sk");
     host.style.minHeight = (lab.lastH || (window.innerWidth < 760 ? 640 : 520)) + "px";
-    host.innerHTML = '<div class="lc-skel" aria-hidden="true"><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><i class="d"></i><i class="d"></i></div>';
+    host.innerHTML = '<div class="lc-skel" role="status"><p class="lc-skel-txt">Lab is picking your lineup\u2026</p><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><i class="d"></i><i class="d"></i></div>';
   }
 
   function hideHost(host) {
@@ -430,7 +433,7 @@
     var animate = shouldAnimate(lab.intro, key, reduced());
     var el;
     try { el = buildCard(lab.res, phase, animate); } catch (e) { if (window.console) console.error("Lab's Choice card", e); return hideHost(host); }   // never show a half-built card
-    waitForImages(el.querySelectorAll("img"), 3500).then(function () {
+    waitForImages(el.querySelectorAll("img"), 1500).then(function () {
       if (!lab.gate.valid(token)) return;                       // a newer render owns the host
       commit(host, el, animate, key);
     });
