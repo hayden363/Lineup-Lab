@@ -21,7 +21,7 @@
 <link rel="icon" href="/icons/favicon-32.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 /* Layout: one long dark scroll. Sticky glass nav, 3D hero stage, bento grid, playable sandbox, closing banner. */
 :root{
@@ -29,7 +29,7 @@
   --em-1:#1C5E49; --em-2:#0E3226; --mint:#7CF2A6; --mint-2:#4ADE80; --white:#FFFFFF;
   --muted:#8FA89C; --dim:#5E7A6C; --warn:#F5C26B; --bad:#FF7A7A;
   --sans:'Plus Jakarta Sans','Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
-  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --mono:'Plus Jakarta Sans','Inter',system-ui,-apple-system,'Segoe UI',sans-serif;
   color-scheme:dark;
 }
 html{scroll-behavior:smooth;background:var(--obsidian);overflow-x:clip}
@@ -56,7 +56,7 @@ main,header,footer{position:relative;z-index:1}
 .glass{background:linear-gradient(180deg,rgba(15,32,25,.78),rgba(11,24,19,.78));border:1px solid var(--line);
   -webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px)}
 .card{background:linear-gradient(180deg,#0D1C16,#0B1813);border:1px solid var(--line);border-radius:24px;position:relative;overflow:hidden}
-.eyebrow{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mint)}
+.eyebrow{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--mint)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:700;border-radius:999px;cursor:pointer;
   border:1px solid transparent;transition:box-shadow .25s,background .25s,border-color .25s;white-space:nowrap}
 .btn:focus-visible,.chip:focus-visible,input:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
@@ -65,10 +65,10 @@ main,header,footer{position:relative;z-index:1}
 .btn-ghost{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.16);color:#fff;padding:14px 22px}
 .btn-ghost:hover{background:rgba(124,242,166,.09);border-color:rgba(124,242,166,.5)}
 .btn-sm{padding:9px 16px;font-size:13.5px}
-.chip{font-family:var(--mono);font-size:12px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);cursor:pointer;position:relative;background:transparent}
+.chip{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:12px;padding:7px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);cursor:pointer;position:relative;background:transparent}
 .chip.on{color:#04140D}
 .pill-bg{position:absolute;inset:0;border-radius:999px;background:linear-gradient(180deg,#8CF7B2,#4ADE80)}
-.tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.tag{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
 .mint{color:var(--mint)} .muted{color:var(--muted)} .dim{color:var(--dim)}
 .kinetic{display:inline-block;overflow:hidden;vertical-align:bottom;padding-bottom:.12em;margin-bottom:-.12em}
 .hl{background:linear-gradient(90deg,#B8FFD0,#7CF2A6 45%,#4ADE80);-webkit-background-clip:text;background-clip:text;color:transparent}
@@ -97,7 +97,7 @@ section[id]{scroll-margin-top:92px}
 .door{padding:26px 24px 24px;border-radius:26px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .door-drive{border-color:rgba(124,242,166,.5);background:radial-gradient(90% 120% at 0% 0%,rgba(74,222,128,.22),rgba(13,28,22,.96) 55%);box-shadow:0 20px 60px -28px rgba(74,222,128,.55)}
 .door-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.door-badge{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:5px 10px;border-radius:999px;background:linear-gradient(180deg,#8CF7B2,#4ADE80);color:#04140D;font-weight:700}
+.door-badge{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:11px;letter-spacing:.1em;text-transform:uppercase;padding:5px 10px;border-radius:999px;background:linear-gradient(180deg,#8CF7B2,#4ADE80);color:#04140D;font-weight:700}
 .door h2{margin:0;font-size:clamp(26px,3vw,34px);font-weight:800;letter-spacing:-.02em;line-height:1.05}
 .door p{margin:0;color:#B6CBBF;font-size:15.5px}
 .door-row{display:flex;flex-wrap:wrap;gap:8px}

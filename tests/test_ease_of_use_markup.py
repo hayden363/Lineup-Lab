@@ -110,5 +110,48 @@ class LeagueSwitchingFromTheSidebar(unittest.TestCase):
         self.assertIn("loadTradeFinder()", trade)
 
 
+class Audit3Fixes(unittest.TestCase):
+    def setUp(self):
+        self.js = read("static/app.js")
+        self.css = read("static/style.css")
+
+    def test_signup_form_is_clear_from_the_start(self):
+        form = block(self.js, 'class="form-grid signup-form"', "const uField")
+        self.assertIn('placeholder="Username"', form)
+        self.assertNotIn("3-20 chars", form)
+        self.assertIn("3-20 letters, numbers or _", form)
+        self.assertIn('class="terms-row" for="auth-terms"', form)
+        self.assertIn("tick the box", form)                      # the reason is on screen before anything is typed
+        self.assertIn("Next: connect your Sleeper or ESPN league. Takes 30 seconds.", self.js)
+        self.assertIn('nextLine.hidden = m !== "signup"', self.js)
+        self.assertIn("width: 22px", block(self.css, ".terms-row input", "}"))
+
+    def test_chat_failure_has_a_retry(self):
+        self.assertIn("retryBox(e.message, loadChatTab)", read("static/chat.js"))
+
+    def test_news_collapses_broken_photos(self):
+        news = block(self.js, "function renderNews(", "// Last answer per tab")
+        self.assertIn("newsImgGiveUp(img)", news)
+
+    def test_draft_empty_state_points_somewhere(self):
+        self.assertIn("Your league's draft shows up here once it's set up in Sleeper.", self.js)
+        self.assertIn('data-go-tab="board"', self.js)
+        self.assertIn('data-go-tab="mockdraft"', self.js)
+
+    def test_phone_bar_shows_five_whole_tabs(self):
+        self.assertIn("calc((100% - 8px) / 5)", self.css)
+
+    def test_landing_uses_only_the_brand_font(self):
+        land = read("static/landing.html")
+        self.assertNotIn("JetBrains", land)
+        self.assertIn("tabular-nums", land)
+
+    def test_daily_drive_nav(self):
+        play = read("static/play.js")
+        self.assertIn('"Sign up free"', play)
+        self.assertNotIn('"Start free"', play)
+        self.assertNotIn('topBar(h("span", { "class": "dd-chip" }, "Streak "', play)   # no Streak 0 chip
+
+
 if __name__ == "__main__":
     unittest.main()
