@@ -5158,8 +5158,8 @@ async function loadMyTeam(week, refresh) {
     const unknown = [...data.my_team.players].filter((p) => p.unresolved).length;
     const allFinal = data.my_team.players.filter((p) => p.is_starter && !p.empty).every((p) => p.final);
     let html = `<div class="hint mt-hint">Week ${esc(data.nfl_week)}${onLiveWeek ? (allFinal ? " · final, next week opens Wednesday" : " · in progress") : ""} · ${esc(data.league_name)}
-      <button type="button" class="mt-refresh" id="mt-refresh" title="Fetch your roster from ${esc(activeTeam() && activeTeam().platform === "espn" ? "ESPN" : "Sleeper")} again">↻ Refresh roster</button></div>
-      ${unknown ? `<div class="form-msg error">${unknown} player${unknown === 1 ? "" : "s"} on your roster couldn't be identified yet. Tap Refresh roster; if it stays, the league site hasn't published them.</div>` : ""}`;
+      <button type="button" class="mt-refresh" id="mt-refresh" title="Fetch your roster from ${esc(activeTeam() && activeTeam().platform === "espn" ? "ESPN" : "Sleeper")} again">↻ Refresh</button></div>
+      ${unknown ? `<div class="form-msg error">${unknown} player${unknown === 1 ? "" : "s"} on your roster couldn't be identified yet. Tap Refresh; if it stays, the league site hasn't published them.</div>` : ""}`;
     html += `<div class="myteam-summary">
       ${teamCardHtml(data.my_team, "mine")}
       ${matchupCenterHtml(data.my_team, data.opponent, data.win_prob, data.opponent ? matchupMargin(data.my_team, data.opponent, null) : 0)}
