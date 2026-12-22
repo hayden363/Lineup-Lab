@@ -3371,6 +3371,11 @@ def _play_js():
     return FileResponse("static/play.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/play-3d.js", include_in_schema=False)
+def play_3d_js():
+    return FileResponse("static/play-3d.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/play-field.js", include_in_schema=False)
 def _play_field_js():
     return FileResponse("static/play-field.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
