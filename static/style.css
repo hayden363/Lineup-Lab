@@ -6943,3 +6943,24 @@ button, select, input, textarea { font-family: var(--sans); }
   #bottom-nav .bn-scroll.fade-l { --bn-fade-l: 10px; }
   #bottom-nav .bn-scroll.fade-r { --bn-fade-r: 10px; }
 }
+
+/* Review pass, Dec 21 */
+.lc-bug.one { grid-template-columns: 1fr; }
+.auth-tab-btn[hidden] { display: none; }
+.news-matched { margin-bottom: 6px; }
+#set-verify-row { align-items: center; }
+.draft-empty-actions .pill { border: 1px solid var(--border-bright); }
+.mt-game > .mg-stat { white-space: normal; overflow: visible; }
+@media (max-width: 640px) {
+  /* Phone tables: the whole name shows, wrapping if it must, and the team tag stays on the same line as the last word
+     (inline text with no space between, so it can never land on a line of its own). */
+  :is(#board-table.board-overall, .wv-table .wv-pcell) .player-name { display: block; white-space: normal; line-height: 1.35; }
+  :is(#board-table.board-overall, .wv-table, #tab-stats .st-sticky) :is(.pn-line, .pn-name, .pn-team) { display: inline; white-space: normal; overflow: visible; }
+  :is(#board-table.board-overall, .wv-table, #tab-stats .st-sticky) .pn-team { margin-left: 5px; white-space: nowrap; }
+  :is(#board-table.board-overall, .wv-table) .pn-line > :not(.pn-name):not(.pn-team) { display: inline-block; margin-left: 5px; }
+  .wv-table .score-bar { display: none; }
+  .st-ptable :is(th, td) { padding-inline: 7px; }
+  .st-ptable thead th { white-space: normal; line-height: 1.25; vertical-align: bottom; }
+  .sst-bench-chip { flex: 1 1 100%; }
+  .sst-bench-chip > b { margin-left: auto; }
+}

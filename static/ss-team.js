@@ -18,6 +18,7 @@
 
   function unavailable(p) { return !!p.empty || !!p.on_bye || ["Out", "IR", "PUP", "Sus", "NA", "DNR"].indexOf(p.injury_status) !== -1; }
   // His game has started (or is over): his slot is frozen, so he can't be swapped in or out.
+  function locked(list) { var s = starters(list).filter(function (p) { return p.player_id && !p.empty; }); return s.length > 0 && s.every(started); }
   function started(p) { return !!p.final || (!!p.kickoff && Date.parse(p.kickoff) <= Date.now()); }
   function starters(players) { return players.filter(function (p) { return p.is_starter; }); }
   function total(players) { return starters(players).reduce(function (a, p) { return a + (+p.PROJ || 0); }, 0); }
@@ -251,7 +252,7 @@
       "</div>" +
       '<div class="sst-status"><span><b>' + st.active + "</b> active starters</span><span class=\"" + (st.open ? "warn" : "") + '"><b>' + st.open + "</b> open slot" + (st.open === 1 ? "" : "s") + "</span><span class=\"" + (st.offline ? "warn" : "") + '"><b>' + st.offline + "</b> on bye / out</span></div>" +
       '<div class="sst-actions"><strong>' + (mine === model.synced ? "Synced lineup" : "Preview only") + '</strong>' +
-        (mine === model.synced ? '<span class="muted small">Tap a starter to try a swap.</span>' :
+        (mine === model.synced ? '<span class="muted small">' + (locked(mine) ? "Every game has started, so this lineup is set." : "Tap a starter to try a swap.") + '</span>' :
           '<button type="button" class="sst-btn" id="sst-reset">Restore synced lineup</button>') + '</div>' +
       needAlert(mine) +
       '<div class="sst-lineup">' + layout(mine).map(function (row) {

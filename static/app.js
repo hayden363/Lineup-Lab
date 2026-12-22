@@ -261,6 +261,8 @@ function proxyImg(u) {
   if (parsed.hostname === "static.www.nfl.com" || parsed.hostname === "static.nfl.com") {
     parsed.pathname = parsed.pathname.replace("/image/upload/f_auto,q_auto/", "/image/upload/f_auto,q_auto,w_200,c_limit/");
   }
+  // The Giants' and Rams' standard logos are navy and disappear on this background; ESPN has a light version of each.
+  if (parsed.hostname === "a.espncdn.com") parsed.pathname = parsed.pathname.replace(/\/nfl\/500\/(nyg|lar)\.png$/, "/nfl/500-dark/$1.png");
   if (IMG_PROXY_HOSTS.has(parsed.hostname)) return esc(`/api/img?url=${encodeURIComponent(parsed.href)}`);
   return esc(parsed.href);
 }
@@ -2761,7 +2763,7 @@ function playerNameHtml(p, extra) {
 }
 
 // The team on its own, for rows that are already a button or keep their own name markup.
-function teamTagHtml(team) { return team ? ` <i class="pn-team plain">${esc(team)}</i>` : ""; }
+function teamTagHtml(team) { return team ? `&nbsp;<i class="pn-team plain">${esc(team)}</i>` : ""; }
 
 function statChipsHtml(p) {
   const chips = [];
@@ -5132,6 +5134,13 @@ function showGateRetry(gate, title) {
 }
 
 let myTeamVersion = 0;      // latest request wins: a slow earlier week/league must not paint over the one you picked
+// The week is only final once both teams are done: my players finishing first is not the end of the matchup.
+function myTeamWeekLabel(data) {
+  const done = (t) => ((t && t.players) || []).filter((p) => p.is_starter && !p.empty && !p.on_bye).every((p) => p.final);
+  if (!done(data.my_team)) return " · in progress";
+  return done(data.opponent) ? " · final, next week opens Wednesday" : " · your players are done, opponent still has some left";
+}
+
 async function loadMyTeam(week, refresh) {
   const request = ++myTeamVersion;
   const gate = $("#myteam-gate");
@@ -5162,8 +5171,7 @@ async function loadMyTeam(week, refresh) {
     renderNotifBell();
     const onLiveWeek = data.live_week && data.live_week === data.nfl_week;
     const unknown = [...data.my_team.players].filter((p) => p.unresolved).length;
-    const allFinal = data.my_team.players.filter((p) => p.is_starter && !p.empty).every((p) => p.final);
-    let html = `<div class="hint mt-hint">Week ${esc(data.nfl_week)}${onLiveWeek ? (allFinal ? " · final, next week opens Wednesday" : " · in progress") : ""} · ${esc(data.league_name)}
+    let html = `<div class="hint mt-hint">Week ${esc(data.nfl_week)}${onLiveWeek ? myTeamWeekLabel(data) : ""} · ${esc(data.league_name)}
       <button type="button" class="mt-refresh" id="mt-refresh" title="Fetch your roster from ${esc(activeTeam() && activeTeam().platform === "espn" ? "ESPN" : "Sleeper")} again">↻ Refresh</button></div>
       ${unknown ? `<div class="form-msg error">${unknown} player${unknown === 1 ? "" : "s"} on your roster couldn't be identified yet. Tap Refresh; if it stays, the league site hasn't published them.</div>` : ""}`;
     html += `<div class="myteam-summary">

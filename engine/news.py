@@ -343,6 +343,7 @@ def _team_key(team):
     return t if t in _TEAMS else None
 
 
+_NAVY_LOGOS = {"NYG", "LA"}      # their standard logos are navy and vanish on the app's dark background
 _LOGO_CODE = {"LA": "lar", "WAS": "wsh"}      # ESPN's logo file names differ from nflverse's for these two
 
 
@@ -350,7 +351,8 @@ def team_logo(team):
     """ESPN's public CDN logo for an NFL team code, or None. a.espncdn.com is on the image proxy's allowlist,
     and a logo that fails to load just drops the card back to text only."""
     t = _team_key(team)
-    return f"https://a.espncdn.com/i/teamlogos/nfl/500/{_LOGO_CODE.get(t, (t or '').lower())}.png" if t else None
+    size = "500-dark" if t in _NAVY_LOGOS else "500"
+    return f"https://a.espncdn.com/i/teamlogos/nfl/{size}/{_LOGO_CODE.get(t, (t or '').lower())}.png" if t else None
 
 
 def _norm(text):

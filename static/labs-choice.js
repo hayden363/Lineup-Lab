@@ -174,10 +174,23 @@
       '<div class="lc-g-read"><b class="lc-num lc-wp" data-to="' + v + '">' + v + "%</b><small>" + esc(sub || label) + "</small></div></div>";
   }
 
-  function sideStat(label, side, kind) {
+  // Once a starter's game is over the server's "projected" is his real score, so the label has to say which it is.
+  // phase: "open" (something can still change), "locked" (every starter has kicked off) or "final" (every one is done).
+  function lineupState(res, roster, recCount) {
+    var filled = (res.lineup || []).filter(function (r) { return r.player_id; });
+    var done = filled.filter(function (r) { return (roster[r.player_id] || {}).final; }).length;
+    var phase = !filled.length || recCount || (res.locked_slots || []).length < filled.length ? "open" : done === filled.length ? "final" : "locked";
+    return { phase: phase, points: !done ? "projected points" : done === filled.length ? "final points" : "actual + projected" };
+  }
+  function gameToday(res, roster) {
+    var today = new Date().toDateString();
+    return (res.lineup || []).some(function (r) { var k = (roster[r.player_id] || {}).kickoff; return k && new Date(k).toDateString() === today; });
+  }
+
+  function sideStat(label, side, kind, points) {
     var w = pct(side.win_prob);
     return '<div class="lc-side-stat ' + kind + '"><span class="lc-bugk">' + label + "</span>" +
-      '<b class="lc-num lc-total" data-to="' + (side.projected == null ? "" : side.projected) + '">' + d1(side.projected) + "</b><small>projected points</small>" +
+      '<b class="lc-num lc-total" data-to="' + (side.projected == null ? "" : side.projected) + '">' + d1(side.projected) + "</b><small>" + (points || "projected points") + "</small>" +
       (w == null ? "" : '<em><span class="lc-num lc-wp" data-to="' + w + '">' + w + "%</span> win chance</em>") + "</div>";
   }
 
@@ -285,21 +298,26 @@
     var lvl = win == null ? 100 : win;
     var gauge = gaugeHtml(win == null ? null : win, "Lab win chance", false, "win chance this week");
     var delta = win != null && was != null && win !== was ? '<span class="lc-delta ' + (win > was ? "up" : "dn") + '">' + (win > was ? "+" : "") + (win - was) + "% win chance vs now</span>" : "";
-    var title = recs.length ? "Recommended changes" : "Your lineup is already the best one";
+    var st = lineupState(res, roster, recs.length), over = st.phase !== "open";
+    var title = recs.length ? "Recommended changes" : st.phase === "final" ? "Your games are final" : over ? "Your lineup is locked" : "Your lineup is already the best one";
+    var badge = st.phase === "final" ? "Final" : over ? "Locked" : gameToday(res, roster) ? "Game day" : "";
+    var same = !recs.length && res.before.projected === res.after.projected && was === win;
     var cardHost = sel ? '<div class="lc-h2h" id="lc-h2h">' + cardHtml(sel.kind === "rec" ? recs[sel.i] : calls[sel.i], sel.kind, res) + "</div>"
-      : '<div class="lc-none">Nothing to change this week, and no close calls on your roster.</div>';
+      : over ? "" : '<div class="lc-none">Nothing to change this week, and no close calls on your roster.</div>';
     var sideCol = '<aside class="lc-side-col">' + (recs.length > 1 ? recListHtml(recs, sel && sel.kind === "rec" ? sel.i : -1) : "") +
         '<div class="lc-gaugecard">' + gauge + delta +
-        '<div class="lc-bug">' + sideStat("Your lineup now", res.before, "before") + '<span class="lc-arrow" aria-hidden="true">&#9654;</span>' + sideStat("Lab's lineup", res.after, "after") + "</div></div></aside>";
-    var why = '<p class="lc-why">' + esc(res.why) + "</p>";
-    var actions = '<div class="lc-actions">' + (ok.length ? action : "") + '<div class="lc-note">Preview only. Set your starters in ' + team + ".</div></div>";
+        (same ? '<div class="lc-bug one">' + sideStat("Your lineup", res.after, "after", st.points) + "</div>" :
+          '<div class="lc-bug">' + sideStat("Your lineup now", res.before, "before", st.points) + '<span class="lc-arrow" aria-hidden="true">&#9654;</span>' + sideStat("Lab's lineup", res.after, "after", st.points) + "</div>") + "</div></aside>";
+    var why = '<p class="lc-why">' + (st.phase === "final" ? "All of your starters have finished, so there's nothing left to change this week." :
+      over ? "Every starter's game has kicked off, so there's nothing left to change this week." : esc(res.why)) + "</p>";
+    var actions = over ? "" : '<div class="lc-actions">' + (ok.length ? action : "") + '<div class="lc-note">Preview only. Set your starters in ' + team + ".</div></div>";
     var foot = '<div class="lc-foot">' + (upd ? "Updated " + esc(upd) + " · " : "") + "projections, matchups and weather as of this load" +
       (injAsOf && !isNaN(injAsOf) ? " · latest injury note " + esc(injAsOf.toLocaleDateString([], { month: "short", day: "numeric" })) : "") + "</div>";
     var head = '<div class="lc-scan" aria-hidden="true"></div>' +
       '<div class="lc-head"><div class="lc-lid" aria-hidden="true"><span>Lab result &middot; sealed</span></div>' +
       '<span class="lc-tube" aria-hidden="true" style="--lvl:' + lvl + '"><i></i><b></b><b></b></span>' +
       '<div class="lc-headtxt"><span class="lc-kicker">Week ' + esc(res.week) + (res.opponent ? " · vs " + esc(res.opponent) : "") + "</span><h2>" + title + "</h2></div>" +
-      '<span class="lc-live"><i></i>Game day</span></div>';
+      (badge ? '<span class="lc-live"><i></i>' + badge + "</span>" : "") + "</div>";
     // Nothing to compare: the verdict text, the preview note and the "Updated" line share one column (centered against the
     // gauge) instead of leaving a hole between them. On a phone the column dissolves and the order is text, gauge, note.
     if (!sel) return head + '<div class="lc-grid lc-vgrid"><div class="lc-vtext">' + why + cardHost + actions + foot + "</div>" + sideCol + "</div>";

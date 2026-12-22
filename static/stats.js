@@ -59,7 +59,7 @@ const stPct = (v, d = 0) => (v == null ? "—" : `${(v * 100).toFixed(d)}%`);
 // ESPN team logos are 500px originals (~50 KB each); ESPN's own resizer serves the ~28px logo at 96px (~4 KB).
 const stSized = (url) => {
   const m = /^https:\/\/a\.espncdn\.com(\/i\/teamlogos\/[^?#]+)$/.exec(url || "");
-  return m ? `https://a.espncdn.com/combiner/i?img=${m[1]}&w=96&h=96` : url;
+  return m ? `https://a.espncdn.com/combiner/i?img=${m[1].replace(/\/500\/(nyg|lar)\.png$/, "/500-dark/$1.png")}&w=96&h=96` : url;
 };
 // Every image goes through the app's proxyImg (cached, same-origin; NFL headshots resized to 200px). It returns an escaped URL.
 const stImg = (url, cls, alt = "") => {

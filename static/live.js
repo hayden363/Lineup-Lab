@@ -226,7 +226,7 @@
         (t.record ? '<span class="sb-rec">' + esc(t.record) + "</span>" : "") +
         '<span class="sb-score" data-side="' + side + '">' + (g.state === "pre" ? "" : t.score == null ? "–" : t.score) + "</span></div>";
     };
-    var sit = g.state === "in" && g.situation ? '<div class="sb-sit' + (g.situation.is_red_zone ? " rz" : "") + '">' + esc(g.situation.text || "") + (g.situation.is_red_zone ? " · RED ZONE" : "") + "</div>" : "";
+    var sit = g.state === "in" && g.situation ? '<div class="sb-sit' + (g.situation.is_red_zone ? " rz" : "") + '">' + [esc(g.situation.text || ""), g.situation.is_red_zone ? "RED ZONE" : ""].filter(Boolean).join(" · ") + "</div>" : "";
     var line = oddsLine(g.odds), cover = coverNote(g);
     var when = g.state === "pre" ? kickoffText(g) : statusLine(g);
     var top = '<div class="sb-top"><span class="sb-tl">' + (g.state === "in" ? '<span class="sb-live"><i></i>LIVE</span>' : "") + (isFav ? '<span class="sb-ribbon">\u2605 YOUR TEAM</span>' : "") + "</span>" + badgeHtml(g) + "</div>";
