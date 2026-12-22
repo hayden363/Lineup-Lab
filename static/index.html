@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Lineup Lab — Fantasy Football</title>
-  <meta name="description" content="A from-scratch fantasy football valuation engine built on free, real NFL data and Next Gen Stats.">
+  <meta name="description" content="Start/sit calls, waiver pickups and trade checks for your Sleeper or ESPN league, built on real NFL data.">
   <meta name="theme-color" content="#101520">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Lineup Lab">
@@ -56,13 +56,14 @@
         <span>Lineup Lab</span>
       </div>
       <div class="auth-visual-copy">
-        <h3 id="gate-headline">Real data. Real edge.</h3>
-        <p id="gate-subcopy">No mock projections, no paid grading service — every number here comes from real NFL stats, real Next Gen Stats, and your real Sleeper league.</p>
+        <h3 id="gate-headline">Set the lineup that wins.</h3>
+        <p id="gate-subcopy">Who to start, who to pick up and which trades help, worked out for your own fantasy roster.</p>
       </div>
       <ul class="auth-visual-points" id="gate-points">
-        <li><span class="auth-visual-dot"></span>Real Next Gen Stats, not paid grades</li>
-        <li><span class="auth-visual-dot"></span>Synced to your real Sleeper league</li>
-        <li><span class="auth-visual-dot"></span>Bcrypt + encrypted at rest</li>
+        <li><span class="auth-visual-dot"></span>Start/Sit with the matchup and weather behind each call</li>
+        <li><span class="auth-visual-dot"></span>Waivers weighed against the players on your bench</li>
+        <li><span class="auth-visual-dot"></span>Sleeper leagues, and ESPN in beta</li>
+        <li><span class="auth-visual-dot"></span>We only read your league. Nothing gets posted or changed.</li>
       </ul>
     </div>
     <div class="gate-fullscreen-panel" id="gate-panel"></div>
@@ -171,7 +172,7 @@
       </button>
       <button class="sidebar-profile" id="account-btn">
         <span class="profile-avatar">👤</span>
-        <span class="profile-name">Sign In</span>
+        <span class="profile-name">Sign in</span>
       </button>
     </div>
   </nav>
@@ -217,6 +218,7 @@
         <div class="gate-title">Sync your league to see your team</div>
         <div class="gate-sub">Connect Sleeper or ESPN and choose your team in Settings.</div>
         <button class="primary-btn" id="myteam-gate-btn">Go to Settings</button>
+        <a class="link-btn gate-sample" href="/?sample=1">See a sample league</a>
       </div>
       <div class="controls" id="myteam-week-controls" style="display:none">
         <div class="week-nav">
@@ -263,6 +265,7 @@
         <div class="gate-title">Sync your league to compare your own players</div>
         <div class="gate-sub">Connect Sleeper or ESPN and choose your team in Settings.</div>
         <button class="primary-btn" id="startsit-gate-btn">Go to Settings</button>
+        <a class="link-btn gate-sample" href="/?sample=1&tab=startsit">See a sample league</a>
       </div>
       <div id="startsit-body" style="display:none">
         <label class="ss-toolbar">Scoring format
@@ -628,6 +631,7 @@
   <script src="/live.js"></script>
   <script src="/live-fx.js"></script>
   <script src="/mockdraft.js"></script>
+  <script src="/sample.js"></script>
   <script src="/app.js"></script>
   <script src="/labs-choice.js"></script>
   <script src="/chat.js"></script>

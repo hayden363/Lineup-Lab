@@ -66,7 +66,7 @@ class LandingTests(unittest.TestCase):
         no Daily Drive section; the rest of the page is Lineup Lab. The Daily Drive is the nav's second tab."""
         js = _r("static/landing.js")
         app = js[js.index("function App()"):]
-        self.assertIn("<${BrandHero} user=${user}/><${Hero}/>", app)
+        self.assertIn("<${BrandHero} user=${user}/><${Sample}/><${Doors} user=${user}/>", app)
         for gone in ("DriveHero", "HowItPlays", "useDrive", "'/api/play/daily'"):
             self.assertNotIn(gone, js)                                              # no live question on the front door
         self.assertEqual(js.count("<h1 "), 1)
@@ -74,10 +74,10 @@ class LandingTests(unittest.TestCase):
         nav = js[js.index("function Nav("):js.index("/* ---------- HERO")]
         links = re.findall(r"\['([^']+)','([#/][^']*)'\]", nav[:nav.index("];")])
         self.assertEqual(links[1], ("The Daily Drive", "/play"))                    # the second tab opens the game
-        brand = js[js.index("function BrandHero"):js.index("function Hero(")]
+        brand = js[js.index("function Doors("):js.index("function Pricing(")]
         self.assertIn("The Daily Drive</h2>", brand)
         self.assertIn("Fantasy tools</h2>", brand)
-        self.assertIn('href="/play">${Ico(\'Play\',{size:16})}Play today\'s drive', brand)
+        self.assertIn('href="/play">${Ico(\'Play\',{size:16})}Play today', brand)
         html = _r("static/landing.html")
         self.assertIn("<title>Lineup Lab", html)
         self.assertNotIn(".dd-board", html)
@@ -104,10 +104,18 @@ class LabDemoTests(unittest.TestCase):
             self.assertNotIn(dot, js)
         self.assertNotIn("mEm(", js)
         self.assertIn("function Face(", js)
-        self.assertIn("'/api/img?url='+encodeURIComponent('https://static.www.nfl.com/", js)   # real headshots via the proxy
-        self.assertIn("function Opp(", js)
-        self.assertIn("pos==='RB'?'run defense'", js)
-        self.assertIn(":'pass defense'", js)
+        self.assertIn("'/api/img?url='+encodeURIComponent(p.headshot_url)", js)   # real headshots via the proxy
+        self.assertIn("'opp '+(p.matchup_tag||'')", js)                           # the engine's own grade colors the opponent
+        for tag in (".opp.soft{", ".opp.tough{"):
+            self.assertIn(tag, _r("static/landing.html"))
+
+    def test_the_preview_is_the_live_sample_not_typed_in_numbers(self):
+        js = _r("static/landing.js")
+        self.assertIn("fetch('/api/sample/preview')", js)
+        self.assertNotRegex(js, r"proj:\s*\d+\.\d")                                     # no made-up projections on the page
+        html = _r("static/landing.html")
+        for heavy in ("framer-motion", "lucide"):
+            self.assertNotIn(heavy, html)                                          # 650 KB the front door no longer loads
 
 
 if __name__ == "__main__":

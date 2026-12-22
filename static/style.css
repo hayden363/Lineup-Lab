@@ -6964,3 +6964,38 @@ button, select, input, textarea { font-family: var(--sans); }
   .sst-bench-chip { flex: 1 1 100%; }
   .sst-bench-chip > b { margin-left: auto; }
 }
+
+/* ==== The sample league and the way in (Dec 21, sample.js) ============================================== */
+.gate-try { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
+.gate-try > p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.gate-try .gate-play-link { margin-top: 8px; padding: 11px 14px; text-align: left; }
+.gate-try .gate-play-link + .gate-play-link { background: none; border-color: var(--border-bright); color: var(--text); }
+.gate-sample { margin: 8px auto 0; text-decoration: none; min-height: 44px; }
+.gate-sample[hidden] { display: none; }
+.cc-out { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 22px; margin-top: 8px; }
+.cc-out .link-btn { min-height: 44px; text-decoration: none; }
+#sample-bar { position: sticky; top: 0; z-index: 60; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 var(--space-3, 12px); padding: 8px 8px 8px 14px;
+  border: 1px solid color-mix(in srgb, var(--avg) 55%, transparent); border-radius: 14px; background: color-mix(in srgb, var(--avg) 11%, var(--bg)); box-shadow: 0 10px 24px -14px #000; }
+.smp-say { flex: 1 1 0; min-width: 0; display: grid; gap: 1px; }
+.smp-say b { display: flex; align-items: center; gap: 7px; font-size: 14.5px; color: var(--avg); }
+.smp-say b i { width: 8px; height: 8px; border-radius: 50%; background: var(--avg); }
+.smp-say span { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.smp-go { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 11px; background: var(--accent); color: var(--on-accent, #04140d); font-weight: 800; font-size: 14px; text-decoration: none; white-space: nowrap; }
+.smp-go:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+/* The native app draws its own tab bar, so the page's is hidden there and the sample carries its own three. */
+.smp-tabs { display: none; flex: 1 0 100%; gap: 6px; }
+html.in-app .smp-tabs { display: flex; }
+.smp-tabs button { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid var(--border-bright); background: none; color: var(--text); font: inherit; font-weight: 700; font-size: 13.5px; }
+.smp-tabs button.on { border-color: var(--accent); color: var(--accent); }
+.smp-more { margin-top: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 12.5px; }
+.smp-more p { margin: 4px 0 10px; color: var(--muted); line-height: 1.4; }
+.smp-more .smp-go { width: 100%; box-sizing: border-box; padding: 0 8px; font-size: 13px; }
+body.sidebar-collapsed .smp-more { display: none; }
+/* Only what the sample has is on screen. */
+html.sample-mode :is(#mobile-menu-btn, #sidebar-add-league, #account-btn, #bn-more, #nav-draft, .sidebar-bottom .nav-item, #myteam-week-controls, #mt-refresh, .ss-toolbar, #track-record-strip) { display: none !important; }
+html.sample-mode .sidebar-nav .nav-item:not(.nav-play, [data-tab="myteam"], [data-tab="startsit"], [data-tab="waivers"]) { display: none; }
+html.sample-mode #bottom-nav .bn-scroll > button:not([data-go="myteam"], [data-go="startsit"], [data-go="waivers"]) { display: none; }
+@media (max-width: 900px) { html.sample-mode #bottom-nav .bn-scroll > * { flex-basis: calc((100% - 6px) / 4); } }
+@media (max-width: 640px) { #sample-bar { padding-left: 12px; } .smp-go { padding: 0 13px; font-size: 13.5px; } }
+html.sample-mode .st-plat { display: none; }
+html.sample-mode .pcd-btn[data-act="trade"] { display: none; }

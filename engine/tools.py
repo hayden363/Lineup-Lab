@@ -20,6 +20,7 @@ from . import consensus as consensus_layer
 from . import lineup as lineup_layer
 from . import profile
 from . import pregame
+from . import sample_league
 from . import context, correlation, data, db, decision, injury_context, kdef_model, proj_context, schemas, play_prob, draft_runs, history, trade_engine, locks, trade_reasons, defense_scoring, kicker_scoring, role_baseline, sleeper, waivers, weather
 from .board import (POSITIONS, build_board, load_bundle, rest_of_season_value,
                      project_vs)
@@ -53,6 +54,8 @@ class _Actuals:
         rules = ScoringSettings.from_dict(scoring).as_dict() if isinstance(scoring, dict) else scoring   # 1 and 1.0 alike
         fingerprint = json.dumps([rules, str(league_id)], sort_keys=True, default=str)
         self.key = f"{bundle.get('season')}_w{self.week}_{hashlib.sha1(fingerprint.encode()).hexdigest()[:12]}"
+        if sample_league.is_sample(league_id):
+            pregame.keep_in_memory(self.key)
         s = sched[(sched["week"] == self.week) & sched["home_score"].notna()]
         if "game_type" in s.columns:
             s = s[s["game_type"] == "REG"]
@@ -1708,7 +1711,8 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_ro
                 team_card(entry)
         pregame.flush()
         return result
-    pregame.flush()
+    if not sample_league.is_sample(league_id):      # the sample league never touches the database, not even to pass along others' rows
+        pregame.flush()
 
     # every other matchup this week, from the same real schedule data —
     # lighter weight than my_team/opponent (totals only, no per-player rows)

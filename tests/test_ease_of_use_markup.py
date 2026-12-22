@@ -122,7 +122,7 @@ class Audit3Fixes(unittest.TestCase):
         self.assertIn("3-20 letters, numbers or _", form)
         self.assertIn('class="terms-row" for="auth-terms"', form)
         self.assertIn("tick the box", form)                      # the reason is on screen before anything is typed
-        self.assertIn("Next: connect your Sleeper or ESPN league. Takes 30 seconds.", self.js)
+        self.assertIn("Next: connect your Sleeper or ESPN league.", self.js)
         self.assertIn('nextLine.hidden = m !== "signup"', self.js)
         self.assertIn("width: 22px", block(self.css, ".terms-row input", "}"))
 

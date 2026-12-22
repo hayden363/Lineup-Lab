@@ -199,6 +199,11 @@ def _cached_get(url, cache_name, ttl, force=False, timeout=15, slim=None):
     However many requests find the same entry expired, one of them asks Sleeper. The rest use the copy that just
     expired if there is one, and otherwise wait for that one answer. A failed or slow read falls back on the saved
     copy too. `force` always asks Sleeper and reports its failure."""
+    if "/league/sample" in url:                      # the made-up sample league lives in memory (engine/sample_league.py)
+        from . import sample_league
+        made_up = sample_league.response(url)
+        if made_up is not None:
+            return made_up
     if force:
         return _fetch(url, cache_name, timeout, slim)
     hit = _saved(cache_name, ttl, slim)

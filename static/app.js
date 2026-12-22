@@ -468,8 +468,15 @@ function retryBox(message, retry, cls = "empty") {
 // A request that never comes back would leave its screen spinning for good, so give up and offer the retry instead.
 const API_TIMEOUT_MS = 90000;
 
+// The sample league (sample.js), only when this page is showing it.
+const sampleMode = () => (typeof SampleLeague !== "undefined" && SampleLeague.on ? SampleLeague : null);
+
 async function api(path, opts) {
   let res, timer, timedOut = false;
+  const swap = sampleMode()?.route(path, opts);
+  if (swap?.error) throw new Error(swap.error);
+  if (swap?.answer) return swap.answer;
+  if (swap) ({ path, opts } = swap);
   if (typeof AbortController === "function" && typeof setTimeout === "function" && !opts?.signal) {
     const abort = new AbortController();
     opts = { ...opts, signal: abort.signal };
@@ -548,6 +555,7 @@ const DEFAULT_TAB = "myteam";
 const LAST_TAB_KEY = "ll_last_tab";
 const RESUMABLE_TABS = ["board", "myteam", "league", "live", "draft", "mockdraft", "startsit", "trade", "waivers", "news", "stats"];
 function requestedTab() {
+  if (sampleMode()) return SampleLeague.tabFrom(window.location.search);
   const t = new URLSearchParams(window.location.search).get("tab");
   if (t && document.getElementById(`tab-${t}`)) return t;
   try {
@@ -576,11 +584,13 @@ function positionNavIndicator(tab) {
 function reducedMotion() { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); }
 
 function switchTab(tab) {
+  if (sampleMode() && !SampleLeague.allows(tab)) return SampleLeague.locked();
   document.querySelectorAll(".nav-item[data-tab]").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
   positionNavIndicator(tab);
   state.tab = tab;
   document.documentElement.classList.toggle("tab-myteam", tab === "myteam");   // in the iOS app the team chip shows on My Team only
-  try { if (RESUMABLE_TABS.includes(tab)) localStorage.setItem(LAST_TAB_KEY, tab); } catch (e) { /* storage off */ }
+  if (sampleMode()) SampleLeague.shown(tab);
+  else try { if (RESUMABLE_TABS.includes(tab)) localStorage.setItem(LAST_TAB_KEY, tab); } catch (e) { /* storage off */ }
   renderCompareTray();
   TAB_IDS.forEach((t) => { $(`#tab-${t}`).style.display = t === tab ? "" : "none"; });
   const activeSection = $(`#tab-${tab}`);
@@ -601,6 +611,7 @@ function switchTab(tab) {
     if (sub.dataset.def == null) sub.dataset.def = sub.textContent;
     sub.textContent = !state.user ? sub.dataset.def : state.teams.length ? "Connect your Sleeper or ESPN league in Settings." : "Type your Sleeper username and pick your team. We only read your league.";
   });
+  document.querySelectorAll(".gate-sample").forEach((a) => { a.hidden = state.teams.length > 0; });
   if (tab !== "draft") stopDraftPolling();
   if (tab !== "myteam") stopMyTeamLive();
   // chat.js is a separate script: if it failed to load, navigation must still work
@@ -619,7 +630,7 @@ function switchTab(tab) {
   if (tab === "stats" && typeof loadStatsTab === "function") loadStatsTab();
   if (tab === "league" && typeof loadLeagueTab === "function") loadLeagueTab();
   if (tab === "trade") { openTradeTools(); }
-  else if (state.user && typeof loadTradeAlerts === "function") loadTradeAlerts();     // throttled to once a minute
+  else if (state.user && !sampleMode() && typeof loadTradeAlerts === "function") loadTradeAlerts();     // throttled to once a minute
   if (tab === "settings") renderSettingsTab();
   closeMobileDrawer();
   window.scrollTo({ top: 0 });
@@ -700,7 +711,7 @@ function renderSidebarTeams() {
     return;
   }
   if (!state.teams.length) {
-    list.innerHTML = `<div class="hint" style="padding:0 4px;">No leagues connected yet — add one in Settings.</div>`;
+    list.innerHTML = `<div class="hint" style="padding:0 4px;">No leagues connected yet.</div>`;
     return;
   }
   list.innerHTML = state.teams.map((t) => `
@@ -5126,7 +5137,7 @@ function resetGate(gate) {
 function showGateRetry(gate, title) {
   resetGate(gate);
   gate.querySelector(".gate-title").textContent = title;
-  gate.querySelector(".gate-sub").textContent = "Try again in a minute — your league is still connected.";
+  gate.querySelector(".gate-sub").textContent = sampleMode() ? "The sample didn't load. Try again in a minute." : "Try again in a minute. Your league is still connected.";
   const b = gate.querySelector(".primary-btn");
   b.textContent = "Try again";
   b.dataset.retry = "1";
@@ -5152,7 +5163,7 @@ async function loadMyTeam(week, refresh) {
 
   if (!state.user) {
     gate.style.display = "";
-    gate.querySelector(".gate-sub").textContent = "Sign in, then connect Sleeper and pick your roster in Settings.";
+    gate.querySelector(".gate-sub").textContent = "Sign in, then connect your Sleeper or ESPN league.";
     return;
   }
 
@@ -5164,7 +5175,8 @@ async function loadMyTeam(week, refresh) {
     const weekQS = (week ? `&week=${week}` : "") + (refresh ? "&refresh=1" : "");
     const data = await api(`/api/myteam?${(scoringQS() + weekQS).replace(/^&/, "")}`);
     if (request !== myTeamVersion) return;
-    renderMyTeamWeekSelector(data);
+    if (sampleMode()) SampleLeague.loaded(data);
+    else renderMyTeamWeekSelector(data);
     state.notifications = computeInjuryNotifications(data.my_team);
     state.myTeamAbbrs = rosterTeamCounts(data.my_team);
     if (window.ThemeFX) ThemeFX.setRoster(data.my_team.players || []);
@@ -5182,7 +5194,7 @@ async function loadMyTeam(week, refresh) {
     </div>`;
     html = html.replace('<div class="myteam-summary">', replacementBannerHtml(data.my_team) + '<div class="myteam-summary">');
     html += leagueMatchupsHtml(data.league_matchups, data.my_team.roster_id);
-    html += `<div id="trades-panel"></div>`;
+    if (!sampleMode()) html += `<div id="trades-panel"></div>`;
     if (onLiveWeek) content.dataset.lw = "1"; else delete content.dataset.lw;   // holds a line per row so the list doesn't jump when games arrive
     content.innerHTML = html;
     loadTradesPanel();     // first, before any other post-render work: nothing after this line may stop the trades section from loading
@@ -6055,7 +6067,7 @@ function renderAccountButton() {
   const btn = $("#account-btn");
   const initial = state.user ? state.user.username.slice(0, 1).toUpperCase() : "👤";
   btn.innerHTML = `<span class="profile-avatar">${esc(initial)}</span>
-    <span class="profile-name">${esc(state.user ? state.user.username : "Sign In")}</span>
+    <span class="profile-name">${esc(state.user ? state.user.username : "Sign in")}</span>
     ${state.user ? '<span class="profile-chevron">⋯</span>' : ""}`;
   btn.onclick = () => (state.user ? toggleAccountDropdown() : openAuthModal("login"));
 }
@@ -6175,6 +6187,10 @@ function closeAuthModal() { $("#auth-modal-root").innerHTML = ""; syncModalScrol
 // The visual (image/tagline/trust points) side of the split-screen auth
 // experience — shared between the closable modal and the full-screen
 // mandatory gate, just wrapped differently by each caller.
+const AUTH_HEADLINE = "Set the lineup that wins.";
+const AUTH_SUBCOPY = "Who to start, who to pick up and which trades help, worked out for your own fantasy roster.";
+const AUTH_POINTS = ["Start/Sit with the matchup and weather behind each call", "Waivers weighed against the players on your bench",
+  "Sleeper leagues, and ESPN in beta", "We only read your league. Nothing gets posted or changed."];
 function authVisualPanelHtml(headline, subcopy) {
   return `
     <div class="auth-visual-brand">
@@ -6186,9 +6202,7 @@ function authVisualPanelHtml(headline, subcopy) {
       <p>${esc(subcopy)}</p>
     </div>
     <ul class="auth-visual-points">
-      <li><span class="auth-visual-dot"></span>Real Next Gen Stats, not paid grades</li>
-      <li><span class="auth-visual-dot"></span>Synced to your real Sleeper league</li>
-      <li><span class="auth-visual-dot"></span>Bcrypt + encrypted at rest</li>
+      ${AUTH_POINTS.map((p) => `<li><span class="auth-visual-dot"></span>${p}</li>`).join("")}
     </ul>`;
 }
 
@@ -6217,8 +6231,8 @@ if (IS_NATIVE_APP) {
 function authPanelHtml(mode) {
   return `
     <div class="auth-tabs">
-      <button class="auth-tab-btn ${mode === "login" ? "active" : ""}" data-mode="login">Sign In</button>
-      <button class="auth-tab-btn ${mode === "signup" ? "active" : ""}" data-mode="signup">Create Account</button>
+      <button class="auth-tab-btn ${mode === "login" ? "active" : ""}" data-mode="login">Sign in</button>
+      <button class="auth-tab-btn ${mode === "signup" ? "active" : ""}" data-mode="signup">Sign up</button>
     </div>
     <div id="auth-form-area"></div>
     ${state.meta?.oauth_google && !IS_NATIVE_APP ? `
@@ -6266,11 +6280,13 @@ function wireAuthPanel(container, mode, onSuccess) {
     const area = $("#auth-form-area");
     const nextLine = document.getElementById("auth-next");
     if (nextLine) nextLine.hidden = m !== "signup";
+    const title = document.getElementById("auth-title");
+    if (title) title.textContent = m === "signup" ? "Create your account" : "Welcome back";
     if (m === "login") {
       area.innerHTML = `<form class="form-grid" id="auth-form" novalidate>
         <input type="text" id="auth-identifier" name="username" aria-label="Username or email" placeholder="Username or email" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
         ${passwordFieldHtml("auth-password", "Password", "Password", "current-password")}
-        <button type="submit" class="primary-btn" id="auth-submit">Sign In</button>
+        <button type="submit" class="primary-btn" id="auth-submit">Sign in</button>
         <button class="link-btn" id="auth-forgot" type="button">Forgot password?</button>
         <div class="form-msg" id="auth-msg" role="alert"></div>
       </form>`;
@@ -6309,7 +6325,7 @@ function wireAuthPanel(container, mode, onSuccess) {
           <input type="checkbox" id="auth-terms">
           <span>I agree to the <a href="/legal/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/legal/privacy" target="_blank" rel="noopener">Privacy Policy</a></span>
         </label>
-        <button type="submit" class="primary-btn" id="auth-submit" disabled>Create Account</button>
+        <button type="submit" class="primary-btn" id="auth-submit" disabled>Create account</button>
         <div class="form-msg" id="auth-msg" role="alert">Fill in the fields and tick the box to create your account.</div>
       </form>`;
 
@@ -6469,8 +6485,7 @@ function openAuthModal(mode) {
   const root = $("#auth-modal-root");
   root.innerHTML = `<div class="modal-backdrop auth-modal"><div class="modal auth-modal-shell">
     <button class="modal-close auth-modal-close" aria-label="Close">✕</button>
-    <div class="auth-visual-panel">${authVisualPanelHtml("Real data. Real edge.",
-      "No mock projections, no paid grading service — every number here comes from real NFL stats, real Next Gen Stats, and your real Sleeper league.")}</div>
+    <div class="auth-visual-panel">${authVisualPanelHtml(AUTH_HEADLINE, AUTH_SUBCOPY)}</div>
     <div class="auth-form-panel">
       <div class="modal-header"><h2>Account</h2></div>
       ${authPanelHtml(mode)}
@@ -6487,10 +6502,10 @@ function openAuthModal(mode) {
 function openResetPasswordModal(token) {
   const root = $("#auth-modal-root");
   root.innerHTML = `<div class="modal-backdrop auth-modal"><div class="modal">
-    <div class="modal-header"><h2>Reset Password</h2><button class="modal-close" aria-label="Close">✕</button></div>
+    <div class="modal-header"><h2>Reset your password</h2><button class="modal-close" aria-label="Close">✕</button></div>
     <form class="form-grid" id="reset-form" novalidate>
       ${passwordFieldHtml("reset-new-password", "New password", "New password (8+ characters)", "new-password")}
-      <button type="submit" class="primary-btn" id="reset-submit">Set New Password</button>
+      <button type="submit" class="primary-btn" id="reset-submit">Set new password</button>
       <div class="form-msg" id="reset-msg" role="alert"></div>
       <button type="button" class="link-btn" id="reset-new-link" hidden>Send me a new link</button>
     </form>
@@ -6929,16 +6944,19 @@ function renderGateAuth(mode) {
   showGate();
   $("#gate-root").classList.remove("connect-mode");
   if (gateAuthPoints != null) $("#gate-points").innerHTML = gateAuthPoints;
-  $("#gate-headline").textContent = "Real data. Real edge.";
-  $("#gate-subcopy").textContent = "No mock projections, no paid grading service — every number here comes from real NFL stats, real Next Gen Stats, and your real Sleeper league.";
+  $("#gate-headline").textContent = AUTH_HEADLINE;
+  $("#gate-subcopy").textContent = AUTH_SUBCOPY;
   const panel = $("#gate-panel");
   panel.innerHTML = `<div class="gate-form-wrap">
     ${IS_NATIVE_APP ? "" : `<a class="gate-home-link" href="/welcome">&larr; Home</a>`}
     <div class="gate-mobile-brand"><img src="/icons/icon-192.png" alt=""><span>Lineup Lab</span></div>
-    <div class="modal-header"><h2>Welcome</h2></div>
-    <p class="gate-next" id="auth-next" hidden>Next: connect your Sleeper or ESPN league. Takes 30 seconds.</p>
+    <div class="modal-header"><h2 id="auth-title">Welcome back</h2></div>
+    <p class="gate-next" id="auth-next" hidden>Next: connect your Sleeper or ESPN league.</p>
     ${authPanelHtml(mode)}
-    <a class="gate-play-link" href="/play">Play today's Daily Drive &rarr; <span>free, no account needed</span></a>
+    <div class="gate-try"><p>Just looking? No account needed.</p>
+      <a class="gate-play-link" href="/?sample=1">See a sample league<span>My Team, Start/Sit and Waivers with real players</span></a>
+      <a class="gate-play-link" href="/play">Play today's Daily Drive<span>7 NFL trivia plays</span></a>
+    </div>
   </div>`;
   wireAuthPanel(panel, mode, onGateAuthSuccess);
 }
@@ -7037,8 +7055,9 @@ function renderGateConnectLeague(opts = {}) {
       <p class="cc-hint">This isn't an official ESPN integration, and it may stop working if ESPN changes something on their end.</p>
     </div>
     <div id="gate-connect-results"></div>
+    <div class="cc-out"><a class="link-btn" href="/?sample=1">See a sample league</a>
+      <button class="link-btn" id="gate-skip-league" type="button">Skip for now</button></div>
     <div class="cc-phone-only">${gateDriveHtml()}<ul class="cc-features">${gateFeaturesHtml()}</ul></div>
-    <button class="link-btn" id="gate-skip-league" type="button">Skip for now</button>
   </div>`;
 
   const resultsArea = $("#gate-connect-results");
@@ -7119,6 +7138,14 @@ async function main() {
     initNews();
     initLiveScores();
     await initMeta();
+
+    if (sampleMode()) {               // no account, no saved settings: straight into the sample screens
+      state.user = SampleLeague.user(); state.teams = SampleLeague.teams(); state.scoring = "";
+      renderSidebarTeams();
+      hideGate();
+      switchTab(requestedTab());
+      return;
+    }
 
     try {
       state.user = await api("/api/auth/me");

@@ -285,7 +285,7 @@
     navAuth.textContent = "";
     if (signedIn === true) navAuth.appendChild(h("a", { "class": "ll-btn", href: "/" }, "Open app"));
     else if (signedIn === false) {
-      navAuth.appendChild(h("a", { "class": "ll-btn ghost", href: "/?auth=login" }, "Log in"));
+      navAuth.appendChild(h("a", { "class": "ll-btn ghost", href: "/?auth=login" }, "Sign in"));
       navAuth.appendChild(h("a", { "class": "ll-btn", href: "/?auth=signup" }, "Sign up free"));
     }
   }
@@ -909,10 +909,16 @@
     }).catch(function () { /* the league card is a bonus: no card on any failure */ });
     return box;
   }
-  // After a finished drive: signed out -> sign up; signed in with no connected league -> the app's connect step
-  // (proceedPastGate in app.js shows it to any signed-in account with no league). A connected league, an unknown
-  // state or any failure shows nothing. Start/sit is free and Sleeper and ESPN leagues both connect in Settings.
-  var GROW_LINE = "Play every day, then win your league on Sunday: free start/sit for your Sleeper or ESPN league.";
+  // After a finished drive, only for people with no league: this week's call from the sample league, then the way to get
+  // it for their own team (signed out -> sign up; signed in -> the connect step). No sample call: the card asks without it.
+  var GROW_LINE = "Connect your Sleeper or ESPN league and get this week's call for your own roster. This screen will also rank you against your league.";
+  function growCall(call) {
+    function side(p, on) {
+      return h("div", { "class": "dd-gc" + (on ? " on" : "") }, h("em", null, on ? "Start" : "Sit"),
+        h("b", null, p.name, " ", h("i", null, p.team)), h("span", null, p.proj == null ? "" : Number(p.proj).toFixed(1) + " projected"));
+    }
+    return h("div", { "class": "dd-gcs" }, side(call.start, true), side(call.sit, false));
+  }
   function growCard(boardReq) {
     var box = h("div", { "class": "dd-card dd-grow", style: "display:none" });
     boardReq.then(function (j) {
@@ -921,9 +927,16 @@
       else if (j && j.signed_in === true && j.available === true && j.leagues && j.leagues.length === 0)
         btn = h("a", { "class": "dd-btn dd-link", href: "/?src=dd-endscreen" }, "Connect your league");
       if (!btn) return;
-      box.appendChild(h("p", null, GROW_LINE));
-      box.appendChild(btn);
-      box.style.display = "";
+      return api("/api/sample/preview").catch(function () { return null; }).then(function (s) {
+        var call = s && s.call;
+        box.appendChild(h("h2", null, call ? "Who would you start in week " + s.week + "?" : "Now set your lineup"));
+        if (call) box.appendChild(growCall(call));
+        if (call) box.appendChild(h("p", { "class": "dd-small" }, "Our real call for a sample roster."));
+        box.appendChild(h("p", null, GROW_LINE));
+        box.appendChild(btn);
+        box.appendChild(h("a", { "class": "dd-btn alt dd-link", href: "/?sample=1&tab=startsit&src=dd-endscreen" }, "See a sample league"));
+        box.style.display = "";
+      });
     }).catch(function () { /* no card on any failure */ });
     return box;
   }
