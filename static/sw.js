@@ -11,9 +11,9 @@
 // still updates the cache on every successful fetch, so offline mode
 // stays reasonably fresh too — it just never wins over a live network.
 
-const CACHE = "lineup-lab-shell-v49";
+const CACHE = "lineup-lab-shell-v50";
 const SHELL = [
-  "/", "/style.css", "/game-center.css", "/app.js", "/moves.js", "/chat.js", "/stats.js", "/league.js", "/league.css", "/team-themes.js", "/theme-boot.js", "/theme.js", "/ss-team.js", "/ss-compare.js", "/labs-choice.js", "/bracket.js", "/live-fx.js", "/live.js", "/team-page.js", "/skin.js", "/game-plan.js",
+  "/", "/style.css", "/game-center.css", "/app.js", "/moves.js", "/chat.js", "/stats.js", "/league.js", "/league.css", "/team-themes.js", "/theme-boot.js", "/theme.js", "/ss-team.js", "/ss-compare.js", "/labs-choice.js", "/bracket.js", "/live-fx.js", "/live.js", "/team-page.js", "/skin.js", "/game-plan.js", "/sample.js",
   "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png",
 ];
 

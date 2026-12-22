@@ -106,6 +106,7 @@ let handled = 0;
 const state = { user: { id: 1 } };
 const handleSessionExpired = () => { handled++; };
 const adoptPvs = (x) => x;
+const sampleMode = () => null;
 const API_TIMEOUT_MS = 90000;
 let status = 401;
 const fetch = async () => ({ ok: false, status, json: async () => ({ detail: "sign in required" }) });

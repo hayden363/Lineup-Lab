@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-/* Layout: one long dark scroll. Sticky glass nav, 3D hero stage, bento grid, playable sandbox, closing banner. */
+/* Layout: sticky glass nav, headline, the live sample league, the two doors, plans, close. */
 :root{
   --obsidian:#040A08; --glass:#0B1813; --glass-2:#0F2019; --line:rgba(124,242,166,.14);
   --em-1:#1C5E49; --em-2:#0E3226; --mint:#7CF2A6; --mint-2:#4ADE80; --white:#FFFFFF;
@@ -92,8 +92,8 @@ section[id]{scroll-margin-top:92px}
 .lab-cta{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:26px}
 .lab-cta .btn{padding:13px 20px}
 @media(max-width:520px){.lab-cta{flex-direction:column;align-items:stretch}.lab-cta .btn{white-space:normal;text-align:center}}
-.lab-doors{display:grid;gap:16px;margin-top:40px;text-align:left}
-@media(min-width:900px){.lab-doors{grid-template-columns:1.12fr 1fr}}
+.lab-doors{display:grid;gap:16px;text-align:left}
+@media(min-width:900px){.lab-doors{grid-template-columns:1fr 1fr}}
 .door{padding:26px 24px 24px;border-radius:26px;display:flex;flex-direction:column;gap:12px;min-width:0}
 .door-drive{border-color:rgba(124,242,166,.5);background:radial-gradient(90% 120% at 0% 0%,rgba(74,222,128,.22),rgba(13,28,22,.96) 55%);box-shadow:0 20px 60px -28px rgba(74,222,128,.55)}
 .door-top{display:flex;justify-content:space-between;align-items:center;gap:10px}
@@ -113,29 +113,75 @@ section[id]{scroll-margin-top:92px}
 .door-li b{display:block;font-size:15px}
 .door-li span{display:block;font-size:13.5px;color:#B6CBBF;line-height:1.4}
 .door-cta{display:flex;flex-wrap:wrap;gap:10px;margin-top:auto;padding-top:6px}
-/* player photos + opponent tags in the Lineup Lab demos (owner 2026-11-17: no dots, the opponent colored by difficulty) */
+/* the sample league: photos, this week's call and the lineup */
 .face{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:50%;overflow:hidden;background:linear-gradient(160deg,#1C5E49,#0B1813);box-shadow:0 0 0 1px rgba(124,242,166,.25)}
-.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%}
-.face b{font-size:10px;font-weight:800;color:#d9e8df}
-.opp{display:inline-flex;align-items:baseline;gap:4px;white-space:nowrap;cursor:help}
-.opp i{font-style:normal;color:var(--dim);font-size:.92em}
-.opp b{font-weight:800;letter-spacing:.04em;-webkit-background-clip:text;background-clip:text;color:transparent}
-.mu-scale{display:inline-block;width:64px;height:6px;border-radius:999px;background:linear-gradient(90deg,hsl(0 85% 62%),hsl(45 90% 60%),hsl(130 80% 62%))}
-@keyframes pulse{0%,100%{opacity:.55;transform:scale(1)}50%{opacity:1;transform:scale(1.35)}}
+.face img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 12%;background:#12261d}
+.face b{font-size:11px;font-weight:800;color:#d9e8df}
+.hero-pad{padding-top:40px}
+.band{padding-top:36px;padding-bottom:36px}
+.plans{display:grid;gap:16px;margin-top:24px}
+@media(min-width:900px){.hero-pad{padding-top:56px}.band{padding-top:52px;padding-bottom:52px}.plans{grid-template-columns:1fr 1fr}}
+.final-pad{padding-bottom:56px}
+.pro-li{display:flex;align-items:flex-start;gap:10px;font-size:14px}.pro-li svg{flex:none;margin-top:3px}
+.opp{font-weight:700;color:#D9C77A}.opp.soft{color:var(--mint)}.opp.tough{color:#FF8B8B}
+.lab-note{margin:12px 0 0;font-size:13.5px;color:var(--muted)}
+.btn{min-height:44px;box-sizing:border-box}
+.foot-a{display:inline-flex;align-items:center;min-height:44px}
+@media(max-width:639px){.nav-wide.btn{display:none}}
+.sec-h{margin:0;font-weight:800;letter-spacing:-.03em;line-height:1.08;font-size:clamp(28px,4.2vw,46px)}
+.plan-0{font-weight:800;font-size:44px;letter-spacing:-.03em;line-height:1.1;margin:8px 0 14px}
+.smp-card{display:grid;gap:22px;padding:22px 18px;border-color:rgba(124,242,166,.34)}
+.smp-copy{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.smp-copy h2{margin:0;font-size:clamp(25px,3.4vw,38px);font-weight:800;letter-spacing:-.025em;line-height:1.1}
+.smp-copy p{margin:0;font-size:16px;color:#C3D8CC}
+.smp-copy p b{color:#fff}
+.smp-copy .smp-fine{font-size:13.5px;color:var(--muted)}
+.smp-live{min-width:0}
+.call{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.call-side{display:grid;justify-items:center;align-content:start;gap:5px;padding:12px 8px 14px;border-radius:18px;text-align:center;border:1px solid rgba(255,255,255,.09);background:rgba(255,255,255,.025);color:#B6CBBF}
+.call-side.on{border-color:rgba(124,242,166,.6);background:linear-gradient(180deg,rgba(74,222,128,.2),rgba(74,222,128,.04));color:#fff}
+.call-side>b{font-size:15px;line-height:1.25}
+.call-side>b i,.smp-n i{font-style:normal;font-weight:700;font-size:11px;color:var(--muted)}
+.call-tag{font-size:12px;font-weight:800}
+.call-side.on .call-tag{color:var(--mint)}
+.call-vs{font-size:12.5px;color:var(--muted)}
+.call-num{font-size:26px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.call-num i{font-style:normal;font-size:12px;font-weight:600;color:var(--muted);margin-left:4px}
+.smp-rows{list-style:none;margin:0;padding:0}
+.smp-rows li{display:grid;grid-template-columns:40px 34px minmax(0,1fr) auto 42px;gap:9px;align-items:center;padding:7px 2px;border-top:1px solid rgba(255,255,255,.07)}
+.smp-rows em{font-style:normal;font-size:11.5px;font-weight:700;color:var(--muted)}
+.smp-n{font-size:14.5px;font-weight:700;line-height:1.25}
+.smp-v{font-size:12px;color:var(--muted);white-space:nowrap}
+.smp-rows li>b{text-align:right;font-size:15.5px;font-variant-numeric:tabular-nums}
+.smp-key{text-align:right;font-size:12px;color:var(--muted);padding-top:8px;border-top:1px solid rgba(255,255,255,.07)}
+.smp-what{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.smp-what li{display:flex;gap:12px;padding:16px;border-radius:16px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07)}
+.smp-what b{display:block}.smp-what span{font-size:14px;color:#B6CBBF}
+.smp-wait{display:grid;gap:10px;min-height:380px;align-content:start}
+.smp-wait i{height:42px;border-radius:12px;background:linear-gradient(90deg,rgba(255,255,255,.035) 30%,rgba(124,242,166,.1) 50%,rgba(255,255,255,.035) 70%);background-size:200% 100%;animation:shimmer 1.6s linear infinite}
+.smp-wait i:first-child{height:150px}
+@media(min-width:900px){.smp-card{grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:48px;padding:36px;align-items:start}.smp-copy{padding-top:12px}}
+.door-fine{font-size:13px!important;color:var(--muted)!important}
+.final{text-align:center;padding:44px 20px;border-radius:28px;border:1px solid rgba(124,242,166,.25);background:radial-gradient(70% 90% at 50% 120%,rgba(74,222,128,.32),rgba(28,94,73,.3) 40%,rgba(11,24,19,.95) 75%)}
+.final p{max-width:520px;margin:14px auto 0;color:#C3D8CC;font-size:16px}
+/* entrances: fade the words in, slide the headline up; off for reduced motion (below) */
+.rise{animation:rise .6s ease-out .25s both}
+.up{display:inline-block;animation:up .8s cubic-bezier(.16,1,.3,1) .05s both}
+.up2{animation-delay:.18s}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes up{from{transform:translateY(115%)}to{transform:none}}
 @keyframes shimmer{0%{background-position:-200% 0}100%{background-position:200% 0}}
-@media (prefers-reduced-motion:reduce){*{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}html{scroll-behavior:auto}}
+@media (prefers-reduced-motion:reduce){*{animation-duration:.001s!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.001s!important}html{scroll-behavior:auto}}
 </style>
 <link rel="stylesheet" href="/landing.css">
 </head>
 <body>
 <div id="bg" aria-hidden="true"><div class="mesh"></div><div class="yards"></div><div class="noise"></div></div>
 <div id="root"></div>
-<noscript><p style="padding:24px">Lineup Lab needs JavaScript for this page. <a href="/?auth=login">Open the app</a>.</p></noscript>
+<noscript><p style="padding:24px">Lineup Lab needs JavaScript for this page. <a href="/?auth=login">Sign in</a>.</p></noscript>
 <script src="/vendor/react.production.min.js"></script>
 <script src="/vendor/react-dom.production.min.js"></script>
 <script src="/vendor/react-shim.js"></script>
-<script src="/vendor/framer-motion.js"></script>
-<script src="/vendor/lucide-react.min.js"></script>
 <script src="/vendor/htm.js"></script>
 <script src="/landing.js"></script>
 </body>

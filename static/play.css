@@ -406,3 +406,12 @@ html.in-app { --nav-h: 0px; --stage-top: 8px; }
 .dd-grow { border-left: 4px solid var(--accent); }
 .dd-grow p { margin: 0 0 10px; color: var(--text); line-height: 1.4; }
 .dd-grow .dd-btn { width: 100%; }
+
+/* the end card's sample call */
+.dd-gcs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 8px; }
+.dd-gc { display: grid; align-content: start; gap: 2px; padding: 10px 9px; border: 1px solid var(--border); border-radius: 12px; }
+.dd-gc.on { border-color: var(--accent); }
+.dd-gc :is(em, i, span) { font-style: normal; font-size: 12px; color: var(--muted); }
+.dd-gc.on em { color: var(--accent); }
+.dd-gc b { font-size: 14px; line-height: 1.25; }
+.dd-grow .dd-btn + .dd-btn { margin-top: 8px; }

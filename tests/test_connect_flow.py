@@ -185,7 +185,7 @@ class FrontEnd(unittest.TestCase):
         landing = read("static/landing.js")
         self.assertIn("const SIGNUP_URL='/?auth=signup'", landing)
         # the two door/hero "free" buttons, plus the hero's phone-visible "Sign up free" and "Connect your league" buttons
-        self.assertEqual(landing.count("href=${SIGNUP_URL}"), 4)
+        self.assertEqual(landing.count("href=${SIGNUP_URL}"), 5)
 
 
 if __name__ == "__main__":

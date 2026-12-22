@@ -82,6 +82,7 @@ from engine import lineup_advisor
 from engine import labs_choice
 from engine import game_center as game_center_layer
 from engine import ros_projection
+from engine import sample_league
 from engine import startsit_ai
 from engine import mail as mail_layer
 from engine import security
@@ -1126,7 +1127,7 @@ def _startsit_comparison(req, user, scoring):
     positions = {tools._position_of(pid, bundle) for pid in req.player_ids}
     positions.discard(None)
     if len(positions) > 1:
-        active = db.get_active_team(user["id"]) if user else None
+        active = _active_team(user) if user else None
         slots = []
         if active:
             try:
@@ -1779,6 +1780,8 @@ def api_teams_list(user=Depends(require_user)):
 
 @app.post("/api/teams")
 def api_teams_add(req: AddTeamRequest, user=Depends(require_user)):
+    if sample_league.is_sample(req.league_id):
+        raise HTTPException(400, "The sample league is only for looking around. Connect your own league.")
     team = db.add_connected_team(
         user["id"], req.platform, req.league_id, req.roster_id, req.team_name, req.league_name, req.avatar_url,
     )
@@ -1925,6 +1928,12 @@ MYTEAM_TTL = 20            # seconds a computed My Team is reused: several panel
 _MYTEAM_CACHE = {}         # key -> (computed_at, active_team, result)
 
 
+def _active_team(user):
+    """The user's active connected league. The sample league's stand-in user (see /api/sample below) has a fixed one and
+    is recognized by identity, so nothing a request sends can ever select it here."""
+    return SAMPLE_TEAM if user is SAMPLE_USER else db.get_active_team(user["id"])
+
+
 def _compute_my_team(user, active, week, scoring):
     try:
         if active.get("platform") == "espn":
@@ -1940,7 +1949,7 @@ def _load_my_team(user, week, scoring, refresh=False):
     """my_team()/my_team_espn() for the user's active connected league. `refresh` drops the cached rosters and
     lineups first, so a player just added or dropped on the league site shows up now. The result is reused for
     MYTEAM_TTL seconds, and requests that arrive together wait for one computation instead of each doing it."""
-    active = db.get_active_team(user["id"])
+    active = _active_team(user)
     if not active:
         raise HTTPException(400, "connect a league in Settings first")
     if refresh:
@@ -2065,6 +2074,137 @@ def api_my_team_live(week: Optional[int] = Query(None, ge=1, le=25),
         return _clean(myteam_live_layer.compose(base, [], None))
     games = live_scores_layer.live_scoreboard()
     return _clean(myteam_live_layer.compose(base, games, _live_points(user, active, base), stats=_game_stat_lines(base, games)))
+
+
+# ---- the sample league: the real screens on a made-up league, with no account (engine/sample_league.py) ----
+# Read-only and separate from every real endpoint: these routes take no user, no league id and no scoring, never read a
+# session and never reach the database. The three big answers are computed at most once per SAMPLE_TTL for everybody and
+# kept as ready-to-send bytes, so a crowd costs one computation. An answer is never served past the next kickoff in its
+# week: advice on a game that has started would be wrong.
+SAMPLE_USER = {"id": "sample", "username": "Sample"}       # compared by identity; current_user() can never return it
+SAMPLE_TEAM = {"platform": "sleeper", "league_id": sample_league.LEAGUE_ID, "roster_id": 1}
+SAMPLE_TTL = 60 * 60
+SAMPLE_COMPARE_MAX = 64                                     # comparisons kept
+SAMPLE_COMPARE_PER_MINUTE = 40                              # new comparisons computed a minute, for all visitors together
+_SAMPLE_CACHE = {}                                          # what -> (fresh_until, never_after, week, bytes)
+_SAMPLE_WEEK = {"at": 0.0, "week": None, "over": False}
+_SAMPLE_COMPUTED = deque()
+sample_rate_limit = rate_limit("sample", limit=60, window_seconds=60)
+sample_compare_rate_limit = rate_limit("sample_compare", limit=20, window_seconds=60)
+
+
+def _sample_week():
+    """(week, season_over), checked at most once a minute."""
+    if _SAMPLE_WEEK["week"] is None or time.time() - _SAMPLE_WEEK["at"] > 60:
+        week, over = sample_league.pick_week(load_bundle()["schedule"])
+        _SAMPLE_WEEK.update(at=time.time(), week=week, over=over)
+    return _SAMPLE_WEEK["week"], _SAMPLE_WEEK["over"]
+
+
+def _sample_scoring():
+    return sleeper_layer.scoring_from_sleeper(sample_league.SCORING).as_dict()
+
+
+def _sample_answer(what, compute):
+    """The shared answer for `what`. While someone is refreshing an aging copy everyone else still gets that copy."""
+    week, over = _sample_week()
+
+    def usable(hit, until):
+        return hit and hit[2] == week and time.time() < hit[until]
+
+    hit = _SAMPLE_CACHE.get(what)
+    key = ("sample", what)
+    if not usable(hit, 0) and not (usable(hit, 1) and FLIGHT.busy(key)):
+        with FLIGHT.hold(key):
+            hit = _SAMPLE_CACHE.get(what)
+            if not usable(hit, 0):
+                try:
+                    sample_league.league()                  # drafted before the work below asks for it
+                    data = compute(week, over)
+                except HTTPException:
+                    raise
+                except Exception as e:
+                    raise _league_http_error(e, "load the sample league")
+                now = time.time()
+                kickoff = sample_league.next_kickoff(load_bundle()["schedule"], week)
+                never_after = kickoff.timestamp() if kickoff else now + 24 * 3600
+                hit = (min(now + SAMPLE_TTL, never_after), never_after, week, json.dumps(_clean(data)).encode())
+                for old in [k for k, v in list(_SAMPLE_CACHE.items()) if v[2] != week]:
+                    _SAMPLE_CACHE.pop(old, None)
+                while len(_SAMPLE_CACHE) > SAMPLE_COMPARE_MAX + 4:
+                    _SAMPLE_CACHE.pop(next((k for k in _SAMPLE_CACHE if isinstance(k, tuple)), None), None)
+                _SAMPLE_CACHE[what] = hit
+    return Response(content=hit[3], media_type="application/json", headers={
+        "Cache-Control": f"public, max-age={max(0, min(60, int(hit[1] - time.time())))}"})
+
+
+def _sample_team_answer(week, over):
+    out = api_my_team(week=week, refresh=False, scoring=_sample_scoring(), user=SAMPLE_USER)
+    # no live week: a sample is not polled, and its games are not "in progress" for anybody
+    return {**out, "live_week": None, "sample": {"season_over": over}}
+
+
+def _sample_lab_answer(week, over):
+    return api_startsit_labs_choice(week=week, scoring=_sample_scoring(), user=SAMPLE_USER)
+
+
+@app.get("/api/sample/myteam", dependencies=[Depends(sample_rate_limit)])
+def api_sample_my_team():
+    return _sample_answer("myteam", _sample_team_answer)
+
+
+@app.get("/api/sample/preview", dependencies=[Depends(sample_rate_limit)])
+def api_sample_preview():
+    """The sample lineup and this week's one call, small enough for the landing page and the Daily Drive end screen."""
+    def compute(week, over):
+        team = json.loads(_sample_answer("myteam", _sample_team_answer).body)
+        lab = {} if over else json.loads(_sample_answer("labs-choice", _sample_lab_answer).body)
+        return sample_league.preview(team, lab, over)
+    return _sample_answer("preview", compute)
+
+
+@app.get("/api/sample/startsit/suggestions", dependencies=[Depends(sample_rate_limit)])
+def api_sample_suggestions():
+    return _sample_answer("suggestions", lambda week, over: api_startsit_suggestions(
+        week=week, scoring=_sample_scoring(), user=SAMPLE_USER))
+
+
+@app.get("/api/sample/startsit/labs-choice", dependencies=[Depends(sample_rate_limit)])
+def api_sample_labs_choice():
+    return _sample_answer("labs-choice", _sample_lab_answer)
+
+
+@app.get("/api/sample/waivers/engine", dependencies=[Depends(sample_rate_limit)])
+def api_sample_waivers():
+    def compute(week, over):
+        clock = sample_league.waiver_clock(load_bundle()["schedule"], week)
+        out = waivers_layer.build(sample_league.LEAGUE_ID, SAMPLE_TEAM["roster_id"], scoring=_sample_scoring(), now=clock)
+        return {**out, "note": None}
+    return _sample_answer("waivers", compute)
+
+
+class SampleCompare(BaseModel):
+    player_ids: List[str]
+
+
+@app.post("/api/sample/startsit", dependencies=[Depends(sample_compare_rate_limit)])
+def api_sample_compare(req: SampleCompare):
+    """Compare players on the sample roster, as Start/Sit does. Nothing is logged: there is no track record here."""
+    _check_startsit_size(req)
+    crosswalk = sleeper_layer.id_crosswalk()
+    if not set(req.player_ids) <= {crosswalk.get(p) for p in sample_league.league()["rosters"][0]["players"]}:
+        raise HTTPException(400, "The sample compares players on the sample roster. Connect your league to compare your own.")
+    ids = sorted(req.player_ids)
+
+    def compute(week, over):
+        now = time.time()
+        while _SAMPLE_COMPUTED and now - _SAMPLE_COMPUTED[0] > 60:
+            _SAMPLE_COMPUTED.popleft()
+        if len(_SAMPLE_COMPUTED) >= SAMPLE_COMPARE_PER_MINUTE:
+            raise HTTPException(429, "The sample is busy right now. Try again in a minute.")
+        _SAMPLE_COMPUTED.append(now)
+        return _startsit_comparison(StartSitRequest(player_ids=ids, week=week), SAMPLE_USER, _sample_scoring())
+    return _sample_answer(("compare", *ids), compute)
 
 
 @app.get("/api/myteam/bracket", dependencies=[Depends(myteam_bracket_rate_limit)])
@@ -2642,7 +2782,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "game-plan.js", "moves.js", "chat.js", "live-fx.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "game-plan.js", "moves.js", "mockdraft.js", "chat.js", "live-fx.js", "sample.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)
