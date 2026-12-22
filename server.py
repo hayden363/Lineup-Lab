@@ -1327,6 +1327,29 @@ def _lab_change(c, row, samples, players):
             "in_row": row(pin) if pin in players else None, "out_row": row(pout) if pout in players else None}
 
 
+# The Lab's answer depends only on the two rosters, their projections and which games have kicked off, so it is reused while
+# none of those change: My Team's Game Plan asks for it, and Start/Sit then opens on the same answer at once.
+LAB_TTL = 600
+_LAB_CACHE = {}            # (user, inputs) -> (computed_at, payload)
+
+
+def _lab_key(user_id, result, scoring, now=None):
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+
+    def kicked(p):
+        try:
+            return datetime.datetime.fromisoformat(p["kickoff"]) <= now
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def side(t):
+        return [[p.get("player_id"), p.get("slot"), bool(p.get("is_starter")), p.get("PROJ"), p.get("injury_status"),
+                 bool(p.get("final")), kicked(p)] for p in (t or {}).get("players") or []]
+
+    return user_id, json.dumps([result.get("league_id"), result.get("nfl_week"), side(result.get("my_team")), side(result.get("opponent")), scoring],
+                               sort_keys=True, default=str)
+
+
 @app.get("/api/startsit/labs-choice", dependencies=[Depends(lineupadv_rate_limit)])
 def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
                              scoring: Optional[dict] = Depends(scoring_from_query), user=Depends(require_user)):
@@ -1334,6 +1357,19 @@ def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
     win probability before and after, and the closest start/sit calls in it with the data behind each."""
     scoring = _effective_scoring(scoring, user)
     _, result = _load_my_team(user, week, scoring)
+    key = _lab_key(user["id"], result, scoring)
+    with FLIGHT.hold(("lab", key)):
+        hit = _LAB_CACHE.get(key)
+        if hit and time.time() - hit[0] < LAB_TTL:
+            return hit[1]
+        payload = _labs_choice(result, scoring)
+        if len(_LAB_CACHE) > 200:
+            _LAB_CACHE.clear()
+        _LAB_CACHE[key] = (time.time(), payload)
+    return payload
+
+
+def _labs_choice(result, scoring):
     slots, starter_ids, players = _lineup_inputs(result)
     roster = {p["player_id"]: p for p in result["my_team"]["players"]}
     skill = [pid for pid, p in players.items() if p.get("position") in ("QB", "RB", "WR", "TE")][:ADVISOR_MAX_PLAYERS]
@@ -2606,7 +2642,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "live-fx.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "game-plan.js", "moves.js", "chat.js", "live-fx.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)

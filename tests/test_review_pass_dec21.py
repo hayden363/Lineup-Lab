@@ -73,5 +73,17 @@ class PhoneTablesAndLogos(unittest.TestCase):
         self.assertIn('strip.dataset.tapped ? "smooth" : "auto"', js)
 
 
+class ScriptsRefreshAfterADeploy(unittest.TestCase):
+    def test_every_script_on_the_page_is_served_no_cache(self):
+        from fastapi.testclient import TestClient
+        import server
+        client = TestClient(server.app)
+        scripts = re.findall(r'<script[^>]* src="(/[^"?]+\.js)', read("static/index.html"))
+        self.assertIn("/moves.js", scripts)
+        for src in scripts:
+            r = client.get(src)
+            self.assertEqual((r.status_code, r.headers.get("cache-control")), (200, "no-cache"), src)
+
+
 if __name__ == "__main__":
     unittest.main()
