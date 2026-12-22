@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The app's tabs. iPhone: a bottom tab bar. iPad (iOS 18+): the same tabs as a sidebar.
+/// The app's tabs (Daily Drive, My Team, Start/Sit, Trade, More). iPhone: a bottom tab bar. iPad (iOS 18+): the same tabs as a sidebar.
 enum AppTab: String, CaseIterable, Identifiable {
-    case drive, myteam, startsit, news, more
+    case drive, myteam, startsit, trade, more
     var id: String { rawValue }
 
     var title: String {
@@ -10,7 +10,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .drive: return "Daily Drive"
         case .myteam: return "My Team"
         case .startsit: return "Start/Sit"
-        case .news: return "News"
+        case .trade: return "Trade"
         case .more: return "More"
         }
     }
@@ -20,7 +20,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .drive: return "football.fill"
         case .myteam: return "shield.lefthalf.filled"
         case .startsit: return "arrow.left.arrow.right"
-        case .news: return "newspaper"
+        case .trade: return "arrow.triangle.2.circlepath"
         case .more: return "ellipsis.circle"
         }
     }
@@ -30,7 +30,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .drive: return "/play"
         case .myteam: return "/?tab=myteam"
         case .startsit: return "/?tab=startsit"
-        case .news: return "/?tab=news"
+        case .trade: return "/?tab=trade"
         case .more: return nil
         }
     }
@@ -39,7 +39,9 @@ enum AppTab: String, CaseIterable, Identifiable {
     static func forPath(_ path: String) -> AppTab {
         if path.hasPrefix("/play") { return .drive }
         if path.contains("tab=startsit") { return .startsit }
-        if path.contains("tab=news") { return .news }
+        if path.contains("tab=trade") { return .trade }
+        // News now lives under More (iOS shows five tabs at most), so a news link opens More.
+        if path.contains("tab=news") { return .more }
         if path.contains("tab=myteam") { return .myteam }
         return .drive
     }

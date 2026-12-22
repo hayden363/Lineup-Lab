@@ -26,11 +26,44 @@
 .md-face.sm { width: 30px; height: 30px; }
 .md-face.lg { width: 84px; height: 84px; }
 
-.md-clock { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--panel); border: 1px solid var(--border-bright); border-radius: var(--radius-sm); padding: 14px 16px; }
-.md-clock .md-logo { width: 48px; height: 48px; }
-.md-clock-who { display: flex; flex-direction: column; flex: 1 1 180px; min-width: 0; font-size: 13px; }
-.md-clock-who strong { font-size: 20px; }
-.md-kicker { color: var(--accent); font-size: 12px; font-weight: 700; }
+.md-clock { --md-team: var(--accent); display: flex; flex-direction: column; gap: 12px; background: var(--panel); border: 1px solid var(--border-bright); border-left: 4px solid var(--md-team); border-radius: var(--radius-sm); padding: 14px 16px; }
+.md-clock.themed { background: linear-gradient(90deg, color-mix(in srgb, var(--md-team) 14%, var(--panel)), var(--panel) 65%); border-color: color-mix(in srgb, var(--md-team) 45%, var(--border)); border-left-color: var(--md-team); }
+.md-clock-main { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.md-clock .md-clock-main .md-logo { width: 56px; height: 56px; }
+.md-clock-who { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; font-size: 13px; }
+.md-clock-who strong { font-size: 20px; line-height: 1.15; }
+.md-kicker { color: var(--md-team); font-size: 12px; font-weight: 700; }
+.md-clock-num { flex: none; text-align: center; font-family: var(--mono); line-height: 1; }
+.md-clock-num span, .md-clock-num em { display: block; font-style: normal; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.md-clock-num strong { display: block; font-size: 40px; font-weight: 800; color: var(--md-team); margin: 3px 0; }
+.md-next { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.md-next-label { flex: none; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.md-next ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; flex: 1; min-width: 0; }
+.md-next li { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 4px 6px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; font-size: 12px; font-weight: 700; }
+.md-next li.mine { border-color: var(--accent); }
+.md-next li b { font-family: var(--mono); color: var(--muted); font-weight: 600; }
+.md-next li .md-logo { width: 20px; height: 20px; }
+.md-clock-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.md-clock-foot .md-actions { margin-left: auto; }
+.md-speed { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.md-speed .md-chip { min-height: 30px; padding: 3px 10px; }
+.md-clock.cpu .md-kicker::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--md-team); vertical-align: 1px; animation: md-blink 1s ease-in-out infinite; }
+@keyframes md-blink { 50% { opacity: .2; } }
+.md-yours { margin-top: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; }
+.md-yours-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; font-size: 13px; }
+.md-yours-head span { color: var(--muted); font-size: 12px; }
+.md-yours p { margin: 6px 0 0; }
+.md-yours-list { display: flex; gap: 8px; margin-top: 8px; overflow-x: auto; padding-bottom: 2px; }
+.md-mine { flex: none; display: flex; align-items: center; gap: 8px; max-width: 230px; text-align: left; background: var(--panel-2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 5px 10px 5px 6px; font-size: 13px; }
+.md-mine span { min-width: 0; }
+.md-mine strong, .md-mine em { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.md-mine em { font-style: normal; color: var(--muted); font-size: 11.5px; }
+.md-find { display: flex; gap: 8px; align-items: stretch; }
+.md-find .md-search { flex: 1; min-width: 0; }
+#md-root .md-best-btn.on { background: var(--brand); border-color: var(--accent-dim); color: var(--on-accent, #f0fdf7); }
+.md-hint { margin: 0 0 8px; padding: 8px 10px; border: 1px solid var(--accent-dim); border-radius: 6px; font-size: 13px; }
+.md-row.md-best { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.md-best-tag { display: inline-block; margin-top: 2px; font-size: 11px; font-weight: 700; color: var(--accent); }
 .md-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .md-btn, .md-chip { background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; font-weight: 600; }
 .md-btn { min-height: 36px; padding: 6px 14px; }
@@ -46,16 +79,17 @@
 #md-root .md-chip.on, #md-root .md-seg button.on { background: var(--brand); border-color: var(--accent-dim); color: var(--on-accent, #f0fdf7); }
 .md-row, .md-pick { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; text-align: left; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 6px; }
 .md-row { cursor: pointer; padding: 8px 12px; font-size: 14.5px; content-visibility: auto; contain-intrinsic-size: auto 62px; }
-#md-root .md-row:hover, #md-root button.md-pick:hover { border-color: var(--border-bright); }
+#md-root .md-row:hover, #md-root .md-pick[data-md]:hover { border-color: var(--border-bright); }
+.md-pick[data-md] { cursor: pointer; }
 .md-who { flex: 1; min-width: 0; }
 .md-who strong, .md-pick-name strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .md-adp { text-align: right; flex: none; font-family: var(--mono); }
-.md-pick { padding: 5px 10px; min-height: 44px; font-size: 13px; }
+.md-pick { padding: 5px 10px; min-height: 48px; font-size: 13px; }
 .md-pick.current { border-color: var(--accent); }
 .md-pick.mine { background: var(--panel-2); border-left: 3px solid var(--accent); }
 .md-num { width: 20px; flex: none; text-align: right; font-family: var(--mono); color: var(--muted); }
 .md-pick .md-logo { width: 24px; height: 24px; }
-.md-pick-team { width: 32px; flex: none; font-weight: 700; }
+.md-pick-team { width: 84px; flex: none; font-weight: 700; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .md-pick-name { flex: 1; min-width: 0; }
 
 .md-results-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; }
@@ -102,6 +136,12 @@ body.md-locked { overflow: hidden; }
   #md-overlay { padding: 0; align-items: flex-end; }
   .md-card { max-height: 92vh; max-height: 92dvh; border-radius: var(--radius) var(--radius) 0 0; }
   .md-face.lg { width: 68px; height: 68px; }
+  .md-clock .md-clock-main .md-logo { width: 44px; height: 44px; }
+  .md-clock-num strong { font-size: 32px; }
+  .md-clock-who strong { font-size: 18px; }
+  .md-next { flex-direction: column; align-items: stretch; gap: 4px; }
+  .md-next ul { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .md-next li { padding: 4px; gap: 3px; }
 }
 
 /* school logos + row Draft button */
@@ -128,7 +168,34 @@ body.md-locked { overflow: hidden; }
 @keyframes md-fx-sweep { to { transform: translateX(300%) skewX(-12deg); } }
 @keyframes md-fx-pop { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
+  .md-clock.cpu .md-kicker::after { animation: none; }
   #md-fx { animation-duration: 1.2s; }
   .md-fx-sweep { display: none; }
   .md-fx-card, .md-fx-brand { animation: none; }
+}
+
+/* team needs: chips, tip, "how needs work" */
+.md-need { display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border: 1px solid var(--border-bright); border-radius: 999px; background: var(--panel-2); color: var(--text); font-size: 11.5px; font-weight: 700; line-height: 1; letter-spacing: .02em; }
+.md-need[data-md] { cursor: help; }
+.md-need[data-md]:hover, .md-need[data-md]:focus-visible { border-color: var(--md-team, var(--accent)); }
+.md-clock-needs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.md-need-list { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
+.md-clock .md-need { min-height: 26px; padding: 0 10px; font-size: 12.5px; }
+#md-root .md-how-btn { background: none; border: 0; padding: 4px 2px; font-size: 12px; font-weight: 600; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; margin-left: auto; }
+.md-needs-mini { display: block; font-style: normal; font-size: 10px; font-weight: 600; letter-spacing: .02em; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.md-next li { flex-wrap: wrap; row-gap: 1px; }
+.md-next li .md-needs-mini { flex: 1 1 100%; }
+.md-needs-line { display: flex; gap: 5px; flex-wrap: nowrap; overflow: hidden; }
+.md-needs-line .md-need { flex: none; min-height: 14px; padding: 0; border: 0; border-radius: 3px; font-size: 10.5px; background: transparent; font-weight: 600; color: var(--muted); }
+.md-needs-line .md-need[data-md]:hover { color: var(--text); }
+.md-needs-row { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; margin-top: 3px; }
+.md-needs-row i { font-style: normal; font-size: 10.5px; color: var(--muted); margin-right: 2px; }
+.md-needs-row .md-need { min-height: 16px; padding: 0 5px; font-size: 10.5px; border-radius: 4px; }
+#md-tip { position: fixed; z-index: 150; max-width: min(300px, calc(100vw - 16px)); box-sizing: border-box; padding: 10px 12px; background: var(--panel); border: 1px solid var(--border-bright); border-radius: var(--radius-sm); box-shadow: 0 10px 28px -8px rgba(0, 0, 0, .7); font-size: 12.5px; line-height: 1.4; pointer-events: none; }
+#md-tip strong { display: block; margin-bottom: 4px; font-size: 12.5px; }
+#md-tip ul { margin: 0; padding-left: 16px; }
+.md-how p { margin: 0 0 10px; font-size: 13.5px; line-height: 1.5; }
+@media (max-width: 600px) {
+  .md-pick-team { width: 80px; }
+  .md-pick { gap: 7px; padding: 5px 8px; }
 }

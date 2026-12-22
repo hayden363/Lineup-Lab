@@ -108,16 +108,20 @@ class ShareTextPageTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class GrowCardTests(unittest.TestCase):
-    def card(self, board):
+    def card(self, board, preview=None):
         stub = ("function h(tag, attrs){var el={tag:tag,attrs:attrs||{},kids:[].slice.call(arguments,2),style:{},"
                 "appendChild:function(c){this.kids.push(c)}}; if (el.attrs.style) el.style.display='none'; return el;}\n")
-        code = stub + "var GROW_LINE = %s;\n" % re.search(r'var GROW_LINE = ("[^"]+");', PLAY).group(1) + \
+        stub += "function api(p){return p === '/api/sample/preview' && %s ? Promise.resolve(%s) : Promise.reject(new Error('down'));}\n" % (
+            json.dumps(bool(preview)), json.dumps(preview))
+        code = stub + js_function(PLAY, "growCall") + "var GROW_LINE = %s;\n" % re.search(r'var GROW_LINE = ("[^"]+");', PLAY).group(1) + \
             js_function(PLAY, "growCard") + """
 var box = growCard(%s);
 setTimeout(function () {
   var a = box.kids.filter(function (k) { return k.tag === "a"; })[0];
   var p = box.kids.filter(function (k) { return k.tag === "p"; })[0];
   console.log(JSON.stringify({shown: box.style.display !== "none", href: a ? a.attrs.href : null,
+    title: box.kids[0] ? box.kids[0].kids[0] : null,
+    links: box.kids.filter(function (k) { return k.tag === "a"; }).map(function (k) { return k.attrs.href; }),
     label: a ? a.kids[0] : null, line: p ? p.kids[0] : null}));
 }, 10);""" % ("Promise.resolve(%s)" % json.dumps(board) if board != "reject" else "Promise.reject(new Error('x'))")
         return node(code)
@@ -127,7 +131,17 @@ setTimeout(function () {
         self.assertTrue(r["shown"])
         self.assertEqual(r["href"], "/?auth=signup&src=dd-endscreen")
         self.assertEqual(r["label"], "Sign up free")
-        self.assertEqual(r["line"], "Play every day, then win your league on Sunday: free start/sit for your Sleeper or ESPN league.")
+        self.assertIn("get this week's call for your own roster", r["line"])
+
+    def test_shows_the_real_sample_call_and_still_asks_when_it_cannot_load(self):
+        side = lambda n: {"name": n, "team": "NYG", "proj": 12.04}
+        r = self.card({"signed_in": False}, {"week": 16, "call": {"start": side("A"), "sit": side("B")}})
+        self.assertEqual((r["title"], r["line"]), ("Who would you start in week 16?", "Our real call for a sample roster."))
+        self.assertEqual(r["links"][-1], "/?sample=1&tab=startsit&src=dd-endscreen")
+        for preview in (None, {"week": 18, "call": None}):               # down, or the season is over
+            r = self.card({"signed_in": False}, preview)
+            self.assertTrue(r["shown"])
+            self.assertEqual(r["title"], "Now set your lineup")
 
     def test_signed_in_without_a_league_gets_connect(self):
         r = self.card({"signed_in": True, "available": True, "leagues": []})

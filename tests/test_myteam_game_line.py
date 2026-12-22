@@ -209,7 +209,7 @@ class FrontendTests(unittest.TestCase):
         start, end = JS.index("const FLEX_SLOT_RE"), JS.index("function rosterRowHtml(")
         code = JS[start:end] + 'console.log(JSON.stringify(["FLEX","W/R/T","WRRB_FLEX","REC_FLEX","RB/WR/TE","QB","DEF","SUPER_FLEX"].map((slot) => slotLabel({slot}))));'
         r = subprocess.run(["node", "-e", code], capture_output=True, text=True)
-        self.assertEqual(json.loads(r.stdout), ["FLEX", "FLEX", "FLEX", "FLEX", "FLEX", "QB", "DEF", "SUPER_FLEX"])
+        self.assertEqual(json.loads(r.stdout), ["FLEX", "FLEX", "FLEX", "FLEX", "FLEX", "QB", "DEF", "SFLEX"])
 
 
 if __name__ == "__main__":

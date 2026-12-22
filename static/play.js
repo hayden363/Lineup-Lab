@@ -30,6 +30,27 @@
   function lsSet(k, v) { try { window.localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked: the game still works */ } }
   function lsDel(k) { try { window.localStorage.removeItem(k); } catch (e) { /* ignore */ } }
 
+  // no tag: the linking site as "ref-<host>" (same rule as app.js referrerSource)
+  function referrerSource(ref, ownHost) {
+    try {
+      var bare = function (x) { return String(x || "").toLowerCase().replace(/^(www|m)\./, ""); };
+      var host = bare(new URL(ref).hostname);
+      if (!host || host === bare(ownHost) || host === "accounts.google.com") return "";
+      var v = ("ref-" + host.replace(/[^a-z0-9]+/g, "-")).slice(0, 40).replace(/-+$/, "");
+      return /^[a-z0-9_-]{1,40}$/.test(v) ? v : "";
+    } catch (e) { return ""; }
+  }
+  // where a visitor came from (?src= or utm_source, first visit wins); app.js sends it with sign-up
+  function rememberSignupSource() {
+    try {
+      var q = new URLSearchParams(window.location.search);
+      var v = (q.get("src") || q.get("utm_source") || "").trim().toLowerCase() ||
+        referrerSource(document.referrer, window.location.hostname);
+      if (/^[a-z0-9_-]{1,40}$/.test(v) && !window.localStorage.getItem("ll_signup_src")) window.localStorage.setItem("ll_signup_src", v);
+    } catch (e) { /* storage blocked */ }
+  }
+  rememberSignupSource();
+
   // ---------------------------------------------------------------- helpers
   function h(tag, attrs) {
     var el = document.createElement(tag);
@@ -264,8 +285,8 @@
     navAuth.textContent = "";
     if (signedIn === true) navAuth.appendChild(h("a", { "class": "ll-btn", href: "/" }, "Open app"));
     else if (signedIn === false) {
-      navAuth.appendChild(h("a", { "class": "ll-btn ghost", href: "/?auth=login" }, "Log in"));
-      navAuth.appendChild(h("a", { "class": "ll-btn", href: "/?auth=signup" }, "Start free"));
+      navAuth.appendChild(h("a", { "class": "ll-btn ghost", href: "/?auth=login" }, "Sign in"));
+      navAuth.appendChild(h("a", { "class": "ll-btn", href: "/?auth=signup" }, "Sign up free"));
     }
   }
 
@@ -586,7 +607,7 @@
 
     function begin(answerStart) {
       redact.style.display = "none"; text.style.display = ""; text.classList.add("snap");
-      input.disabled = false; go.disabled = false; pass.disabled = false; input.placeholder = "Player name..."; input.focus();
+      input.disabled = false; go.disabled = false; pass.disabled = false; input.placeholder = "Type your answer..."; input.focus();
       deadline = answerStart + ANSWER_MS;
       announce(prompt.text);
       if (opts.onStart) opts.onStart(answerStart);
@@ -656,17 +677,17 @@
 
   // ---------------------------------------------------------------- the play and the result moment
   // o: {res (or null), passed, before, after (drive states), last, seed, practice, next(), extra(box)}
-  // The graded answer runs its designated play on the field (a tap or key skips it), then the full-scene result moment shows with NEXT PLAY.
+  // The graded answer runs its designated play on the field (a tap or key skips the rest once the ball is caught), then the full-scene result moment shows with NEXT PLAY.
   function playBanner(t) { return TIER[t][0].toUpperCase() + "!"; }
   function playMoment(o) {
-    var res = o.res, t = res ? res.tier : 0, before = o.before, after = o.after, scored = after.td > before.td, vaulted = false, settled = false, went = false, timer = 0, variant = 0, tdN = after.td;
+    var res = o.res, t = res ? res.tier : 0, before = o.before, after = o.after, scored = after.td > before.td, settled = false, went = false, timer = 0, variant = 0, tdN = after.td;
     if (res && t === 6) variant = o.variant != null ? o.variant : (window.DDField ? window.DDField.hash(String(o.seed || "x")) % 3 : 0);
     root.setAttribute("data-phase", "anim");
     announce(res ? "Snap. " + res.name + "." : (o.passed ? "Passed." : "Time. Sack."));
     function skip(e) {
       if (e && e.type === "keydown" && e.key !== "Enter" && e.key !== " " && e.key !== "Escape") return;
       if (e && e.type === "keydown") e.preventDefault();
-      if (!settled) field.skip();
+      if (!settled && !(e && e.repeat) && field.caught()) field.skip();   // only after the catch: the tap or Enter that sent the answer must never jump the play
     }
     stage.addEventListener("pointerdown", skip); document.addEventListener("keydown", skip);
     function landed() {
@@ -674,10 +695,7 @@
       stage.removeEventListener("pointerdown", skip); document.removeEventListener("keydown", skip);
       nativeCall("haptic", res ? (t >= 5 ? "success" : "light") : "error");   // iOS app: a tap as the play lands
       setHud(after, { countFrom: before.yards });
-      var vm = !o.practice && res && t >= 4 && window.DDVault ? DDVault.pick(t, o.seed) : null;   // a real iconic play from their team
-      vaulted = !!vm;
-      if (vm) DDVault.show(vm, stage, { haptic: function () { nativeCall("haptic", "success"); } }).then(showResult);
-      else showResult();
+      showResult();
     }
     function showResult() {
       root.setAttribute("data-phase", "result");
@@ -710,10 +728,10 @@
       box.appendChild(acts);
       resSlot.textContent = ""; resSlot.appendChild(box);
       announce(res ? "Accepted: " + res.name + ", " + TIER[t][0] + ", plus " + res.yards + " yards." + (scored ? " Touchdown!" : "") : (o.passed ? "Passed. No yards." : "Sacked. No yards."));
-      if (res && scored && !vaulted) touchdown(res, tdN);
+      if (res && scored) touchdown(res, tdN);
       else if (res && t >= 4 && !REDUCED) { var bp = field.ballPoint(); fx.sparkle(bp.x, bp.y, TIER_COLOR[t], t === 5 ? 56 : 40); }
       if (!o.practice) {
-        timer = setTimeout(go, vaulted ? 2200 : scored ? 4800 : [2200, 2300, 2400, 2800, 3200, 3400, 3400][t]);
+        timer = setTimeout(go, scored ? 4800 : [2200, 2300, 2400, 2800, 3200, 3400, 3400][t]);
         box.addEventListener("click", function () { go(); });
         document.addEventListener("keydown", onKey);
       }
@@ -891,10 +909,16 @@
     }).catch(function () { /* the league card is a bonus: no card on any failure */ });
     return box;
   }
-  // After a finished drive: signed out -> sign up; signed in with no connected league -> the app's connect step
-  // (proceedPastGate in app.js shows it to any signed-in account with no league). A connected league, an unknown
-  // state or any failure shows nothing. Start/sit is free and Sleeper and ESPN leagues both connect in Settings.
-  var GROW_LINE = "Play every day, then win your league on Sunday: free start/sit for your Sleeper or ESPN league.";
+  // After a finished drive, only for people with no league: this week's call from the sample league, then the way to get
+  // it for their own team (signed out -> sign up; signed in -> the connect step). No sample call: the card asks without it.
+  var GROW_LINE = "Connect your Sleeper or ESPN league and get this week's call for your own roster. This screen will also rank you against your league.";
+  function growCall(call) {
+    function side(p, on) {
+      return h("div", { "class": "dd-gc" + (on ? " on" : "") }, h("em", null, on ? "Start" : "Sit"),
+        h("b", null, p.name, " ", h("i", null, p.team)), h("span", null, p.proj == null ? "" : Number(p.proj).toFixed(1) + " projected"));
+    }
+    return h("div", { "class": "dd-gcs" }, side(call.start, true), side(call.sit, false));
+  }
   function growCard(boardReq) {
     var box = h("div", { "class": "dd-card dd-grow", style: "display:none" });
     boardReq.then(function (j) {
@@ -903,9 +927,16 @@
       else if (j && j.signed_in === true && j.available === true && j.leagues && j.leagues.length === 0)
         btn = h("a", { "class": "dd-btn dd-link", href: "/?src=dd-endscreen" }, "Connect your league");
       if (!btn) return;
-      box.appendChild(h("p", null, GROW_LINE));
-      box.appendChild(btn);
-      box.style.display = "";
+      return api("/api/sample/preview").catch(function () { return null; }).then(function (s) {
+        var call = s && s.call;
+        box.appendChild(h("h2", null, call ? "Who would you start in week " + s.week + "?" : "Now set your lineup"));
+        if (call) box.appendChild(growCall(call));
+        if (call) box.appendChild(h("p", { "class": "dd-small" }, "Our real call for a sample roster."));
+        box.appendChild(h("p", null, GROW_LINE));
+        box.appendChild(btn);
+        box.appendChild(h("a", { "class": "dd-btn alt dd-link", href: "/?sample=1&tab=startsit&src=dd-endscreen" }, "See a sample league"));
+        box.style.display = "";
+      });
     }).catch(function () { /* no card on any failure */ });
     return box;
   }
@@ -958,7 +989,7 @@
       tabs.appendChild(btns[x[0]]);
     });
     var want = lsGet("dd.tab"); pick(panes[want] ? want : "board");
-    mount(topBar(streak ? h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak)) : null),
+    mount(topBar(streak > 0 ? h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak)) : null),
       h("div", { "class": "dd-results" },
         h("div", { "class": "dd-res-l" }, sum, growCard(boardReq),
           h("div", { "class": "dd-row" }, h("button", { "class": "dd-btn alt", type: "button", onclick: practice }, "Practice mode"),
@@ -1062,7 +1093,7 @@
     var start = h("button", { "class": "dd-btn", type: "button", onclick: function () { startDaily(puzzle, null); } }, "Kickoff");
     var community = h("p", { "class": "dd-small dd-community" });
     setStage("intro"); field.setScene(0, 10, { number: 1 });
-    mount(topBar(h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak))),
+    mount(topBar(streak > 0 ? h("span", { "class": "dd-chip" }, "Streak ", h("b", null, streak)) : null),
       h("div", { "class": "dd-hero" }, h("div", { "class": "k" }, "Lineup Lab · Night game"),
         h("div", { "class": "plate" }, h("h1", null, "The Daily Drive")),
         h("div", null, h("span", { "class": "d" }, longDate(date) + (date === puzzle.today ? " · today" : " · archive")))),
@@ -1141,9 +1172,9 @@
     return api(url).then(function (r) {
       if (previewCode == null) setNavAuth(r ? !!r.signed_in : null);
       if (field.setTeam && r && (r.signed_in || previewCode != null)) field.setTeam(r.stadium || null);
-      if (r && r.stadium && !window.DDVault) {
+      if (previewCode != null && r && r.stadium && !window.DDVault) {   // the old-play replays are out of the game (Dec 18); demo page only
         var vs = document.createElement("script"); vs.src = "/play-vault.js";
-        vs.onload = function () { var l = DDVault.load("/api/play/vault?team=" + r.stadium.home.code + (previewCode != null ? "&preview=1" : "")); if (previewCode != null && /[?&]browse=1/.test(location.search)) l.then(function () { DDVault.browse(stage); }); };
+        vs.onload = function () { var l = DDVault.load("/api/play/vault?team=" + r.stadium.home.code + "&preview=1"); if (/[?&]browse=1/.test(location.search)) l.then(function () { DDVault.browse(stage); }); };
         document.head.appendChild(vs);
       }
       return r;

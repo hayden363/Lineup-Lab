@@ -513,8 +513,8 @@ def _summary(status, fails, fi, my_dsl, opp_dsl, opp):
                 f"and {opp_dsl:+.1f} for them.")
     why = {
         "tier": "a tier-1 player can't be bought with lesser pieces",
-        "lineup": (f"{opp['name']}'s starting lineup only changes {opp_dsl:+.1f} PPG (needs +1.5)" if opp_dsl < OPP_MIN_DSL
-                   else f"your starting lineup only changes {my_dsl:+.1f} PPG"),
+        "lineup": (f"{opp['name']}'s starting lineup changes by {opp_dsl:+.1f} pts/wk, and they'd want a gain of at least 1.5" if opp_dsl < OPP_MIN_DSL
+                   else f"your starting lineup changes by {my_dsl:+.1f} pts/wk"),
         # Written from the user's side and naming the yardstick: this is the trade CHART, which can point the other way
         # from the rest-of-season numbers shown next to it.
         "fairness": (f"on the trade chart you'd be getting more than you send (fairness index {fi:.0f})" if fi < 95

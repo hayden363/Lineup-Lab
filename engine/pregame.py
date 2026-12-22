@@ -28,6 +28,12 @@ DB_RETRY_SECONDS = 600      # after a failed database call (most likely the migr
 _PENDING = {}               # (store_key, player_id) -> (points, recorded_at, kickoff_at)
 _DB_LOADED = set()          # store keys whose database rows are already merged into _MEM
 _db_retry_at = 0.0
+_MEMORY_ONLY = set()        # store keys never written to disk or the database (the sample league's)
+
+
+def keep_in_memory(key):
+    """Projections under this key belong to nobody's league: keep them in this process only."""
+    _MEMORY_ONLY.add(key)
 
 
 def _path(key):
@@ -60,7 +66,7 @@ def _db_failed(e):
 def _merge_from_db(key):
     """Read one store's rows from the database, once per process (one reader at a time)."""
     path = _path(key)
-    if path in _DB_LOADED or not _db_usable():
+    if key in _MEMORY_ONLY or path in _DB_LOADED or not _db_usable():
         return
     with FLIGHT.hold(("pregame", key)):
         if path in _DB_LOADED or not _db_usable():
@@ -94,6 +100,8 @@ def record(key, player_id, points, kickoff_at=None, now=None):
         if store.get(pid) == points:
             return
         store[pid] = points
+        if key in _MEMORY_ONLY:
+            return
         if db.DATABASE_URL and kickoff_at and len(_PENDING) < MAX_PENDING:
             _PENDING[(key, pid)] = (float(points), float(now if now is not None else time.time()), float(kickoff_at))
         try:

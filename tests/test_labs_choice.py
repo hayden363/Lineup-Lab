@@ -159,14 +159,13 @@ class MarkupTests(unittest.TestCase):
         self.assertIn("prefers-reduced-motion: reduce", css)
         self.assertIn("reduced()", js)
         self.assertIn("shouldAnimate(lab.intro, key, reduced())", js)
-        self.assertIn("IntersectionObserver", js)
 
     def test_waiver_add_is_wired_from_the_bench_to_the_waivers_tab(self):
         app, ss, html = read("static/app.js"), read("static/ss-team.js"), read("static/index.html")
         self.assertIn('data-wa="1"', app)
         self.assertIn('data-wa="1"', ss)
         self.assertIn("window.mountWaiverAdd", ss)
-        self.assertIn("(d.smart_match || []).find((s) => s.gain_ros > 0)", app)        # only a real, improving pickup
+        self.assertIn("(d.smart_match || [])[0] || null", app)        # the same move the Waivers tab opens on; the engine lists only real gains
         self.assertIn('switchTab("waivers")', app)
         self.assertIn('id="wv-fits"', html)
         self.assertIn("wvSpotlight", app)

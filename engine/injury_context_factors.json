@@ -1,0 +1,1096 @@
+{
+ "cells": {
+  "QB|Questionable": {
+   "mean": -0.056,
+   "median": -0.0619,
+   "n": 131
+  },
+  "QB|Questionable|Ankle": {
+   "mean": 0.0694,
+   "median": -0.0208,
+   "n": 10
+  },
+  "QB|Questionable|Ankle|limited": {
+   "mean": 0.0833,
+   "median": 0.01,
+   "n": 9
+  },
+  "QB|Questionable|Concussion": {
+   "mean": 0.0992,
+   "median": 0.2127,
+   "n": 11
+  },
+  "QB|Questionable|Concussion|full": {
+   "mean": 0.2025,
+   "median": 0.2161,
+   "n": 9
+  },
+  "QB|Questionable|Concussion|full|through": {
+   "mean": 0.1785,
+   "median": 0.2144,
+   "n": 8
+  },
+  "QB|Questionable|Hamstring": {
+   "mean": -0.2618,
+   "median": -0.2418,
+   "n": 9
+  },
+  "QB|Questionable|Knee": {
+   "mean": -0.061,
+   "median": -0.1009,
+   "n": 12
+  },
+  "QB|Questionable|Knee|limited": {
+   "mean": -0.0882,
+   "median": -0.1166,
+   "n": 9
+  },
+  "QB|Questionable|right Shoulder": {
+   "mean": -0.2435,
+   "median": -0.2859,
+   "n": 18
+  },
+  "QB|Questionable|right Shoulder|full": {
+   "mean": -0.2359,
+   "median": -0.5534,
+   "n": 9
+  },
+  "QB|Questionable|right Shoulder|limited": {
+   "mean": -0.2517,
+   "median": -0.0183,
+   "n": 9
+  },
+  "QB|Questionable|right Thumb": {
+   "mean": 0.0365,
+   "median": -0.1298,
+   "n": 8
+  },
+  "RB|Questionable": {
+   "mean": -0.0897,
+   "median": -0.2373,
+   "n": 602
+  },
+  "RB|Questionable|Ankle": {
+   "mean": -0.1105,
+   "median": -0.2287,
+   "n": 126
+  },
+  "RB|Questionable|Ankle|dnp": {
+   "mean": -0.2261,
+   "median": -0.2471,
+   "n": 13
+  },
+  "RB|Questionable|Ankle|dnp|through": {
+   "mean": -0.2612,
+   "median": -0.2695,
+   "n": 8
+  },
+  "RB|Questionable|Ankle|full": {
+   "mean": 0.0193,
+   "median": -0.2415,
+   "n": 19
+  },
+  "RB|Questionable|Ankle|full|back1": {
+   "mean": -0.0519,
+   "median": -0.2736,
+   "n": 10
+  },
+  "RB|Questionable|Ankle|full|through": {
+   "mean": 0.1666,
+   "median": -0.0578,
+   "n": 8
+  },
+  "RB|Questionable|Ankle|limited": {
+   "mean": -0.1137,
+   "median": -0.2215,
+   "n": 94
+  },
+  "RB|Questionable|Ankle|limited|back1": {
+   "mean": -0.1208,
+   "median": -0.3111,
+   "n": 20
+  },
+  "RB|Questionable|Ankle|limited|through": {
+   "mean": -0.0928,
+   "median": -0.157,
+   "n": 70
+  },
+  "RB|Questionable|Back": {
+   "mean": 0.0085,
+   "median": -0.1266,
+   "n": 12
+  },
+  "RB|Questionable|Back|limited": {
+   "mean": 0.1386,
+   "median": -0.0266,
+   "n": 8
+  },
+  "RB|Questionable|Back|limited|through": {
+   "mean": 0.1386,
+   "median": -0.0266,
+   "n": 8
+  },
+  "RB|Questionable|Calf": {
+   "mean": 0.2571,
+   "median": 0.1543,
+   "n": 19
+  },
+  "RB|Questionable|Calf|limited": {
+   "mean": 0.2953,
+   "median": 0.1543,
+   "n": 13
+  },
+  "RB|Questionable|Calf|limited|through": {
+   "mean": 0.2076,
+   "median": -0.149,
+   "n": 8
+  },
+  "RB|Questionable|Concussion": {
+   "mean": 0.2073,
+   "median": -0.2525,
+   "n": 19
+  },
+  "RB|Questionable|Concussion|full": {
+   "mean": -0.5734,
+   "median": -0.6217,
+   "n": 8
+  },
+  "RB|Questionable|Concussion|limited": {
+   "mean": 0.5963,
+   "median": 0.5778,
+   "n": 10
+  },
+  "RB|Questionable|Foot": {
+   "mean": -0.0122,
+   "median": -0.2443,
+   "n": 29
+  },
+  "RB|Questionable|Foot|limited": {
+   "mean": -0.0702,
+   "median": -0.3186,
+   "n": 20
+  },
+  "RB|Questionable|Foot|limited|through": {
+   "mean": -0.0223,
+   "median": -0.2845,
+   "n": 17
+  },
+  "RB|Questionable|Groin": {
+   "mean": -0.0359,
+   "median": -0.1173,
+   "n": 34
+  },
+  "RB|Questionable|Groin|limited": {
+   "mean": -0.077,
+   "median": 0.0279,
+   "n": 24
+  },
+  "RB|Questionable|Groin|limited|through": {
+   "mean": -0.063,
+   "median": 0.0279,
+   "n": 20
+  },
+  "RB|Questionable|Hamstring": {
+   "mean": -0.1818,
+   "median": -0.2856,
+   "n": 45
+  },
+  "RB|Questionable|Hamstring|full": {
+   "mean": -0.3379,
+   "median": -0.2483,
+   "n": 12
+  },
+  "RB|Questionable|Hamstring|full|back1": {
+   "mean": -0.181,
+   "median": -0.2017,
+   "n": 9
+  },
+  "RB|Questionable|Hamstring|limited": {
+   "mean": -0.096,
+   "median": -0.3004,
+   "n": 32
+  },
+  "RB|Questionable|Hamstring|limited|back1": {
+   "mean": 0.1075,
+   "median": -0.0743,
+   "n": 13
+  },
+  "RB|Questionable|Hamstring|limited|through": {
+   "mean": -0.2877,
+   "median": -0.4096,
+   "n": 17
+  },
+  "RB|Questionable|Hip": {
+   "mean": -0.0667,
+   "median": -0.0991,
+   "n": 33
+  },
+  "RB|Questionable|Hip|limited": {
+   "mean": -0.1355,
+   "median": -0.1309,
+   "n": 27
+  },
+  "RB|Questionable|Hip|limited|through": {
+   "mean": -0.1802,
+   "median": -0.1735,
+   "n": 22
+  },
+  "RB|Questionable|Illness": {
+   "mean": -0.2442,
+   "median": -0.3365,
+   "n": 32
+  },
+  "RB|Questionable|Illness|dnp": {
+   "mean": -0.4548,
+   "median": -0.5356,
+   "n": 12
+  },
+  "RB|Questionable|Illness|dnp|through": {
+   "mean": -0.5322,
+   "median": -0.7816,
+   "n": 9
+  },
+  "RB|Questionable|Knee": {
+   "mean": -0.1493,
+   "median": -0.3229,
+   "n": 99
+  },
+  "RB|Questionable|Knee|dnp": {
+   "mean": -0.5408,
+   "median": -0.6084,
+   "n": 8
+  },
+  "RB|Questionable|Knee|full": {
+   "mean": -0.1092,
+   "median": -0.2268,
+   "n": 21
+  },
+  "RB|Questionable|Knee|full|through": {
+   "mean": -0.118,
+   "median": -0.3975,
+   "n": 13
+  },
+  "RB|Questionable|Knee|limited": {
+   "mean": -0.1367,
+   "median": -0.3229,
+   "n": 67
+  },
+  "RB|Questionable|Knee|limited|back1": {
+   "mean": -0.3436,
+   "median": -0.6353,
+   "n": 21
+  },
+  "RB|Questionable|Knee|limited|through": {
+   "mean": -0.0674,
+   "median": -0.1333,
+   "n": 41
+  },
+  "RB|Questionable|Neck": {
+   "mean": -0.4004,
+   "median": -0.5985,
+   "n": 8
+  },
+  "RB|Questionable|Quadriceps": {
+   "mean": -0.1588,
+   "median": -0.1683,
+   "n": 14
+  },
+  "RB|Questionable|Quadriceps|limited": {
+   "mean": -0.15,
+   "median": -0.1683,
+   "n": 12
+  },
+  "RB|Questionable|Quadriceps|limited|through": {
+   "mean": -0.1229,
+   "median": -0.1683,
+   "n": 8
+  },
+  "RB|Questionable|Ribs": {
+   "mean": 0.1046,
+   "median": 0.0309,
+   "n": 16
+  },
+  "RB|Questionable|Ribs|limited": {
+   "mean": 0.1859,
+   "median": 0.1045,
+   "n": 14
+  },
+  "RB|Questionable|Ribs|limited|through": {
+   "mean": 0.2461,
+   "median": 0.1586,
+   "n": 9
+  },
+  "RB|Questionable|Shoulder": {
+   "mean": -0.0314,
+   "median": -0.0207,
+   "n": 40
+  },
+  "RB|Questionable|Shoulder|limited": {
+   "mean": -0.0378,
+   "median": -0.0076,
+   "n": 34
+  },
+  "RB|Questionable|Shoulder|limited|through": {
+   "mean": -0.0612,
+   "median": 0.0329,
+   "n": 27
+  },
+  "RB|Questionable|Thigh": {
+   "mean": -0.0576,
+   "median": -0.1848,
+   "n": 12
+  },
+  "RB|Questionable|Thigh|limited": {
+   "mean": -0.0103,
+   "median": -0.0022,
+   "n": 11
+  },
+  "RB|Questionable|Thigh|limited|through": {
+   "mean": 0.0574,
+   "median": 0.0321,
+   "n": 10
+  },
+  "RB|Questionable|Toe": {
+   "mean": -0.2941,
+   "median": -0.3597,
+   "n": 22
+  },
+  "RB|Questionable|Toe|limited": {
+   "mean": -0.2932,
+   "median": -0.3895,
+   "n": 18
+  },
+  "RB|Questionable|Toe|limited|through": {
+   "mean": -0.3029,
+   "median": -0.391,
+   "n": 11
+  },
+  "TE|Questionable": {
+   "mean": -0.0453,
+   "median": -0.2339,
+   "n": 446
+  },
+  "TE|Questionable|Ankle": {
+   "mean": -0.14,
+   "median": -0.333,
+   "n": 80
+  },
+  "TE|Questionable|Ankle|full": {
+   "mean": -0.0854,
+   "median": -0.3427,
+   "n": 25
+  },
+  "TE|Questionable|Ankle|full|back1": {
+   "mean": 0.3001,
+   "median": -0.1565,
+   "n": 12
+  },
+  "TE|Questionable|Ankle|full|through": {
+   "mean": -0.3435,
+   "median": -0.4047,
+   "n": 11
+  },
+  "TE|Questionable|Ankle|limited": {
+   "mean": -0.1579,
+   "median": -0.3232,
+   "n": 51
+  },
+  "TE|Questionable|Ankle|limited|back1": {
+   "mean": -0.1029,
+   "median": -0.4079,
+   "n": 14
+  },
+  "TE|Questionable|Ankle|limited|through": {
+   "mean": -0.1878,
+   "median": -0.3232,
+   "n": 35
+  },
+  "TE|Questionable|Back": {
+   "mean": -0.0645,
+   "median": -0.2945,
+   "n": 21
+  },
+  "TE|Questionable|Back|limited": {
+   "mean": -0.1297,
+   "median": -0.3749,
+   "n": 15
+  },
+  "TE|Questionable|Back|limited|through": {
+   "mean": -0.2347,
+   "median": -0.4346,
+   "n": 12
+  },
+  "TE|Questionable|Calf": {
+   "mean": -0.2996,
+   "median": -0.2817,
+   "n": 14
+  },
+  "TE|Questionable|Calf|limited": {
+   "mean": -0.2459,
+   "median": -0.2585,
+   "n": 9
+  },
+  "TE|Questionable|Calf|limited|through": {
+   "mean": -0.2493,
+   "median": -0.2817,
+   "n": 8
+  },
+  "TE|Questionable|Concussion": {
+   "mean": 0.1,
+   "median": -0.1296,
+   "n": 24
+  },
+  "TE|Questionable|Concussion|full": {
+   "mean": -0.2858,
+   "median": -0.6147,
+   "n": 11
+  },
+  "TE|Questionable|Concussion|limited": {
+   "mean": 0.3666,
+   "median": 0.054,
+   "n": 13
+  },
+  "TE|Questionable|Foot": {
+   "mean": 0.0997,
+   "median": -0.4418,
+   "n": 12
+  },
+  "TE|Questionable|Foot|limited": {
+   "mean": 0.2924,
+   "median": 0.0368,
+   "n": 8
+  },
+  "TE|Questionable|Groin": {
+   "mean": 0.3405,
+   "median": 0.312,
+   "n": 19
+  },
+  "TE|Questionable|Groin|limited": {
+   "mean": 0.2303,
+   "median": -0.1125,
+   "n": 15
+  },
+  "TE|Questionable|Groin|limited|through": {
+   "mean": 0.2704,
+   "median": 0.0901,
+   "n": 10
+  },
+  "TE|Questionable|Hamstring": {
+   "mean": 0.0489,
+   "median": -0.2289,
+   "n": 24
+  },
+  "TE|Questionable|Hamstring|limited": {
+   "mean": -0.1664,
+   "median": -0.2341,
+   "n": 19
+  },
+  "TE|Questionable|Hamstring|limited|back1": {
+   "mean": -0.0945,
+   "median": -0.2373,
+   "n": 8
+  },
+  "TE|Questionable|Hip": {
+   "mean": -0.0128,
+   "median": -0.3231,
+   "n": 25
+  },
+  "TE|Questionable|Hip|full": {
+   "mean": -0.1919,
+   "median": -0.3376,
+   "n": 13
+  },
+  "TE|Questionable|Hip|full|back1": {
+   "mean": -0.4656,
+   "median": -0.4202,
+   "n": 8
+  },
+  "TE|Questionable|Hip|limited": {
+   "mean": 0.1144,
+   "median": -0.1703,
+   "n": 11
+  },
+  "TE|Questionable|Hip|limited|through": {
+   "mean": -0.0641,
+   "median": -0.3287,
+   "n": 9
+  },
+  "TE|Questionable|Illness": {
+   "mean": -0.217,
+   "median": -0.5634,
+   "n": 15
+  },
+  "TE|Questionable|Illness|dnp": {
+   "mean": 0.1342,
+   "median": -0.2483,
+   "n": 8
+  },
+  "TE|Questionable|Knee": {
+   "mean": 0.0929,
+   "median": -0.0633,
+   "n": 94
+  },
+  "TE|Questionable|Knee|full": {
+   "mean": 0.2111,
+   "median": 0.0504,
+   "n": 14
+  },
+  "TE|Questionable|Knee|limited": {
+   "mean": 0.1127,
+   "median": -0.119,
+   "n": 74
+  },
+  "TE|Questionable|Knee|limited|back1": {
+   "mean": -0.1005,
+   "median": -0.3276,
+   "n": 22
+  },
+  "TE|Questionable|Knee|limited|back2": {
+   "mean": 0.4213,
+   "median": 0.309,
+   "n": 11
+  },
+  "TE|Questionable|Knee|limited|through": {
+   "mean": 0.1503,
+   "median": -0.0187,
+   "n": 41
+  },
+  "TE|Questionable|Ribs": {
+   "mean": -0.0476,
+   "median": -0.4739,
+   "n": 18
+  },
+  "TE|Questionable|Ribs|limited": {
+   "mean": 0.1295,
+   "median": -0.2547,
+   "n": 12
+  },
+  "TE|Questionable|Ribs|limited|through": {
+   "mean": 0.2682,
+   "median": -0.0689,
+   "n": 9
+  },
+  "TE|Questionable|Shoulder": {
+   "mean": -0.2455,
+   "median": -0.3533,
+   "n": 40
+  },
+  "TE|Questionable|Shoulder|full": {
+   "mean": -0.3448,
+   "median": -0.2964,
+   "n": 12
+  },
+  "TE|Questionable|Shoulder|limited": {
+   "mean": -0.211,
+   "median": -0.3824,
+   "n": 28
+  },
+  "TE|Questionable|Shoulder|limited|back1": {
+   "mean": -0.22,
+   "median": -0.1188,
+   "n": 9
+  },
+  "TE|Questionable|Shoulder|limited|through": {
+   "mean": -0.1144,
+   "median": -0.3903,
+   "n": 15
+  },
+  "TE|Questionable|Toe": {
+   "mean": -0.0565,
+   "median": -0.1046,
+   "n": 13
+  },
+  "TE|Questionable|Toe|limited": {
+   "mean": 0.0501,
+   "median": 0.0635,
+   "n": 10
+  },
+  "TE|Questionable|Toe|limited|through": {
+   "mean": 0.0518,
+   "median": 0.1303,
+   "n": 9
+  },
+  "WR|Questionable": {
+   "mean": -0.1158,
+   "median": -0.2383,
+   "n": 1146
+  },
+  "WR|Questionable|Abdomen": {
+   "mean": 0.0719,
+   "median": 0.0142,
+   "n": 8
+  },
+  "WR|Questionable|Ankle": {
+   "mean": -0.1049,
+   "median": -0.2173,
+   "n": 154
+  },
+  "WR|Questionable|Ankle|dnp": {
+   "mean": -0.1818,
+   "median": -0.2551,
+   "n": 20
+  },
+  "WR|Questionable|Ankle|dnp|through": {
+   "mean": -0.2569,
+   "median": -0.2551,
+   "n": 16
+  },
+  "WR|Questionable|Ankle|full": {
+   "mean": -0.2108,
+   "median": -0.3362,
+   "n": 27
+  },
+  "WR|Questionable|Ankle|full|back1": {
+   "mean": -0.3846,
+   "median": -0.5163,
+   "n": 10
+  },
+  "WR|Questionable|Ankle|full|through": {
+   "mean": -0.1646,
+   "median": -0.2729,
+   "n": 14
+  },
+  "WR|Questionable|Ankle|limited": {
+   "mean": -0.0616,
+   "median": -0.2141,
+   "n": 107
+  },
+  "WR|Questionable|Ankle|limited|back1": {
+   "mean": -0.3045,
+   "median": -0.3406,
+   "n": 25
+  },
+  "WR|Questionable|Ankle|limited|through": {
+   "mean": 0.0298,
+   "median": -0.0638,
+   "n": 76
+  },
+  "WR|Questionable|Back": {
+   "mean": -0.0033,
+   "median": -0.2442,
+   "n": 56
+  },
+  "WR|Questionable|Back|dnp": {
+   "mean": 0.0099,
+   "median": -0.3131,
+   "n": 10
+  },
+  "WR|Questionable|Back|dnp|through": {
+   "mean": 0.0423,
+   "median": -0.2615,
+   "n": 9
+  },
+  "WR|Questionable|Back|full": {
+   "mean": 0.0666,
+   "median": -0.1294,
+   "n": 12
+  },
+  "WR|Questionable|Back|full|through": {
+   "mean": 0.0235,
+   "median": -0.1696,
+   "n": 9
+  },
+  "WR|Questionable|Back|limited": {
+   "mean": -0.0276,
+   "median": -0.2945,
+   "n": 33
+  },
+  "WR|Questionable|Back|limited|through": {
+   "mean": -0.0482,
+   "median": -0.2985,
+   "n": 26
+  },
+  "WR|Questionable|Calf": {
+   "mean": -0.048,
+   "median": -0.066,
+   "n": 26
+  },
+  "WR|Questionable|Calf|limited": {
+   "mean": 0.0653,
+   "median": 0.0283,
+   "n": 19
+  },
+  "WR|Questionable|Calf|limited|through": {
+   "mean": 0.129,
+   "median": 0.0242,
+   "n": 14
+  },
+  "WR|Questionable|Chest": {
+   "mean": -0.0056,
+   "median": -0.0496,
+   "n": 21
+  },
+  "WR|Questionable|Chest|limited": {
+   "mean": -0.1003,
+   "median": -0.3199,
+   "n": 16
+  },
+  "WR|Questionable|Chest|limited|through": {
+   "mean": -0.0418,
+   "median": -0.1349,
+   "n": 13
+  },
+  "WR|Questionable|Concussion": {
+   "mean": 0.0682,
+   "median": -0.0666,
+   "n": 39
+  },
+  "WR|Questionable|Concussion|full": {
+   "mean": 0.0273,
+   "median": -0.0169,
+   "n": 18
+  },
+  "WR|Questionable|Concussion|full|through": {
+   "mean": 0.2253,
+   "median": 0.125,
+   "n": 12
+  },
+  "WR|Questionable|Concussion|limited": {
+   "mean": 0.111,
+   "median": -0.2335,
+   "n": 21
+  },
+  "WR|Questionable|Concussion|limited|through": {
+   "mean": 0.2947,
+   "median": -0.2304,
+   "n": 14
+  },
+  "WR|Questionable|Foot": {
+   "mean": -0.1206,
+   "median": -0.2093,
+   "n": 60
+  },
+  "WR|Questionable|Foot|full": {
+   "mean": -0.2711,
+   "median": -0.3859,
+   "n": 10
+  },
+  "WR|Questionable|Foot|limited": {
+   "mean": -0.0737,
+   "median": -0.2063,
+   "n": 43
+  },
+  "WR|Questionable|Foot|limited|through": {
+   "mean": -0.0784,
+   "median": -0.2093,
+   "n": 34
+  },
+  "WR|Questionable|Groin": {
+   "mean": -0.178,
+   "median": -0.3526,
+   "n": 51
+  },
+  "WR|Questionable|Groin|dnp": {
+   "mean": -0.2149,
+   "median": -0.2716,
+   "n": 11
+  },
+  "WR|Questionable|Groin|dnp|through": {
+   "mean": -0.1936,
+   "median": -0.2593,
+   "n": 10
+  },
+  "WR|Questionable|Groin|full": {
+   "mean": 0.1204,
+   "median": 0.512,
+   "n": 8
+  },
+  "WR|Questionable|Groin|limited": {
+   "mean": -0.2275,
+   "median": -0.5276,
+   "n": 32
+  },
+  "WR|Questionable|Groin|limited|back1": {
+   "mean": 0.018,
+   "median": -0.137,
+   "n": 10
+  },
+  "WR|Questionable|Groin|limited|through": {
+   "mean": -0.3363,
+   "median": -0.6823,
+   "n": 20
+  },
+  "WR|Questionable|Hamstring": {
+   "mean": -0.1745,
+   "median": -0.2477,
+   "n": 160
+  },
+  "WR|Questionable|Hamstring|dnp": {
+   "mean": -0.3229,
+   "median": -0.3311,
+   "n": 14
+  },
+  "WR|Questionable|Hamstring|dnp|through": {
+   "mean": -0.3671,
+   "median": -0.4413,
+   "n": 12
+  },
+  "WR|Questionable|Hamstring|full": {
+   "mean": -0.1727,
+   "median": -0.3741,
+   "n": 19
+  },
+  "WR|Questionable|Hamstring|full|back1": {
+   "mean": -0.3315,
+   "median": -0.372,
+   "n": 10
+  },
+  "WR|Questionable|Hamstring|limited": {
+   "mean": -0.1556,
+   "median": -0.215,
+   "n": 127
+  },
+  "WR|Questionable|Hamstring|limited|back1": {
+   "mean": -0.1632,
+   "median": -0.1076,
+   "n": 48
+  },
+  "WR|Questionable|Hamstring|limited|back2": {
+   "mean": -0.2918,
+   "median": -0.3327,
+   "n": 10
+  },
+  "WR|Questionable|Hamstring|limited|through": {
+   "mean": -0.1349,
+   "median": -0.2377,
+   "n": 69
+  },
+  "WR|Questionable|Heel": {
+   "mean": -0.4033,
+   "median": -0.5678,
+   "n": 9
+  },
+  "WR|Questionable|Hip": {
+   "mean": 0.0962,
+   "median": -0.1001,
+   "n": 55
+  },
+  "WR|Questionable|Hip|full": {
+   "mean": 0.0559,
+   "median": -0.0448,
+   "n": 15
+  },
+  "WR|Questionable|Hip|full|through": {
+   "mean": 0.037,
+   "median": -0.2585,
+   "n": 9
+  },
+  "WR|Questionable|Hip|limited": {
+   "mean": 0.1336,
+   "median": -0.1574,
+   "n": 35
+  },
+  "WR|Questionable|Hip|limited|through": {
+   "mean": 0.235,
+   "median": -0.0678,
+   "n": 28
+  },
+  "WR|Questionable|Illness": {
+   "mean": -0.1401,
+   "median": -0.3032,
+   "n": 56
+  },
+  "WR|Questionable|Illness|dnp": {
+   "mean": -0.088,
+   "median": -0.2182,
+   "n": 26
+  },
+  "WR|Questionable|Illness|dnp|through": {
+   "mean": -0.0984,
+   "median": -0.2182,
+   "n": 22
+  },
+  "WR|Questionable|Illness|limited": {
+   "mean": -0.2193,
+   "median": -0.3955,
+   "n": 20
+  },
+  "WR|Questionable|Illness|limited|through": {
+   "mean": -0.2674,
+   "median": -0.4218,
+   "n": 17
+  },
+  "WR|Questionable|Knee": {
+   "mean": -0.16,
+   "median": -0.383,
+   "n": 160
+  },
+  "WR|Questionable|Knee|dnp": {
+   "mean": -0.4262,
+   "median": -0.6697,
+   "n": 15
+  },
+  "WR|Questionable|Knee|dnp|through": {
+   "mean": -0.2895,
+   "median": -0.5351,
+   "n": 12
+  },
+  "WR|Questionable|Knee|full": {
+   "mean": -0.094,
+   "median": -0.281,
+   "n": 28
+  },
+  "WR|Questionable|Knee|full|back1": {
+   "mean": -0.4884,
+   "median": -0.4844,
+   "n": 8
+  },
+  "WR|Questionable|Knee|full|through": {
+   "mean": 0.1245,
+   "median": -0.1463,
+   "n": 19
+  },
+  "WR|Questionable|Knee|limited": {
+   "mean": -0.1401,
+   "median": -0.3275,
+   "n": 117
+  },
+  "WR|Questionable|Knee|limited|back1": {
+   "mean": -0.2459,
+   "median": -0.5108,
+   "n": 36
+  },
+  "WR|Questionable|Knee|limited|back2": {
+   "mean": -0.0091,
+   "median": -0.1914,
+   "n": 12
+  },
+  "WR|Questionable|Knee|limited|through": {
+   "mean": -0.1143,
+   "median": -0.2261,
+   "n": 69
+  },
+  "WR|Questionable|Neck": {
+   "mean": -0.0735,
+   "median": -0.3142,
+   "n": 14
+  },
+  "WR|Questionable|Quadriceps": {
+   "mean": -0.2561,
+   "median": -0.3757,
+   "n": 19
+  },
+  "WR|Questionable|Quadriceps|limited": {
+   "mean": -0.3033,
+   "median": -0.4198,
+   "n": 18
+  },
+  "WR|Questionable|Quadriceps|limited|through": {
+   "mean": -0.1611,
+   "median": -0.3153,
+   "n": 9
+  },
+  "WR|Questionable|Ribs": {
+   "mean": -0.3993,
+   "median": -0.4804,
+   "n": 27
+  },
+  "WR|Questionable|Ribs|limited": {
+   "mean": -0.4193,
+   "median": -0.3832,
+   "n": 20
+  },
+  "WR|Questionable|Ribs|limited|through": {
+   "mean": -0.4833,
+   "median": -0.5949,
+   "n": 18
+  },
+  "WR|Questionable|Shoulder": {
+   "mean": -0.1022,
+   "median": -0.2567,
+   "n": 111
+  },
+  "WR|Questionable|Shoulder|dnp": {
+   "mean": -0.0991,
+   "median": -0.2272,
+   "n": 8
+  },
+  "WR|Questionable|Shoulder|dnp|through": {
+   "mean": -0.0991,
+   "median": -0.2272,
+   "n": 8
+  },
+  "WR|Questionable|Shoulder|full": {
+   "mean": -0.0643,
+   "median": -0.2567,
+   "n": 21
+  },
+  "WR|Questionable|Shoulder|full|through": {
+   "mean": -0.076,
+   "median": -0.2141,
+   "n": 15
+  },
+  "WR|Questionable|Shoulder|limited": {
+   "mean": -0.1103,
+   "median": -0.2402,
+   "n": 82
+  },
+  "WR|Questionable|Shoulder|limited|back1": {
+   "mean": -0.1038,
+   "median": -0.3754,
+   "n": 16
+  },
+  "WR|Questionable|Shoulder|limited|through": {
+   "mean": -0.1434,
+   "median": -0.1998,
+   "n": 62
+  },
+  "WR|Questionable|Thigh": {
+   "mean": 0.024,
+   "median": -0.0848,
+   "n": 28
+  },
+  "WR|Questionable|Thigh|full": {
+   "mean": 0.1268,
+   "median": 0.2032,
+   "n": 8
+  },
+  "WR|Questionable|Thigh|limited": {
+   "mean": -0.0442,
+   "median": -0.2675,
+   "n": 19
+  },
+  "WR|Questionable|Thigh|limited|through": {
+   "mean": 0.0087,
+   "median": -0.273,
+   "n": 16
+  },
+  "WR|Questionable|Toe": {
+   "mean": 0.0022,
+   "median": -0.152,
+   "n": 33
+  },
+  "WR|Questionable|Toe|dnp": {
+   "mean": 0.054,
+   "median": 0.0659,
+   "n": 14
+  },
+  "WR|Questionable|Toe|dnp|through": {
+   "mean": 0.089,
+   "median": 0.1233,
+   "n": 13
+  },
+  "WR|Questionable|Toe|limited": {
+   "mean": -0.1896,
+   "median": -0.5758,
+   "n": 16
+  },
+  "WR|Questionable|Toe|limited|through": {
+   "mean": 0.0011,
+   "median": -0.5758,
+   "n": 8
+  },
+  "WR|Questionable|Wrist": {
+   "mean": -0.2411,
+   "median": -0.2322,
+   "n": 13
+  }
+ },
+ "generated_at": "2026-12-18T20:31:22",
+ "k": 20.0,
+ "method": "mean (sum actual / sum walk-forward pre-game projection - 1) and median of listed players who played, nested position|status|body|practice|return, min 8 games per cell",
+ "seasons": [
+  2013,
+  2025
+ ]
+}

@@ -894,7 +894,8 @@ class NavigationAndMigrationTests(unittest.TestCase):
     def test_landing_has_nav_and_hero_links(self):
         js = self._read("static/landing.js")
         nav = js[js.index("function Nav("):js.index("/* ---------- HERO")]
-        self.assertGreaterEqual(nav.count('href="/play"'), 2)                           # desktop bar and the phone menu
+        self.assertIn("['The Daily Drive','/play']", nav)
+        self.assertEqual(nav.count("${links.map("), 2)                                  # desktop bar and the phone menu
         hero = js[js.index("/* ---------- HERO"):js.index("function Footer")]
         self.assertIn('href="/play"', hero)
 
@@ -961,7 +962,7 @@ class PlayVisualTest(unittest.TestCase):
         for name in ("Checkdown", "Quick Slant", "Chain Mover", "Chunk Play", "Bomb", "Highlight Reel TD"):
             self.assertIn(name, js)                               # the six plays
         self.assertIn("DDField.create", js)                       # the field scene lives in play-field.js
-        self.assertLess(len(js) + len(css) + len(self._r("static/play-field.js")), 225_000)              # stays light (190k -> 200k for the NFL field + pixel players Nov 16; 215k for the desktop columns, podium leaderboard and tabbed end screen Nov 17; 220k for the richer share + connect-your-league card Dec 9; 225k for the safe fetch, per-day saved drive and midnight notice Dec 15)
+        self.assertLess(len(js) + len(css) + len(self._r("static/play-field.js")), 226_000)              # stays light (190k -> 200k for the NFL field + pixel players Nov 16; 215k for the desktop columns, podium leaderboard and tabbed end screen Nov 17; 220k for the richer share + connect-your-league card Dec 9; 225k for the safe fetch, per-day saved drive and midnight notice Dec 15; 226k for the real sample call on the connect card Dec 21)
 
 
 if __name__ == "__main__":

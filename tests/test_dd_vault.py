@@ -146,9 +146,17 @@ class FrontendTests(unittest.TestCase):
         self.assertNotIn("play-vault.js", read("static/play.html"))
         self.assertIn('"/play-vault.js"', read("static/play.js"))
 
-    def test_vault_only_runs_on_rare_answers_in_a_real_game(self):
-        js = read("static/play.js")
-        self.assertRegex(js, r"!o\.practice && res && t >= 4 && window\.DDVault")
+    def test_old_play_replays_never_run_in_the_real_game(self):
+        js = read("static/play.js")                      # taken out Dec 18: only the /play?demo=1 page still loads them
+        self.assertNotIn("DDVault.pick", js)
+        self.assertEqual(js.count("DDVault.show"), 1)    # the demo hook
+        self.assertIn("if (previewCode != null && r && r.stadium && !window.DDVault)", js)
+
+    def test_a_tap_or_key_cannot_skip_a_play_before_the_catch(self):
+        js, field = read("static/play.js"), read("static/play-field.js")
+        self.assertEqual(js.count("field.skip()"), 1)
+        self.assertIn("if (!settled && !(e && e.repeat) && field.caught()) field.skip();", js)
+        self.assertIn("P.t >= (P.sack ? P.tEnd * 0.6 : P.tc)", field)
 
     def test_recreation_is_labeled_and_there_is_no_explanation_screen(self):
         code = read("static/play-vault.js")

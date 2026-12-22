@@ -12,6 +12,7 @@ import datetime
 import hashlib
 import json
 import time
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -20,7 +21,8 @@ from . import consensus as consensus_layer
 from . import lineup as lineup_layer
 from . import profile
 from . import pregame
-from . import context, correlation, data, db, decision, kdef_model, schemas, play_prob, draft_runs, history, trade_engine, locks, trade_reasons, defense_scoring, kicker_scoring, role_baseline, sleeper, waivers, weather
+from . import sample_league
+from . import context, correlation, data, db, decision, injury_context, kdef_model, proj_context, schemas, play_prob, draft_runs, history, trade_engine, locks, trade_reasons, defense_scoring, kicker_scoring, role_baseline, sleeper, waivers, weather
 from .board import (POSITIONS, build_board, load_bundle, rest_of_season_value,
                      project_vs)
 from .flight import HEAVY
@@ -53,6 +55,8 @@ class _Actuals:
         rules = ScoringSettings.from_dict(scoring).as_dict() if isinstance(scoring, dict) else scoring   # 1 and 1.0 alike
         fingerprint = json.dumps([rules, str(league_id)], sort_keys=True, default=str)
         self.key = f"{bundle.get('season')}_w{self.week}_{hashlib.sha1(fingerprint.encode()).hexdigest()[:12]}"
+        if sample_league.is_sample(league_id):
+            pregame.keep_in_memory(self.key)
         s = sched[(sched["week"] == self.week) & sched["home_score"].notna()]
         if "game_type" in s.columns:
             s = s[s["game_type"] == "REG"]
@@ -168,7 +172,8 @@ def _scored_games(gsis_id, scoring, bundle):
         mine = wk[wk["player_id"] == gsis_id] if wk is not None else []
         if len(mine):
             scored, _ = apply_scoring(mine, scoring)
-            games = games + [{"season": season, "week": int(r.week), "opponent": r.opponent_team, "points": float(r.fpts_active)}
+            games = games + [{"season": season, "week": int(r.week), "opponent": r.opponent_team, "points": float(r.fpts_active),
+                              "team": getattr(r, "recent_team", None)}
                              for r in scored.itertuples(index=False) if isinstance(getattr(r, "opponent_team", None), str)]
         if len(cache) >= H2H_GAMES_MAX:
             cache.clear()
@@ -176,10 +181,12 @@ def _scored_games(gsis_id, scoring, bundle):
     return games
 
 
-def _head_to_head(gsis_id, opp, scoring, bundle, baseline):
-    """({"factor", "meetings", "avg", "season_avg"}) for his own record against `opp` over the last two seasons and
-    this one (engine/history.h2h_factor), or None with no usable history. The factor is small by design: see the
-    note on H2H_SHRINK in engine/history.py."""
+def _head_to_head(gsis_id, opp, scoring, bundle, baseline, team=None, week=None):
+    """({"factor", "meetings", "avg", "matchup_context"}) for his own record against `opp` over the last two seasons and
+    this one, or None with no usable history. `factor` is history.h2h_factor, or the roster-aware version of it
+    (engine/proj_context.py) when the backtest found that more accurate; `matchup_context` is the short explanation
+    block for the UI, None when there is nothing to say. The factor is small by design: see the note on H2H_SHRINK
+    in engine/history.py."""
     season, wk = bundle.get("season"), bundle.get("wk")
     if not opp or not gsis_id or season is None or not history.available():
         return None
@@ -187,7 +194,41 @@ def _head_to_head(gsis_id, opp, scoring, bundle, baseline):
     meet = history.versus(games, opp, current=season)
     if not meet:
         return None
-    return {"factor": history.h2h_factor(games, opp, baseline, current=season), "meetings": meet["games"], "avg": meet["avg"]}
+    factor, ctx = proj_context.h2h(games, opp, baseline, team, season, week, bundle)
+    return {"factor": factor, "meetings": meet["games"], "avg": meet["avg"], "matchup_context": ctx}
+
+
+def _defense_ease_factor(pos, opp, week, bundle):
+    """Multiplier for the opponent's key defenders being listed out (engine/proj_context.defense_ease). 1.0 unless
+    the backtest switched that piece on."""
+    if not proj_context.piece_on("defense_ease") or not opp or week is None or bundle.get("season") is None:
+        return 1.0
+    try:
+        tables = proj_context.runtime_tables(bundle["season"], bundle)
+        return proj_context.defense_ease(pos, proj_context.defense_out_share(tables, opp, bundle["season"], week))
+    except Exception as e:
+        print(f"[tools] defense-out factor skipped ({e})")
+        return 1.0
+
+
+def _injury_context_for(row, pos, bundle, week, team, pid):
+    """The `injury_context` block (engine/injury_context.py) for a Questionable/Doubtful player with a reported body
+    part, or None. Practice comes from ESPN's note wording, the return state from his games and the schedule."""
+    try:
+        status = _clean_num(row.get("injury_status"))
+        body = _clean_num(row.get("injury_body_part"))
+        if status not in ("Questionable", "Doubtful") or not body:
+            return None
+        report = row.get("injury_report") if isinstance(row.get("injury_report"), dict) else {}
+        practice = play_prob.practice_from_note(report.get("note"), report.get("updated"))
+        practice = None if practice == "out" else practice
+        # The board's factor is for his next unplayed game, so the sentence is about that game too, whatever week is shown.
+        _, game_week = data.next_opponent(bundle["schedule"], team) if team and bundle.get("schedule") is not None else (None, week)
+        ret = injury_context.return_state_for(bundle.get("wk"), bundle.get("schedule"), pid, team, game_week)
+        return injury_context.context(pos, status, body, practice, ret, applied=injury_context.refine_on())
+    except Exception as e:
+        print(f"[tools] injury context skipped ({e})")
+        return None
 
 
 def _game_wx(ctx):
@@ -239,6 +280,9 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
     _opponent_adjusted_proj (team totals, the Projection Breakdown
     endpoint) keeps getting a bare float and doesn't have to change."""
     row = board.loc[[gsis_id]]
+    if info is not None:
+        info.setdefault("matchup_context", None)
+        info.setdefault("injury_context", None)
     recent_team = row["recent_team"].iloc[0] if "recent_team" in row.columns else None
     opp, game_week = None, None
     if recent_team:
@@ -248,9 +292,9 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
     if opp:
         projected = project_vs(row, pos, opp, bundle=bundle, scoring=scoring)
         proj = float(projected["PROJ"].iloc[0])
-        h2h = _head_to_head(gsis_id, opp, scoring, bundle, proj)
+        h2h = _head_to_head(gsis_id, opp, scoring, bundle, proj, team=recent_team, week=game_week)
         if info is not None:       # out-param: the opponent and matchup read, for rows that want to show them
-            info.update({"opponent": opp, "home": _is_home(bundle["schedule"], recent_team, game_week),
+            info.update({"matchup_context": h2h.get("matchup_context") if h2h else None, "opponent": opp, "home": _is_home(bundle["schedule"], recent_team, game_week),
                          "matchup_tag": projected["matchup_tag"].iloc[0] if "matchup_tag" in projected.columns else None,
                          "matchup_factor": _clean_num(projected["matchup_factor"].iloc[0]) if "matchup_factor" in projected.columns else None})
         # The market view of his game (implied team total, script, roof), the same factor Start/Sit and the player
@@ -261,7 +305,7 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
             env_f, _ = context.environment_factor(pos, ctx, _clean_num(row["target_share"].iloc[0]) if "target_share" in row.columns else None)
             if info is not None and ctx:
                 info["game_wx"] = _game_wx(ctx)
-        proj = round(proj * env_f * (h2h["factor"] if h2h else 1.0), 1)
+        proj = round(proj * env_f * (h2h["factor"] if h2h else 1.0) * _defense_ease_factor(pos, opp, game_week, bundle), 1)
         detail = (_clean_num(projected["injury_factor"].iloc[0]), _clean_num(projected["injury_sample_n"].iloc[0]))
     else:
         proj = round(float(rest_of_season_value(row, pos, bundle=bundle, scoring=scoring).iloc[0]), 1)
@@ -270,6 +314,8 @@ def _opponent_adjusted_proj_full(board, gsis_id, pos, bundle, scoring, week=None
     # nothing, and one listed Questionable/Doubtful plays only some of the time
     # (the same chance Start/Sit uses), so a team total can't count him in full.
     status = row["injury_status"].iloc[0] if "injury_status" in row.columns else None
+    if info is not None:
+        info["injury_context"] = _injury_context_for(row.iloc[0].to_dict(), pos, bundle, game_week, recent_team, gsis_id)
     if status in decision.WONT_PLAY:
         return 0.0, detail
     report = row["injury_report"].iloc[0] if "injury_report" in row.columns else None
@@ -694,8 +740,8 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         # the projection and its floor/ceiling alike.
         ctx = context.game_context(bundle["schedule"], team, wk_no) if wk_no and not hypothetical and not on_bye else None
         env_f, env_notes = context.environment_factor(pos, ctx, _clean_num(row.get("target_share")))
-        h2h = _head_to_head(pid, opp, scoring, bundle, proj) if opp and not on_bye else None
-        h2h_f = h2h["factor"] if h2h else 1.0
+        h2h = _head_to_head(pid, opp, scoring, bundle, proj, team=team, week=wk_no) if opp and not on_bye else None
+        h2h_f = (h2h["factor"] if h2h else 1.0) * (_defense_ease_factor(pos, opp, wk_no, bundle) if opp and not on_bye and not hypothetical else 1.0)
         base_proj = proj
         proj = proj * env_f * h2h_f
         floor_v, ceil_v = _clean_num(row.get("floor")), _clean_num(row.get("ceiling"))
@@ -728,6 +774,8 @@ def start_sit(player_ids, opponents=None, season=None, scoring=None, mode="balan
         results.append({
             "base_proj": base_proj, "form_mult": _clean_num(row.get("form_mult")) if opp else None, "consensus": consensus_info, "environment": {"factor": env_f, "notes": env_notes, "game": ctx},
             "head_to_head": h2h,
+            "matchup_context": h2h.get("matchup_context") if h2h else None,
+            "injury_context": None if on_bye else _injury_context_for(row, pos, bundle, wk_no, team, pid),
             "usage": usage, "cv": (spread / proj if spread is not None and proj else None),
             "player_id": pid, "position": pos,
             "player_display_name": row.get("player_display_name"),
@@ -1437,12 +1485,54 @@ def news_rosters(league_id, roster_id, week=None, season=None):
     return out
 
 
+def trade_deadline(league_id, platform="sleeper", espn_s2=None, swid=None, week=None, now=None):
+    """{"label", "passed"} for the league's trade deadline, or None when it has none or we can't tell. Only a deadline
+    that is certainly over counts as passed: Sleeper's is a week number (99 = none), ESPN's a timestamp in ms (0 = none)."""
+    try:
+        if platform == "espn":
+            from . import espn as espn_layer
+            league = espn_layer.get_league(league_id, espn_layer.resolve_year(), espn_s2=espn_s2, swid=swid)
+            ms = int(getattr(league.settings, "trade_deadline", 0) or 0)
+            if ms <= 0:
+                return None
+            day = datetime.datetime.fromtimestamp(ms / 1000, ZoneInfo("America/New_York"))
+            return {"label": f"{day:%b} {day.day}", "passed": (now or time.time()) * 1000 > ms}
+        last = int((sleeper.get_league(league_id).get("settings") or {}).get("trade_deadline") or 0)
+        if not 1 <= last <= 18:
+            return None
+        week = week or data.current_week(load_bundle()["schedule"])
+        return {"label": f"Week {last}", "passed": int(week) > last}
+    except Exception as e:
+        print(f"[trade] deadline unavailable: {type(e).__name__}: {e}")
+        return None
+
+
 def league_team_list(league_id):
-    """roster_id/team_name/avatar for every team in the league — just
-    enough to populate a team switcher, no player-level work."""
+    """roster_id/team_name/avatar for every team in the league, plus the names of
+    its tradeable players (no values), so typing a player finds his team."""
     snap = sleeper.league_snapshot(league_id)
+    names = _roster_names_sleeper(league_id)
     return [{"roster_id": t["roster_id"], "team_name": t["team_name"],
-              "avatar_url": t.get("avatar_url") or t.get("owner_avatar_url")} for t in snap["teams"]]
+              "avatar_url": t.get("avatar_url") or t.get("owner_avatar_url"),
+              "players": names.get(t["roster_id"], [])} for t in snap["teams"]]
+
+
+def _roster_names_sleeper(league_id):
+    """{roster_id: [{player_id, player_display_name, position, recent_team, headshot_url}]}. A name list only: if
+    Sleeper's player list can't be read the trade page still works from the rosters themselves."""
+    try:
+        cw, out = sleeper.id_crosswalk(), {}
+        for rid, raw_ids in sleeper.raw_roster_players(league_id).items():
+            out[rid] = []
+            for raw in raw_ids:
+                gsis, p = cw.get(str(raw)), sleeper.resolve_unscored_player(str(raw))
+                if gsis and p and p.get("position") in POSITIONS:
+                    out[rid].append({"player_id": gsis, "player_display_name": p["player_display_name"], "position": p["position"],
+                                     "recent_team": p.get("recent_team"), "headshot_url": p.get("headshot_url")})
+        return out
+    except Exception as e:
+        print(f"[trade] roster names unavailable: {type(e).__name__}: {e}")
+        return {}
 
 
 def roster_player_list(league_id, roster_id, season=None, scoring=None):
@@ -1664,7 +1754,8 @@ def my_team(league_id, roster_id, season=None, scoring=None, week=None, every_ro
                 team_card(entry)
         pregame.flush()
         return result
-    pregame.flush()
+    if not sample_league.is_sample(league_id):      # the sample league never touches the database, not even to pass along others' rows
+        pregame.flush()
 
     # every other matchup this week, from the same real schedule data —
     # lighter weight than my_team/opponent (totals only, no per-player rows)
@@ -1794,7 +1885,11 @@ def league_team_list_espn(league_id, year=None, espn_s2=None, swid=None):
 
     year = year or espn_layer.resolve_year()
     league = espn_layer.get_league(league_id, year, espn_s2=espn_s2, swid=swid)
-    return [{"roster_id": t.team_id, "team_name": t.team_name, "avatar_url": t.logo_url or None}
+    cw = espn_layer.id_crosswalk()
+    return [{"roster_id": t.team_id, "team_name": t.team_name, "avatar_url": t.logo_url or None,
+             "players": [{"player_id": cw[str(p.playerId)], "player_display_name": p.name, "position": p.position,
+                          "recent_team": getattr(p, "proTeam", None), "headshot_url": None}
+                         for p in t.roster if p.position in POSITIONS and cw.get(str(p.playerId))]}
             for t in league.teams]
 
 
@@ -2309,10 +2404,21 @@ def trade_finder_espn(league_id, my_roster_id, target_roster_id=None, give_playe
 
 def evaluate_trade(league_id, my_roster_id, opponent_roster_id, give_ids, get_ids, scoring=None, season=None):
     """The full trade-engine verdict for a trade you built by hand."""
-    _, rosters, ctx = _trade_setup(league_id, scoring, season)
+    return _evaluate(_trade_setup(league_id, scoring, season), my_roster_id, opponent_roster_id, give_ids, get_ids)
+
+
+def evaluate_trade_espn(league_id, my_roster_id, opponent_roster_id, give_ids, get_ids, scoring=None, season=None,
+                        year=None, espn_s2=None, swid=None):
+    """evaluate_trade() for an ESPN league: the same engine the ESPN trade finder already uses."""
+    return _evaluate(_trade_setup_espn(league_id, scoring, season, year, espn_s2, swid), my_roster_id, opponent_roster_id,
+                     give_ids, get_ids)
+
+
+def _evaluate(setup, my_roster_id, opponent_roster_id, give_ids, get_ids):
+    _, rosters, ctx = setup
     me, opp = rosters.get(my_roster_id), rosters.get(opponent_roster_id)
     if not me or not opp:
-        raise ValueError("couldn't read one of the rosters from Sleeper")
+        raise ValueError("couldn't read one of the rosters")
     by_me = {p["player_id"]: p for p in me["players"]}
     by_opp = {p["player_id"]: p for p in opp["players"]}
     give = [by_me[i] for i in give_ids if i in by_me]

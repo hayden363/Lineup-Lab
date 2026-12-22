@@ -48,6 +48,22 @@
     if (more) more.classList.toggle("on", !!tab && !document.querySelector('#bottom-nav [data-go="' + tab + '"]'));
     var src = document.getElementById("nav-live-dot"), dst = document.getElementById("bn-live-dot");
     if (src && dst) dst.hidden = src.hidden;
+    var on = document.querySelector("#bottom-nav .bn-scroll .on");
+    var strip = document.getElementById("bn-scroll");
+    // Only when the tab itself changes: re-centering on every class change pulled the strip back from under a thumb.
+    // It glides after a tap; on page load it is simply there, so the current tab is never caught half off screen.
+    if (on && strip && strip.clientWidth && strip.dataset.tab !== tab) {
+      var left = on.offsetLeft - (strip.clientWidth - on.offsetWidth) / 2;
+      strip.scrollTo({ left: Math.max(0, left), behavior: strip.dataset.tapped ? "smooth" : "auto" });
+      strip.dataset.tab = tab;
+    }
+  }
+
+  function bnFade() {
+    var strip = document.getElementById("bn-scroll");
+    if (!strip) return;
+    strip.classList.toggle("fade-l", strip.scrollLeft > 4);
+    strip.classList.toggle("fade-r", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 4);
   }
 
   function init() {
@@ -58,6 +74,7 @@
     nav.addEventListener("click", function (e) {
       var b = e.target.closest ? e.target.closest("[data-go]") : null;
       if (b) {
+        document.getElementById("bn-scroll").dataset.tapped = "1";
         var target = document.querySelector('.sidebar-nav .nav-item[data-tab="' + b.dataset.go + '"]');
         if (target) target.click();
         return;
@@ -71,7 +88,11 @@
     if (side) new MutationObserver(syncBottomNav).observe(side, { attributes: true, subtree: true, attributeFilter: ["class"] });
     var dot = document.getElementById("nav-live-dot");
     if (dot) new MutationObserver(syncBottomNav).observe(dot, { attributes: true, attributeFilter: ["hidden"] });
+    var strip = document.getElementById("bn-scroll");
+    if (strip) { strip.addEventListener("scroll", bnFade, { passive: true }); window.addEventListener("resize", function () { delete strip.dataset.tab; delete strip.dataset.tapped; syncBottomNav(); bnFade(); }); }
     syncBottomNav();
+    bnFade();
+    setTimeout(bnFade, 400);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

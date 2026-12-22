@@ -105,11 +105,11 @@ class PureTests(unittest.TestCase):
         self.assertIn('data-kind="pts"', out)
         self.assertNotIn('data-kind="proj"', out)
 
-    def test_more_than_four_players_collapse_into_a_count(self):
+    def test_every_player_in_the_game_shows_and_none_hide_behind_a_count(self):
         out = run(GAME + '''const mine = [1,2,3,4,5,6].map((i) => ({name:"P"+i, headshot:null, value:i, kind:"proj", status:null}));
           return L.scorebugHtml(G({state:"pre"}), 6, null, mine);''')
-        self.assertEqual(out.count('class="sb-p"'), 4)
-        self.assertIn("+2", out)
+        self.assertEqual(out.count('class="sb-p"'), 6)
+        self.assertNotIn("+2", out)
 
     def test_a_live_card_carries_the_red_glowing_marker_and_a_pre_game_card_does_not(self):
         live = run(GAME + 'return L.scorebugHtml(G(), 0);')

@@ -1,15 +1,104 @@
-// My League tab: standings with a live playoff line, the playoff picture, power rankings, every team's roster, league activity,
-// the weekly recap and a trade look-back. Loaded after app.js, so api(), esc(), state, activeTeam() and switchTab() are in scope.
-// One request (GET /api/league/overview, engine/my_league.py) feeds every sub-tab. Every API string goes through esc() before innerHTML.
+// My League tab. Four views, each opening with a plain answer to the question it is for:
+//   Standings  am I making the playoffs?   the table with playoff odds, then the bracket
+//   Teams      who is actually good?       power rankings; a team opens to its roster, strengths and weak spots
+//   Activity   what happened?              trades, adds and drops, and who won each trade
+//   This week  what is on the line?        this week's games and stakes, then the recap of any scored week
+// Loaded after app.js, so api(), esc(), state, activeTeam() and switchTab() are in scope. One request
+// (GET /api/league/overview, engine/my_league.py) feeds them all; This week adds My Team's own payload for its projections.
+// ?tab=league&view=<name> or LeagueTab.open(name) opens a view; the seven older names still work. Every API string goes
+// through esc() before innerHTML.
 // Motion is CSS transform/opacity plus a requestAnimationFrame count-up, starts when a card scrolls into view, and is skipped
 // entirely under prefers-reduced-motion (the final numbers are simply drawn).
 (function () {
   "use strict";
 
-  var LG = { data: null, leagueKey: null, view: "standings", team: null, week: null, feed: "all", loading: false, error: null, bench: {} };
-  var VIEWS = [["standings", "Standings"], ["playoffs", "Playoffs"], ["power", "Power"], ["teams", "Teams"], ["activity", "Activity"], ["week", "This week"], ["lookback", "Look-back"]];
+  var LG = { data: null, leagueKey: null, view: "standings", team: null, week: null, feed: "all", loading: false, error: null, games: null, gamesKey: null, jump: null };
+  var VIEWS = [["standings", "Standings"], ["teams", "Teams"], ["activity", "Activity"], ["week", "This week"]];
+  // Where each older section went: [view, activity filter, section to scroll to]
+  var ALIAS = { playoffs: ["standings", null, "lg-playoffs"], bracket: ["standings", null, "lg-playoffs"], power: ["teams"], lookback: ["activity", "graded"], trades: ["activity", "trades"], recap: ["week", null, "lg-recap"] };
 
   // ---------------------------------------------------------------- pure ----
+  function resolve(name) {
+    var a = Object.prototype.hasOwnProperty.call(ALIAS, name) ? ALIAS[name] : [name];
+    var known = VIEWS.some(function (v) { return v[0] === a[0]; });
+    return { view: known ? a[0] : "standings", feed: a[1] || null, jump: a[2] || null };
+  }
+  function ord(n) { var t = n % 100, u = n % 10; return n + (t > 10 && t < 14 ? "th" : u === 1 ? "st" : u === 2 ? "nd" : u === 3 ? "rd" : "th"); }
+  function plural(n, w) { return n + " " + w + (n === 1 ? "" : "s"); }
+  // Odds as a person says them. Only a proven clinch or elimination reads as 100 or 0.
+  function oddsText(p, clinch) {
+    if (clinch === "clinched") return "100%";
+    if (clinch === "eliminated") return "0%";
+    if (num(p) == null) return null;
+    return p < 0.01 ? "<1%" : p > 0.99 ? ">99%" : Math.round(p * 100) + "%";
+  }
+
+  function oddsTone(p) { return p >= 0.65 ? "in" : p >= 0.3 ? "bubble" : "out"; }
+
+  // "Am I making the playoffs?" -> {tone, big, unit, head, line}
+  function playoffAnswer(d) {
+    var s = d.standings || {}, rows = s.rows || [], n = s.playoff_teams, w = d.week || {};
+    var r = rows.filter(function (x) { return Number(x.roster_id) === Number(d.my_roster_id); })[0];
+    if (!r || !n) return null;
+    var left = r.rem, last = rows[n - 1], next = rows[n], in_ = r.rank <= n;
+    if (n >= rows.length) return { tone: "in", head: "You're in", line: "Every team makes the playoffs here. You're the " + ord(r.rank) + " seed" + (left === 0 ? "." : " today.") };
+    var gb = r.games_back;
+    var gap = in_ ? (next ? (r.wins + r.ties / 2) - (next.wins + next.ties / 2) : null) : gb;
+    if (left === 0) {
+      return in_ ? { tone: "in", head: "You made the playoffs", line: "You finished as the " + ord(r.rank) + " seed at " + rec(r) + "." }
+        : { tone: "out", head: "You missed the playoffs", line: "You finished " + ord(r.rank) + " at " + rec(r) + (gb ? ", " + plural(gb, "game") + " back." : ", level on wins and behind on points.") };
+    }
+    if (r.clinch === "clinched") return { tone: "in", head: "You're in", line: "You've clinched a playoff spot. " + ord(r.rank) + " seed today with " + plural(left, "game") + " left." };
+    if (r.clinch === "eliminated") return { tone: "out", head: "You're out", line: "The " + plural(left, "game") + " left can't get you into the top " + n + "." };
+    var where = in_ ? "You hold the " + ord(r.rank) + " of " + n + " spots, " + (gap ? plural(gap, "game") + " clear of " + next.name : "ahead of " + next.name + " on points only")
+      : "You're " + ord(r.rank) + ", " + (gap ? plural(gap, "game") + " behind " + last.name : "behind " + last.name + " on points only") + " for the last spot";
+    var o = num(r.odds);
+    return { tone: o != null ? oddsTone(o) : r.status || "bubble", big: oddsText(o, null),
+      head: o == null ? (in_ ? "In, as it stands" : "Out, as it stands") : o >= 0.9 ? "Almost certainly in" : o >= 0.65 ? "Likely in" : o >= 0.55 ? "Better than even" : o >= 0.45 ? "A coin flip" : o >= 0.2 ? "Work to do" : "A long shot",
+      line: where + (left != null ? ", with " + plural(left, "game") + " left." : ".") };
+  }
+  function rec(r) { return r.wins + "-" + r.losses + (r.ties ? "-" + r.ties : ""); }
+
+  // "Who is actually good?" The best roster, then the team whose record tells the biggest lie.
+  function powerAnswer(d) {
+    var p = (d.power || {}).rows || [], seat = {};
+    ((d.standings || {}).rows || []).forEach(function (r) { seat[r.roster_id] = r.rank; });
+    if (!p.length || !seat[p[0].roster_id]) return null;
+    var who = function (r) { return Number(r.roster_id) === Number(d.my_roster_id) ? "You" : r.name; };
+    var mine = p.filter(function (r) { return Number(r.roster_id) === Number(d.my_roster_id); })[0], bits = [];
+    if (mine && mine !== p[0]) bits.push("You're " + ord(mine.rank) + " of " + p.length + ".");
+    var off = p.slice().map(function (r) { return { r: r, by: seat[r.roster_id] - r.rank }; }).sort(function (a, b) { return Math.abs(b.by) - Math.abs(a.by); })[0];
+    if (off && Math.abs(off.by) >= 2) {
+      var you = who(off.r) === "You";
+      bits.push(who(off.r) + (you ? " are " : " is ") + (off.by > 0 ? "better" : "worse") + " than " + (you ? "your" : "their") + " record: " + ord(seat[off.r.roster_id]) + " in the standings, " + ord(off.r.rank) + " in power.");
+    }
+    return { tone: mine && mine.rank <= Math.ceil(p.length / 3) ? "in" : "", head: (who(p[0]) === "You" ? "You have" : p[0].name + " has") + " the strongest team", line: bits.join(" ") || "Power and the standings agree right now." };
+  }
+
+  // "What happened?" The season's count and the trade that worked out best.
+  function activityAnswer(d) {
+    var a = d.activity || {}, h = d.hindsight || {}, t = 0, m = 0, best = null;
+    (a.items || []).forEach(function (x) { if (x.kind === "trade") t++; else m++; });
+    if (!t && !m) return null;
+    (h.trades || []).forEach(function (x) { (x.sides || []).forEach(function (s) { if (num(s.net_points) > 0 && (!best || s.net_points > best.net_points)) best = s; }); });
+    var full = (a.items || []).length >= 80;      // the feed holds the newest 80
+    return { tone: "", head: (full ? "Latest: " : "") + [t ? plural(t, "trade") : "", m ? plural(m, "add and drop").replace("add and drops", "adds and drops") : ""].filter(Boolean).join(", "),
+      line: best ? "Best trade so far: " + (Number(best.roster_id) === Number(d.my_roster_id) ? "yours" : best.team + "'s") + ", " + sgn(best.net_points) + " points since the deal." : "" };
+  }
+
+  // "What is on the line this week?" from the simulated split on my next game.
+  function stakesAnswer(d) {
+    var st = d.stakes, r = ((d.standings || {}).rows || []).filter(function (x) { return Number(x.roster_id) === Number(d.my_roster_id); })[0];
+    if (!st || !r) return null;
+    var g = st.games.filter(function (p) { return p.map(Number).indexOf(Number(d.my_roster_id)) >= 0; })[0];
+    if (!g) return null;
+    var opp = d.standings.rows.filter(function (x) { return Number(x.roster_id) === Number(Number(g[0]) === Number(d.my_roster_id) ? g[1] : g[0]); })[0];
+    var vs = "Week " + st.week + (opp ? " vs " + opp.name : "");
+    if (r.clinch) return { tone: r.clinch === "clinched" ? "in" : "out", head: vs, line: r.clinch === "clinched" ? "You're already in. This one is for seeding." : "You can't make the playoffs any more. You can still ruin someone's season." };
+    if (r.if_win == null || r.if_lose == null) return null;
+    return { tone: "", head: vs, win: oddsText(r.if_win), lose: oddsText(r.if_lose), swing: Math.round((r.if_win - r.if_lose) * 100), line: "" };
+  }
+
   function num(v) { return v == null || v === "" || isNaN(Number(v)) ? null : Number(v); }
   function d1(v) { return num(v) == null ? "—" : Number(v).toFixed(1); }
   function d2(v) { return num(v) == null ? "—" : Number(v).toFixed(2); }
@@ -43,28 +132,34 @@
   function note(t) { return t ? '<p class="lg-note">' + esc(t) + "</p>" : ""; }
   function me(id) { return LG.data && LG.data.my_roster_id != null && Number(LG.data.my_roster_id) === Number(id); }
   function youTag(id) { return me(id) ? '<span class="lg-you">YOU</span>' : ""; }
-  function section(s) { return LG.data && LG.data[s]; }
+  function answer(a) {
+    if (!a) return "";
+    return '<div class="lg-answer ' + (a.tone || "") + '">' + (a.big ? '<div class="lg-answer-big"><b>' + esc(a.big) + "</b><small>to make it</small></div>" : "") +
+      '<div class="lg-answer-t"><b>' + esc(a.head) + "</b>" + (a.line ? "<p>" + esc(a.line) + "</p>" : "") + "</div></div>";
+  }
 
   // -------------------------------------------------------------- views ----
   function standingsView(d) {
     var s = d.standings;
     if (!s || !s.available) return empty(s && s.reason);
-    var n = s.playoff_teams, rows = s.rows, html = [];
-    html.push('<div class="lg-legend"><span class="lg-chip in">IN</span> inside the line <span class="lg-chip bubble">BUBBLE</span> within a game <span class="lg-chip out">OUT</span></div>');
+    var n = s.playoff_teams, rows = s.rows, html = [], odds = rows.some(function (r) { return num(r.odds) != null; });
     rows.forEach(function (r, i) {
       if (n && i === n) html.push('<div class="lg-line" role="separator" aria-label="Playoff line"><i></i><span>PLAYOFF LINE · top ' + n + " make it</span><i></i></div>");
       html.push(
-        '<div class="lg-row ' + (me(r.roster_id) ? "me " : "") + (r.status || "") + '" style="--i:' + i + '">' +
+        '<div class="lg-row ' + (me(r.roster_id) ? "me " : "") + (r.clinch ? (r.clinch === "clinched" ? "in" : "out") : odds && num(r.odds) != null ? oddsTone(r.odds) : r.status || "") + '" style="--i:' + i + '">' +
         '<span class="lg-rank">' + r.rank + "</span>" + av(r.avatar, r.name) +
         '<div class="lg-who"><b class="lg-name">' + esc(r.name) + "</b>" + youTag(r.roster_id) +
         '<span class="lg-sub">' + (r.owner ? esc(r.owner) + " · " : "") + "PF " + count(r.pf, 1) + " · PA " + d1(r.pa) + "</span></div>" +
         '<div class="lg-rec"><b>' + r.wins + "-" + r.losses + (r.ties ? "-" + r.ties : "") + "</b>" +
         '<span class="lg-tags">' + (r.streak ? '<em class="lg-streak ' + streakClass(r.streak) + '">' + esc(r.streak) + "</em>" : "") +
         (r.clinch ? '<em class="lg-clinch ' + r.clinch + '">' + (r.clinch === "clinched" ? "CLINCHED" : "ELIMINATED") + "</em>"
+          : odds && num(r.odds) != null ? '<em class="lg-chip ' + oddsTone(r.odds) + '">' + esc(oddsText(r.odds)) + " odds</em>"
           : r.status ? '<em class="lg-chip ' + r.status + '">' + r.status.toUpperCase() + "</em>" : "") + "</span></div></div>");
     });
-    if (n && n >= rows.length) html.push(note("Every team makes the playoffs in this league."));
-    return '<div class="lg-list">' + html.join("") + "</div>" + note("Order is record, then points scored. A CLINCHED or ELIMINATED badge only appears when the games left prove it. Everything else is as it stands today.");
+    var over = rows.length && rows[0].rem === 0;
+    return answer(playoffAnswer(d)) + '<div class="lg-list">' + html.join("") + "</div>" + note(s.note || "") +
+      note("Order is record, then points scored. " + (over ? "" : "CLINCHED and ELIMINATED only appear when the games left prove it. " + (odds ? "" : n ? "BUBBLE means within a game of the line. " : "")) + (s.odds_note || "")) +
+      '<div id="lg-playoffs">' + playoffsView(d) + "</div>";
   }
 
   function sideLabel(side, standings) {
@@ -79,9 +174,10 @@
 
   function playoffsView(d) {
     var p = d.playoffs;
-    if (!p || !p.available) return empty(p && p.reason);
+    if (!p || !p.available) return "";        // the standings note already says why there is no line
+    var done = p.weeks_left === 0;
     var rows = (d.standings.rows || []).map(function (r) { return { rank: r.rank, roster_id: r.roster_id, name: r.name, avatar: r.avatar, record: r.wins + "-" + r.losses + (r.ties ? "-" + r.ties : ""), clinch: r.clinch }; });
-    var h = ['<div class="lg-pp-head"><b>' + p.playoff_teams + "</b> teams make it" + (p.weeks_left != null ? " · <b>" + p.weeks_left + "</b> regular-season weeks left" : "") + "</div>", '<div class="lg-bracket">'];
+    var h = ['<div class="lg-sec-title">' + (done ? "The bracket" : "If the playoffs started today") + ' <small>' + p.playoff_teams + " teams make it" + (p.weeks_left ? ", " + plural(p.weeks_left, "week") + " left" : "") + '</small></div><div class="pb-entry-slot" id="lg-real-bracket"></div><div id="lg-seeds"><div class="lg-bracket">'];
     p.bracket.forEach(function (round, ri) {
       h.push('<div class="lg-round" style="--r:' + ri + '"><div class="lg-round-title">' + esc(roundName(ri, round, p.bracket.length)) + "</div>");
       round.forEach(function (m, mi) {
@@ -94,47 +190,41 @@
       h.push("</div>");
     });
     h.push("</div>");
+    // The teams themselves are in the table right above; what it doesn't say is how far back each one is.
     if (p.bubble && p.bubble.length) {
-      h.push('<div class="lg-sec-title">Just outside the line</div><div class="lg-list">');
-      p.bubble.forEach(function (b, i) {
-        h.push('<div class="lg-row out ' + (me(b.roster_id) ? "me" : "") + '" style="--i:' + i + '"><span class="lg-rank">' + b.seed + "</span>" + av(b.avatar, b.name) +
-          '<div class="lg-who"><b class="lg-name">' + esc(b.name) + "</b>" + youTag(b.roster_id) + '<span class="lg-sub">' + (b.games_back != null ? (b.games_back === 0 ? "level on wins with the last team in" : d1(b.games_back) + " games back") : "") + "</span></div>" +
-          '<div class="lg-rec"><b>' + esc(b.record) + "</b>" + (b.clinch === "eliminated" ? '<span class="lg-tags"><em class="lg-clinch eliminated">ELIMINATED</em></span>' : "") + "</div></div>");
-      });
-      h.push("</div>");
+      h.push(note("Just outside: " + p.bubble.map(function (b) {
+        return b.name + (b.clinch === "eliminated" ? ", eliminated" : b.games_back == null ? "" : b.games_back === 0 ? ", level on wins" : ", " + plural(b.games_back, "game") + " back");
+      }).join("; ") + "."));
     }
-    return h.join("") + note(p.note + " The bracket is a fixed one with no re-seeding; top seeds skip round one when the field isn't a power of two.");
-  }
-
-  function powerView(d) {
-    var p = d.power;
-    if (!p || !p.available) return empty(p && p.reason);
-    var top = Math.max.apply(null, p.rows.map(function (r) { return r.score || 0; })) || 1;
-    return '<div class="lg-list">' + p.rows.map(function (r, i) {
-      var mv = r.move;
-      var arrow = !p.has_movement || mv == null ? "" : mv > 0 ? '<span class="lg-move up">▲ ' + mv + "</span>" : mv < 0 ? '<span class="lg-move down">▼ ' + Math.abs(mv) + "</span>" : '<span class="lg-move flat">—</span>';
-      var pips = (r.form || "").split("").map(function (c) { return '<i class="lg-pip ' + c + '"></i>'; }).join("");
-      return '<button class="lg-row lg-tap ' + (me(r.roster_id) ? "me " : "") + '" style="--i:' + i + '" data-team="' + r.roster_id + '">' +
-        '<span class="lg-rank big">' + r.rank + "</span>" + av(r.avatar, r.name) +
-        '<div class="lg-who"><b class="lg-name">' + esc(r.name) + "</b>" + youTag(r.roster_id) + arrow +
-        '<span class="lg-bar"><i style="--w:' + Math.max(4, Math.round((r.score || 0) / top * 100)) + '%"></i></span>' +
-        '<span class="lg-sub">Lineup ' + d1(r.strength) + " pts/g · scoring " + d1(r.pf_pg) + "/g · " + esc(r.record) + (pips ? ' <span class="lg-pips">' + pips + "</span>" : "") + "</span></div>" +
-        '<div class="lg-rec"><b>' + count(r.score, 1) + '</b><span class="lg-tags"><em class="lg-sub-tag">power</em></span></div></button>';
-    }).join("") + "</div>" + note(p.note);
+    return h.join("") + note(p.note + " The bracket is a fixed one with no re-seeding; top seeds skip round one when the field isn't a power of two.") + "</div>";
   }
 
   function teamsView(d) {
-    var t = d.teams;
-    if (!t || !t.available) return empty(t && t.reason);
-    var sel = LG.team != null ? t.rows.filter(function (r) { return r.roster_id === LG.team; })[0] : null;
-    if (!sel) {
-      return '<div class="lg-list">' + t.rows.map(function (r, i) {
-        var tags = r.strong.map(function (p) { return '<em class="lg-chip in">' + esc(p) + " strong</em>"; }).concat(r.weak.map(function (p) { return '<em class="lg-chip out">' + esc(p) + " thin</em>"; })).join("");
-        return '<button class="lg-row lg-tap ' + (me(r.roster_id) ? "me" : "") + '" style="--i:' + i + '" data-team="' + r.roster_id + '">' +
-          '<span class="lg-rank">' + r.rank + "</span>" + av(r.avatar, r.name) + '<div class="lg-who"><b class="lg-name">' + esc(r.name) + "</b>" + youTag(r.roster_id) +
-          '<span class="lg-sub">' + (tags || "No big strengths or gaps") + '</span></div><div class="lg-rec"><b>' + esc(r.record) + '</b><span class="lg-go">›</span></div></button>';
-      }).join("") + "</div>" + note(t.note);
-    }
+    var t = d.teams, p = d.power;
+    var byId = {};
+    (t && t.available ? t.rows : []).forEach(function (r) { byId[r.roster_id] = r; });
+    var sel = LG.team != null ? byId[LG.team] : null;
+    if (sel) return teamView(d, sel);
+    if (!p || !p.available) return empty((p && p.reason) || (t && t.reason));
+    var top = Math.max.apply(null, p.rows.map(function (r) { return r.score || 0; })) || 1;
+    return answer(powerAnswer(d)) + '<div class="lg-list">' + p.rows.map(function (r, i) {
+      var mv = r.move, k = byId[r.roster_id];
+      var arrow = !p.has_movement || !mv ? "" : mv > 0 ? '<span class="lg-move up" title="Up from last week">▲ ' + mv + "</span>" : '<span class="lg-move down" title="Down from last week">▼ ' + Math.abs(mv) + "</span>";
+      var pips = (r.form || "").split("").map(function (c) { return '<i class="lg-pip ' + c + '"></i>'; }).join("");
+      var tags = !k ? "" : k.strong.map(function (x) { return '<em class="lg-chip in">' + esc(x) + " strong</em>"; }).concat(k.weak.map(function (x) { return '<em class="lg-chip out">' + esc(x) + " thin</em>"; })).join("");
+      var inner = '<span class="lg-rank big">' + r.rank + "</span>" + av(r.avatar, r.name) +
+        '<div class="lg-who"><b class="lg-name">' + esc(r.name) + "</b>" + youTag(r.roster_id) + arrow +
+        '<span class="lg-bar"><i style="--w:' + Math.max(4, Math.round((r.score || 0) / top * 100)) + '%"></i></span>' +
+        '<span class="lg-sub">' + esc(r.record) + (pips ? ' <span class="lg-pips" title="Last ' + r.form.length + ' results, newest last">' + pips + "</span>" : "") + " <span class=\"lg-keep\">lineup " + d1(r.strength) + " · scores " + d1(r.pf_pg) + "</span></span>" +
+        (tags ? '<span class="lg-traits">' + tags + "</span>" : "") + "</div>" +
+        '<div class="lg-rec"><b>' + count(r.score, 0) + '</b><span class="lg-tags"><em class="lg-sub-tag">power</em></span></div>';
+      var cls = "lg-row " + (me(r.roster_id) ? "me " : "");
+      return k ? '<button class="' + cls + 'lg-tap" style="--i:' + i + '" data-team="' + r.roster_id + '">' + inner + '<span class="lg-go" aria-hidden="true">›</span></button>' : '<div class="' + cls + '" style="--i:' + i + '">' + inner + "</div>";
+    }).join("") + "</div>" + note("Lineup is the best legal lineup's projected points a game; scores is points a game so far. " + (p.note || ""));
+  }
+
+  function teamView(d, sel) {
+    var t = d.teams, pow = ((d.power || {}).rows || []).filter(function (r) { return r.roster_id === sel.roster_id; })[0];
     var maxPts = Math.max.apply(null, ["QB", "RB", "WR", "TE"].map(function (k) { var g = sel.groups[k]; return Math.max(g.pts || 0, g.avg || 0); })) || 1;
     var groups = ["QB", "RB", "WR", "TE"].map(function (k, i) {
       var g = sel.groups[k];
@@ -142,27 +232,27 @@
         '<span class="lg-grp-n">' + d1(g.pts) + '</span><em class="lg-grp-d">' + (g.delta_pct == null ? "—" : (g.delta_pct > 0 ? "+" : g.delta_pct < 0 ? "−" : "") + Math.abs(g.delta_pct) + "%") + "</em></div>";
     }).join("");
     var player = function (c) {
-      return '<li class="lg-pl">' + (c.slot ? '<span class="lg-slotname">' + esc(c.slot.replace("SUPER_FLEX", "SFLX").replace("FLEX", "FLX")) + "</span>" : "") +
+      return '<li class="lg-pl">' + (c.slot ? '<span class="lg-slotname">' + esc(slotLabel({ slot: c.slot })) + "</span>" : "") +
         '<span class="lg-pl-name"><b>' + esc(c.name) + "</b><small>" + esc([c.position, c.team].filter(Boolean).join(" · ")) + (c.injury ? ' · <span class="lg-inj">' + esc(c.injury) + "</span>" : "") + "</small></span>" +
         '<span class="lg-pl-proj">' + (c.proj == null ? "—" : d1(c.proj)) + "<small>proj</small></span></li>";
     };
-    var shown = LG.bench[sel.roster_id] ? sel.bench : sel.bench.slice(0, 8);
-    return '<button class="lg-back" data-back="1">‹ All teams</button><div class="lg-team-head">' + av(sel.avatar, sel.name, "lg") + '<div><h2>' + esc(sel.name) + " " + youTag(sel.roster_id) + "</h2><p>" + esc(sel.record) + " · #" + sel.rank + " in the standings</p></div></div>" +
+    return '<button class="lg-back" data-back="1">‹ All teams</button><div class="lg-team-head">' + av(sel.avatar, sel.name, "lg") + '<div><h2>' + esc(sel.name) + " " + youTag(sel.roster_id) + "</h2><p>" + esc(sel.record) + " · " + ord(sel.rank) + " in the standings" + (pow && pow.rank ? " · " + ord(pow.rank) + " in power" : "") + "</p></div></div>" +
       '<div class="lg-sec-title">Strengths and weak spots <small>best players vs league average</small></div><div class="lg-groups">' + groups + "</div>" +
       (sel.strong.length || sel.weak.length ? '<p class="lg-verdict">' + (sel.strong.length ? "Strong at " + esc(sel.strong.join(", ")) + ". " : "") + (sel.weak.length ? "Thin at " + esc(sel.weak.join(", ")) + "." : "") + "</p>" : "") +
       (sel.starters.length ? '<div class="lg-sec-title">Starters</div><ul class="lg-plist">' + sel.starters.map(player).join("") + "</ul>" : "") +
-      '<div class="lg-sec-title">' + (sel.starters.length ? "Bench" : "Roster, best first") + "</div><ul class=\"lg-plist\">" + shown.map(player).join("") + "</ul>" +
-      (sel.bench.length > 8 && !LG.bench[sel.roster_id] ? '<button class="lg-more" data-bench="' + sel.roster_id + '">Show all ' + sel.bench.length + "</button>" : "") +
+      '<div class="lg-sec-title">' + (sel.starters.length ? "Bench" : "Roster, best first") + "</div><ul class=\"lg-plist\">" + sel.bench.map(player).join("") + "</ul>" +
       (sel.injured_reserve.length ? '<div class="lg-sec-title">Injured reserve</div><ul class="lg-plist">' + sel.injured_reserve.map(player).join("") + "</ul>" : "") + note(t.note);
   }
 
   function nameList(items) { return items.length ? items.map(function (i) { return "<b>" + esc(i.name) + "</b>"; }).join(", ") : "<em>nothing</em>"; }
 
   function activityView(d) {
-    var a = d.activity;
-    if (!a || !a.available) return empty(a && a.reason);
+    var a = d.activity, h = d.hindsight, graded = h && h.available && h.trades.length;
+    if ((!a || !a.available) && !graded) return empty(a && a.reason);
     var items = a.items.filter(function (x) { return LG.feed === "all" || (LG.feed === "trades" ? x.kind === "trade" : x.kind === "move"); });
-    var pills = [["all", "All"], ["trades", "Trades"], ["moves", "Adds & drops"]].map(function (p) { return '<button class="lg-pill ' + (LG.feed === p[0] ? "on" : "") + '" data-feed="' + p[0] + '">' + p[1] + "</button>"; }).join("");
+    var pills = [["all", "All"], ["trades", "Trades"], ["moves", "Adds & drops"], ["graded", "Who won each trade"]].map(function (p) { return '<button class="lg-pill ' + (LG.feed === p[0] ? "on" : "") + '" data-feed="' + p[0] + '">' + p[1] + "</button>"; }).join("");
+    var top = answer(activityAnswer(d)) + '<div class="lg-pills">' + pills + "</div>";
+    if (LG.feed === "graded") return top + lookbackView(d);
     var cards = items.map(function (x, i) {
       if (x.kind === "trade") {
         return '<article class="lg-card lg-reveal" style="--i:' + (i % 8) + '"><header><span class="lg-kind trade">TRADE</span><span class="lg-wk">' + weekText(x.week) + "</span></header><div class=\"lg-sides\">" +
@@ -176,12 +266,56 @@
         (x.added.length ? '<p><span class="lg-get">adds</span> ' + x.added.map(function (p) { return "<b>" + esc(p.name) + "</b> <small>" + esc(p.position || "") + (p.proj != null ? " · " + d1(p.proj) + " proj" : "") + "</small>"; }).join(", ") + "</p>" : "") +
         (x.dropped.length ? '<p><span class="lg-give">drops</span> ' + x.dropped.map(function (p) { return "<b>" + esc(p.name) + "</b> <small>" + esc(p.position || "") + "</small>"; }).join(", ") + "</p>" : "") + "</div></article>";
     }).join("");
-    return '<div class="lg-pills">' + pills + "</div>" + (cards || empty("Nothing of that kind yet.")) + note(a.note);
+    return top + (cards || empty("Nothing of that kind yet.")) + note(a.note);
+  }
+
+  // This week's games. Projections come from My Team's own payload (GET /api/myteam), fetched when this view opens; a
+  // total there is real points for anyone who has finished plus the projection of everyone else, so it is never called a projection.
+  function gamesHtml(d) {
+    var g = LG.games, st = d.stakes, seat = {};
+    ((d.standings || {}).rows || []).forEach(function (r) { seat[r.roster_id] = r; });
+    var list = g && g.league_matchups && g.league_matchups.length ? g.league_matchups.map(function (m) { return { teams: m.teams }; })
+      : st ? st.games.map(function (p) { return { teams: p.map(function (id) { var r = seat[id] || {}; return { roster_id: id, team_name: r.name || "Team " + id, avatar_url: r.avatar }; }) }; }) : [];
+    if (!list.length) return g === false ? empty("Couldn't load this week's games. Tap refresh to try again.") : g ? empty("This week's matchups aren't set yet.") : '<div class="lg-loading" role="status"><i></i><i></i><i></i><span>Loading this week\'s games…</span></div>';
+    var wk = g ? g.nfl_week : st.week, stakes = st && st.week === wk, ko = g && wk > (g.regular_season_weeks || 99);
+    list.sort(function (a, b) { return mineIn(b) - mineIn(a); });
+    var rows = list.map(function (m, i) {
+      var t = m.teams, lead = t.length === 2 && num(t[0].total_proj) != null && num(t[1].total_proj) != null ? t[0].total_proj - t[1].total_proj : null;
+      return '<div class="lg-game lg-reveal' + (mineIn(m) ? " me" : "") + '" style="--i:' + i + '">' + t.map(function (x, k) {
+        var r = seat[x.roster_id] || {}, split = stakes && !r.clinch && r.if_win != null && r.if_lose != null;
+        return '<div class="lg-gs' + (lead != null && (k ? lead < 0 : lead > 0) ? " ahead" : "") + '">' + av(x.avatar_url || r.avatar, x.team_name, "sm") +
+          '<span class="lg-gs-t"><b>' + esc(x.team_name) + "</b>" + youTag(x.roster_id) + "<small>" + (r.wins != null ? rec(r) : "") +
+          (split && oddsText(r.if_win) === oddsText(r.if_lose) ? " · playoffs " + oddsText(r.if_win) + " either way" : split ? ' · playoffs: <span class="up">win ' + oddsText(r.if_win) + '</span>, <span class="down">lose ' + oddsText(r.if_lose) + "</span>" : r.clinch && stakes ? " · " + (r.clinch === "clinched" ? "already in" : "eliminated") : "") + "</small></span>" +
+          (num(x.total_proj) == null ? "" : '<span class="lg-gs-n">' + d1(x.total_proj) + "</span>") + "</div>";
+      }).join("") + "</div>";
+    }).join("");
+    return '<div class="lg-sec-title">Week ' + esc(wk) + (ko ? " playoffs" : "") + (g ? " <small>expected finals</small>" : "") + '</div><div class="lg-games">' + rows + "</div>" +
+      note(g ? "Expected finals are real points for players who are done plus projections for the rest." : "");
+  }
+  function mineIn(m) { return m.teams.some(function (t) { return me(t.roster_id); }) ? 1 : 0; }
+
+  function stakesHtml(d) {
+    var g = LG.games, s = d.stakes && (!g || g.nfl_week === d.stakes.week) ? stakesAnswer(d) : null;
+    if (s && s.win) {
+      return '<div class="lg-answer lg-stakes"><div class="lg-answer-t"><b>' + esc(s.head) + "</b><p>" + (s.swing >= 15 ? "A big one: " + s.swing + " points of playoff odds ride on it." : s.swing >= 5 ? s.swing + " points of playoff odds ride on it." : "It barely moves your playoff odds.") +
+        '</p></div><div class="lg-split"><span class="w"><small>Win</small><b>' + esc(s.win) + '</b></span><span class="l"><small>Lose</small><b>' + esc(s.lose) + "</b></span></div></div>";
+    }
+    if (s) return answer(s);
+    if (g && g.opponent && g.win_prob != null) {
+      var p = Math.round(g.win_prob * 100), ko = g.nfl_week > (g.regular_season_weeks || 99);
+      if (g.win_prob > 0 && g.win_prob < 1) p = Math.min(99, Math.max(1, p));
+      return '<div class="lg-answer"><div class="lg-answer-big"><b>' + p + "%</b><small>to win</small></div><div class=\"lg-answer-t\"><b>You vs " + esc(g.opponent.team_name) + "</b><p>" + "Week " + esc(g.nfl_week) + (ko ? ", in the playoff weeks." : ".") + "</p></div></div>";
+    }
+    return "";
   }
 
   function weekView(d) {
+    return stakesHtml(d) + gamesHtml(d) + '<div id="lg-recap">' + recapView(d) + "</div>";
+  }
+
+  function recapView(d) {
     var r = d.recap;
-    if (!r || !r.available) return empty(r && r.reason);
+    if (!r || !r.available) return '<div class="lg-sec-title">Last week</div>' + empty(r && r.reason);
     var wk = LG.week != null && r.weeks.indexOf(LG.week) >= 0 ? LG.week : r.latest;
     var rc = r.by_week[String(wk)], i = r.weeks.indexOf(wk);
     var tile = function (cls, label, big, sub, k) {
@@ -235,8 +369,8 @@
     return '<nav class="lg-tabs" role="tablist" aria-label="My League sections">' + VIEWS.map(function (v) { return '<button role="tab" class="lg-tab ' + (LG.view === v[0] ? "on" : "") + '" aria-selected="' + (LG.view === v[0]) + '" data-view="' + v[0] + '">' + v[1] + "</button>"; }).join("") + "</nav>";
   }
   function body(d) {
-    if (!d.started) return empty("This league hasn't started yet. Standings, power rankings and the recap fill in once week 1 is scored.");
-    return ({ standings: standingsView, playoffs: playoffsView, power: powerView, teams: teamsView, activity: activityView, week: weekView, lookback: lookbackView }[LG.view] || standingsView)(d);
+    if (!d.started && LG.view !== "week") return empty("This league hasn't started yet. Standings, power rankings and the recap fill in once week 1 is scored.");
+    return ({ standings: standingsView, teams: teamsView, activity: activityView, week: weekView }[LG.view] || standingsView)(d);
   }
 
   function render() {
@@ -245,10 +379,45 @@
     if (LG.loading && !LG.data) { r.innerHTML = '<div class="lg-loading" role="status"><i></i><i></i><i></i><span>Loading your league…</span></div>'; return; }
     if (LG.error && !LG.data) { r.innerHTML = '<div class="empty" role="alert"><div>' + esc(LG.error) + '</div><button type="button" class="pill err-retry-btn" id="lg-retry">Try again</button></div>'; return; }
     if (!LG.data) return;
+    if (LG.view === "week") loadGames();
+    var focused = document.activeElement && r.contains(document.activeElement) && document.activeElement.dataset.view;
     r.innerHTML = head(LG.data) + tabs() + '<div class="lg-view" id="lg-view" data-v="' + LG.view + '">' + body(LG.data) + "</div>";
-    var on = r.querySelector(".lg-tab.on"), nav = r.querySelector(".lg-tabs");
-    if (on && nav) nav.scrollLeft = Math.max(0, on.offsetLeft - (nav.clientWidth - on.offsetWidth) / 2);
+    if (focused) { var tab = r.querySelector('.lg-tab[data-view="' + LG.view + '"]'); if (tab) tab.focus({ preventScroll: true }); }
     animate(r);
+    if (LG.view === "standings") realBracket();
+    if (LG.jump) {
+      var to = document.getElementById(LG.jump);
+      LG.jump = null;
+      if (to) requestAnimationFrame(function () { to.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" }); });
+    }
+  }
+
+  // Once the playoffs are set, the league's real bracket (bracket.js) replaces the "as it stands" one.
+  function realBracket() {
+    var slot = document.getElementById("lg-real-bracket"), p = LG.data.playoffs;
+    if (!slot || !p || p.weeks_left !== 0 || LG.data.platform === "espn" || !window.PlayoffBracket || !PlayoffBracket.entry) return;
+    PlayoffBracket.entry(slot, key(), function () { var s = document.getElementById("lg-seeds"); if (s) s.hidden = true; });
+  }
+
+  // My Team's payload for this week's games: null while loading, false when it could not be read.
+  function loadGames() {
+    if (LG.gamesKey === key() && (LG.games || LG.gamesBusy)) return;
+    var k = key(), qs = typeof scoringQS === "function" ? scoringQS().replace(/^&/, "") : "";
+    LG.gamesKey = k; LG.games = null; LG.gamesBusy = true;
+    api("/api/myteam" + (qs ? "?" + qs : "")).then(function (x) { return x; }, function () { return false; }).then(function (x) {
+      if (k !== LG.gamesKey) return;
+      LG.games = x; LG.gamesBusy = false;
+      if (LG.view === "week" && LG.data) render();
+      if (x === false) LG.gamesKey = null;      // the next visit tries again
+    });
+  }
+
+  // Opens one view by name; the seven older section names still land in the right place.
+  function open(name) {
+    var to = resolve(name);
+    LG.view = to.view; LG.team = null; LG.jump = to.jump;
+    if (to.feed) LG.feed = to.feed;
+    if (state.tab === "league" && LG.data) render(); else switchTab("league");
   }
 
   // Count-ups and grade reveals start when a card first scrolls into view (all at once if there is no IntersectionObserver or motion is reduced).
@@ -278,6 +447,7 @@
   function key() { var t = typeof activeTeam === "function" ? activeTeam() : null; return t ? t.league_id + ":" + t.platform : null; }
 
   async function fetchData(refresh) {
+    if (refresh || LG.gamesKey !== key()) { LG.games = null; LG.gamesKey = null; LG.gamesBusy = false; }
     LG.loading = true; LG.error = null;
     if (!LG.data) render();
     try {
@@ -289,17 +459,23 @@
   }
 
   function gate() {
-    root().innerHTML = '<div class="gate-card"><div class="gate-icon">⬢</div><div class="gate-title">Sync your league to see it here</div><div class="gate-sub">' + (state.user ? "Connect your Sleeper or ESPN league in Settings." : "Sign in, then connect your Sleeper or ESPN league.") +
-      '</div><button class="primary-btn" id="lg-gate-btn">' + (state.user ? "Go to Settings" : "Sign in") + "</button></div>";
+    root().innerHTML = '<div class="gate-card"><div class="gate-icon">⬢</div><div class="gate-title">Sync your league to see it here</div><div class="gate-sub">' + (state.user ? "Type your Sleeper username and pick your team. We only read your league." : "Sign in, then connect your Sleeper or ESPN league.") +
+      '</div><button class="primary-btn" id="lg-gate-btn">' + gateButtonLabel() + "</button></div>";
     var b = document.getElementById("lg-gate-btn");
-    if (b) b.onclick = function () { switchTab("settings"); };
+    if (b) b.onclick = function () { if (state.user) goToLeagueConnect(); else switchTab("settings"); };
   }
 
+  var asked = false;
   window.loadLeagueTab = function () {
     var r = root();
     if (!r) return;
+    if (!asked) {                              // ?tab=league&view=... once, on the first open
+      asked = true;
+      var want = new URLSearchParams(window.location.search).get("view");
+      if (want) { var to = resolve(want); LG.view = to.view; LG.jump = to.jump; if (to.feed) LG.feed = to.feed; }
+    }
     if (!state.user || !(typeof activeTeam === "function" && activeTeam())) { gate(); return; }
-    if (LG.data && LG.leagueKey === key()) { render(); fetchData(false); return; }   // show what we have, quietly refresh behind it
+    if (LG.data && LG.leagueKey === key()) { LG.games = null; LG.gamesKey = null; LG.gamesBusy = false; render(); fetchData(false); return; }   // show what we have, quietly refresh behind it
     LG.data = null; LG.team = null; LG.week = null;
     fetchData(false);
   };
@@ -309,10 +485,9 @@
     if (!r || !r.contains(e.target)) return;
     var t = e.target.closest("button");
     if (!t) return;
-    if (t.dataset.view) { LG.view = t.dataset.view; if (LG.view !== "teams") LG.team = null; render(); return; }
+    if (t.dataset.view) { LG.view = t.dataset.view; LG.team = null; render(); return; }
     if (t.dataset.team) { LG.team = Number(t.dataset.team); LG.view = "teams"; render(); window.scrollTo({ top: 0, behavior: reduced() ? "auto" : "smooth" }); return; }
     if (t.dataset.back) { LG.team = null; render(); return; }
-    if (t.dataset.bench) { LG.bench[t.dataset.bench] = true; render(); return; }
     if (t.dataset.feed) { LG.feed = t.dataset.feed; render(); return; }
     if (t.dataset.week) { LG.week = Number(t.dataset.week); render(); return; }
     if (t.id === "lg-refresh") { fetchData(true); return; }
@@ -328,5 +503,6 @@
     }
   }, true);
 
-  window.LeagueTab = { gradeClass: gradeClass, initials: initials, roundName: roundName, sgn: sgn };
+  window.LeagueTab = { gradeClass: gradeClass, initials: initials, roundName: roundName, sgn: sgn, open: open, resolve: resolve, oddsText: oddsText,
+    playoffAnswer: playoffAnswer, powerAnswer: powerAnswer, activityAnswer: activityAnswer, stakesAnswer: stakesAnswer };
 })();

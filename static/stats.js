@@ -56,12 +56,50 @@ function stNum(v, fmt) {
 }
 const stSigned = (v, d = 2) => (v == null ? "—" : `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(d)}`);
 const stPct = (v, d = 0) => (v == null ? "—" : `${(v * 100).toFixed(d)}%`);
-const stImg = (url, cls, alt = "") => (url
-  ? `<img class="${cls}" src="${esc(url)}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer" data-fb-invisible="1">`
-  : `<span class="${cls} st-img-empty"></span>`);
+// ESPN team logos are 500px originals (~50 KB each); ESPN's own resizer serves the ~28px logo at 96px (~4 KB).
+const stSized = (url) => {
+  const m = /^https:\/\/a\.espncdn\.com(\/i\/teamlogos\/[^?#]+)$/.exec(url || "");
+  return m ? `https://a.espncdn.com/combiner/i?img=${m[1].replace(/\/500\/(nyg|lar)\.png$/, "/500-dark/$1.png")}&w=96&h=96` : url;
+};
+// Every image goes through the app's proxyImg (cached, same-origin; NFL headshots resized to 200px). It returns an escaped URL.
+const stImg = (url, cls, alt = "") => {
+  const src = url ? proxyImg(stSized(url)) : "";
+  return src
+    ? `<img class="${cls}" src="${src}" alt="${esc(alt)}" loading="lazy" referrerpolicy="no-referrer" data-fb-invisible="1">`
+    : `<span class="${cls} st-img-empty"></span>`;
+};
 const stLogo = (abbr, cls = "st-logo") => stImg(ST.logos[abbr], cls, abbr);
 const stSpin = (msg) => `<div class="st-loading" role="status">${esc(msg || "Loading real NFL data…")}</div>`;
-const stErr = (e) => `<div class="st-error" role="alert">${esc(e && e.status === 503 ? "Stats are warming up. Give it a minute and reopen this tab." : (e && e.message) || "Could not load stats.")}</div>`;
+const stErr = (e, url) => `<div class="st-error" role="alert">${esc(e && e.status === 503 ? "Stats are warming up. Give it a minute, then try again." : (e && e.message) || "Could not load stats.")}
+  <button type="button" class="st-ghost" data-st-retry="${esc(url || "")}">Try again</button></div>`;
+// One delegated listener: retry buttons, and player rows / cards (data-pid) opening the existing player card.
+document.addEventListener("click", (ev) => {
+  const root = stRoot();
+  if (!root || !root.contains(ev.target)) return;
+  const retry = ev.target.closest("[data-st-retry]");
+  if (retry) { delete ST.cache[retry.dataset.stRetry]; stRender(); return; }
+  const row = ev.target.closest("[data-pid]");
+  if (row && row.dataset.pid) openPlayerModal(row.dataset.pid);
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Enter" || !ev.target.matches || !ev.target.matches("#stats-root [data-pid]")) return;
+  openPlayerModal(ev.target.dataset.pid);
+});
+// Fade on the right edge of a wide table while more columns sit off-screen.
+function stHint(table) {
+  const sc = table.closest(".st-scroll");
+  const wrap = sc && sc.parentElement;
+  if (!wrap) return;
+  const upd = () => wrap.classList.toggle("st-more", sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 4);
+  if (!sc._stHint) { sc._stHint = true; sc.addEventListener("scroll", upd, { passive: true }); window.addEventListener("resize", upd); }
+  upd();
+}
+// "What do these mean?": the column tips, so no abbreviation is explained only by hover.
+function stGlossary(cols) {
+  const items = cols.filter((c) => c.tip).map((c) => `<li><b>${esc(c.label)}:</b> ${esc(c.tip)}</li>`);
+  return items.length ? `<details class="st-how st-gloss"><summary>What do these mean?</summary><ul>${items.join("")}</ul></details>` : "";
+}
+const stStandIn = (show) => (show ? `<p class="st-foot">* = stand-in measure: the real figure is not published for free, so a close substitute is shown. "What do these mean?" above explains each one.</p>` : "");
 const stMeta = (d) => `Season ${esc(d.season)} · through Week ${esc(d.through_week)}`;
 
 async function stLoadLogos() {
@@ -131,7 +169,7 @@ function stHub(host) {
     <p class="st-foot">Everything here is computed from free public nflverse data. Metrics marked * are stand-ins where the real measure is not published for free; the deep dives explain each one.</p>`;
   host.querySelectorAll(".st-card[data-go]").forEach((card) => {
     card.addEventListener("click", (ev) => {
-      if (ev.target.closest("[data-hubpos]")) return;
+      if (ev.target.closest("[data-hubpos],[data-pid]")) return;
       stGo(card.dataset.go);
     });
   });
@@ -163,7 +201,7 @@ async function stHubTeams(host) {
     const top = withNet.slice(0, 3), bottom = withNet.slice(-3).reverse();
     body.innerHTML = `<div class="st-twocol"><div><div class="st-sub">Top 3 · Net EPA/play</div><ol class="st-list">${top.map((t, i) => row(t, i + 1)).join("")}</ol></div>
       <div><div class="st-sub">Bottom 3</div><ol class="st-list">${bottom.map((t, i) => row(t, withNet.length - i)).join("")}</ol></div></div>`;
-  } catch (e) { body.innerHTML = stErr(e); }
+  } catch (e) { body.innerHTML = stErr(e, "/api/v1/stats/teams"); }
 }
 
 async function stHubPlayers(host) {
@@ -171,8 +209,9 @@ async function stHubPlayers(host) {
   const m = ST_HUB_METRIC[ST.hubPos];
   const pos = ST.hubPos;
   body.innerHTML = stSpin();
+  const hubUrl = `/api/v1/stats/players?position=${pos}&sort_by=${m.key}&min_snaps=${m.min}&limit=15`;
   try {
-    const d = await stFetch(`/api/v1/stats/players?position=${pos}&sort_by=${m.key}&min_snaps=${m.min}&limit=15`);
+    const d = await stFetch(hubUrl);
     if (ST.hubPos !== pos) return;       // user switched tabs while this was loading
     // A two-game hot start should not top a season leaderboard: require ~40% of the games played so far.
     const minGames = Math.max(3, Math.ceil(d.through_week * 0.4));
@@ -180,10 +219,10 @@ async function stHubPlayers(host) {
     const snaps = d.players.some((p) => p.snap_pct != null);
     body.innerHTML = `<div class="st-sub">${esc(pos)} leaders · ${esc(m.label)} · ${snaps ? `min ${m.min}% snaps, ` : ""}${minGames}+ games</div><ol class="st-list">${leaders.map((p, i) => {
       const spec = d.columns.find((c) => c.key === m.sub) || {};
-      return `<li><span class="st-rk">${i + 1}</span>${stImg(p.headshot, "st-face", p.name)}<span class="st-nm">${esc(p.name)}<small>${esc(p.team)} · ${esc(m.subLabel)} ${esc(stNum(p.values[m.sub], spec.fmt))}</small></span>
+      return `<li${p.id ? ` data-pid="${esc(p.id)}" tabindex="0"` : ""}><span class="st-rk">${i + 1}</span>${stImg(p.headshot, "st-face", p.name)}<span class="st-nm"><span>${esc(p.name)}${teamTagHtml(p.team)}</span><small>${esc(m.subLabel)} ${esc(stNum(p.values[m.sub], spec.fmt))}</small></span>
         <b class="st-cyan">${esc(stNum(p.values[m.key], (d.columns.find((c) => c.key === m.key) || {}).fmt))}</b></li>`;
     }).join("") || "<li class='st-muted'>No qualifying players yet.</li>"}</ol>`;
-  } catch (e) { body.innerHTML = stErr(e); }
+  } catch (e) { body.innerHTML = stErr(e, hubUrl); }
 }
 
 function stDelta(delta) {
@@ -202,12 +241,12 @@ async function stHubAwards(host) {
       return c ? `<div class="st-spot"><span class="st-eyebrow">${code} leader</span><b>${esc(c.name)}</b><small>${esc(c.team)} · ${stPct(c.probability, 0)} ${stDelta(c.delta)}</small></div>` : "";
     };
     body.innerHTML = `<div class="st-sub">MVP front-runners · model win share</div>
-      <ol class="st-list">${mvp.map((c, i) => `<li><span class="st-rk">${i + 1}</span>${stImg(c.headshot, "st-face", c.name)}
+      <ol class="st-list">${mvp.map((c, i) => `<li${c.id ? ` data-pid="${esc(c.id)}" tabindex="0"` : ""}><span class="st-rk">${i + 1}</span>${stImg(c.headshot, "st-face", c.name)}
         <span class="st-nm">${esc(c.name)}<small>${esc(c.team)} · ${esc(c.position)} ${stDelta(c.delta)}</small></span>
         <span class="st-bar emerald"><i style="--w:${Math.min(100, c.probability * 100 * 3)}%"></i></span><b class="st-emerald">${stPct(c.probability, 0)}</b></li>`).join("")}</ol>
       <div class="st-spots">${spot("OROY")}${spot("DPOY")}</div>
       <p class="st-note">Model share, not a forecast. ${ST_BACKTEST}</p>`;
-  } catch (e) { body.innerHTML = stErr(e); }
+  } catch (e) { body.innerHTML = stErr(e, "/api/v1/stats/awards"); }
 }
 
 // -------------------------------------------------------------- teams ----
@@ -239,19 +278,22 @@ async function stTeams(host) {
   host.innerHTML = stBack("Team Stats", "Loading…") + stSpin();
   stWireBack(host);
   let d;
-  try { d = await stFetch("/api/v1/stats/teams"); } catch (e) { host.innerHTML = stBack("Team Stats", "") + stErr(e); stWireBack(host); return; }
+  try { d = await stFetch("/api/v1/stats/teams"); } catch (e) { host.innerHTML = stBack("Team Stats", "") + stErr(e, "/api/v1/stats/teams"); stWireBack(host); return; }
   d.teams.forEach((x) => { ST.logos[x.team] = x.logo; });
   const f = ST.teams;
+  const teamCols = stTeamColumns(d).flatMap((g) => g[1]);
   const divisions = [...new Set(d.teams.map((t) => t.division).filter(Boolean))].sort();
   host.innerHTML = `${stBack("Team Stats", `${stMeta(d)} · EPA splits, line and defense units`)}${stOmitted(d)}
+    ${stGlossary(teamCols.map(([, label, , tip]) => ({ label, tip })))}
     <div class="st-filters">
       <input type="search" id="st-t-q" placeholder="Search team" value="${esc(f.q)}" aria-label="Search team">
       <div class="st-seg" role="group" aria-label="Conference">${["ALL", "AFC", "NFC"].map((c) => `<button type="button" data-conf="${c}" class="${f.conf === c ? "on" : ""}">${c === "ALL" ? "All" : c}</button>`).join("")}</div>
       <select id="st-t-div" aria-label="Division"><option value="ALL">All divisions</option>${divisions.map((x) => `<option ${x === f.division ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
-      <select id="st-t-sort" aria-label="Sort by">${ST_TEAM_SORTS.map(([k, l]) => `<option value="${k}" ${k === f.sort ? "selected" : ""}>Sort: ${esc(l)}</option>`).join("")}</select>
-      <button type="button" id="st-t-dir" class="st-ghost" aria-label="Reverse order">${f.dir === "desc" ? "High → low" : "Low → high"}</button>
+      <div class="st-pair"><select id="st-t-sort" aria-label="Sort by">${ST_TEAM_SORTS.map(([k, l]) => `<option value="${k}" ${k === f.sort ? "selected" : ""}>Sort: ${esc(l)}</option>`).join("")}</select>
+      <button type="button" id="st-t-dir" class="st-ghost" aria-label="Reverse order">${f.dir === "desc" ? "High → low" : "Low → high"}</button></div>
     </div>
-    <div class="st-scroll"><table class="st-table" id="st-t-table"></table></div>
+    <div class="st-scrollwrap"><div class="st-scroll"><table class="st-table" id="st-t-table"></table></div></div>
+    ${stStandIn(teamCols.some((c) => /\*/.test(c[1])))}
     <details class="st-how"><summary>How these are calculated (and what is a stand-in)</summary>
       <ul>
         <li><b>EPA/play, success rate, dropback and rush splits:</b> from play-by-play; success = a play with positive EPA. Defensive numbers are what the defense allows, so lower is better.</li>
@@ -332,6 +374,7 @@ function stDrawTeams(table, d) {
       ${cols.map(([, , cell]) => `<td>${cell(t)}</td>`).join("")}
     </tr>`).join("") || `<tr><td colspan="${cols.length + 1}" class="st-muted">No teams match.</td></tr>`}</tbody>`;
   table.querySelectorAll("button[data-team]").forEach((b) => b.addEventListener("click", () => stDrawer(d, b.dataset.team, b)));
+  stHint(table);
 }
 
 function stRecord(t) {
@@ -368,22 +411,24 @@ async function stPlayers(host) {
   host.innerHTML = stBack("Player Stats", "Loading…") + stSpin();
   stWireBack(host);
   let d;
+  const url = `/api/v1/stats/players?position=${f.pos}&min_snaps=${f.pos === "K" ? 0 : f.min}&limit=300`;
   try {
     await stLoadLogos();
-    d = await stFetch(`/api/v1/stats/players?position=${f.pos}&min_snaps=${f.pos === "K" ? 0 : f.min}&limit=300${""}`);
-  } catch (e) { host.innerHTML = stBack("Player Stats", "") + stErr(e); stWireBack(host); return; }
+    d = await stFetch(url);
+  } catch (e) { host.innerHTML = stBack("Player Stats", "") + stErr(e, url); stWireBack(host); return; }
   const cols = d.columns.filter((c) => c.view === f.mode);
   if (!f.sort || !d.columns.some((c) => c.key === f.sort)) { f.sort = (d.columns.find((c) => c.view === "advanced") || d.columns[0]).key; f.dir = "desc"; }
   const proxies = d.columns.filter((c) => c.proxy && c.view === f.mode);
   const snaps = d.players.some((p) => p.snap_pct != null);
   host.innerHTML = `${stBack("Player Stats", `${stMeta(d)} · QB, RB, WR, TE and K`)}${stOmitted(d)}
+    ${stGlossary(cols)}
     <div class="st-filters">
       <div class="st-seg" role="group" aria-label="Position">${["ALL", "QB", "RB", "WR", "TE", "K"].map((p) => `<button type="button" data-stpos="${p}" class="${f.pos === p ? "on" : ""}">${p === "ALL" ? "All Skill" : p}</button>`).join("")}</div>
-      <select id="st-p-min" aria-label="Minimum snap rate" ${f.pos === "K" || !snaps ? "disabled" : ""}>${[[0, "Any snap rate"], [25, "Min 25% snaps"], [50, "Min 50% snaps"], [70, "Min 70% snaps"]].map(([v, l]) => `<option value="${v}" ${v === f.min ? "selected" : ""}>${l}</option>`).join("")}</select>
       <div class="st-seg" role="group" aria-label="Stat set"><button type="button" data-mode="standard" class="${f.mode === "standard" ? "on" : ""}">Standard Stats</button><button type="button" data-mode="advanced" class="${f.mode === "advanced" ? "on" : ""}">Lineup Lab Advanced</button></div>
-      <input type="search" id="st-p-q" placeholder="Search player or team" value="${esc(f.q)}" aria-label="Search player">
+      <div class="st-pair"><input type="search" id="st-p-q" placeholder="Search players" value="${esc(f.q)}" aria-label="Search players">
+      <select id="st-p-min" aria-label="Minimum snap rate" ${f.pos === "K" || !snaps ? "disabled" : ""}>${[[0, "Any snap rate"], [25, "Min 25% snaps"], [50, "Min 50% snaps"], [70, "Min 70% snaps"]].map(([v, l]) => `<option value="${v}" ${v === f.min ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     </div>
-    <div class="st-scroll tall"><table class="st-table st-ptable" id="st-p-table"></table></div>
+    <div class="st-scrollwrap"><div class="st-scroll tall"><table class="st-table st-ptable" id="st-p-table"></table></div></div>
     <p class="st-foot">${d.total > d.players.length ? `Top ${esc(d.players.length)} of ${esc(d.total)}` : esc(d.total)} players${f.pos === "K" || !snaps ? "" : ` at ${esc(f.min)}%+ snap share`}. Click a column to sort; click again to reverse.</p>
     ${proxies.length ? `<details class="st-how" open><summary>Metrics marked * are stand-ins</summary><ul>${proxies.map((c) => `<li><b>${esc(c.label)}:</b> ${esc(c.tip)}</li>`).join("")}</ul></details>` : ""}`;
   stWireBack(host);
@@ -408,14 +453,15 @@ function stDrawPlayers(table, d, cols) {
   });
   const head = (c) => `<th scope="col" aria-sort="${f.sort === c.key ? (f.dir === "desc" ? "descending" : "ascending") : "none"}" title="${esc(c.tip || c.label)}">
     <button type="button" data-sort="${esc(c.key)}">${esc(c.label)}${f.sort === c.key ? (f.dir === "desc" ? " ▼" : " ▲") : ""}</button></th>`;
-  table.innerHTML = `<thead><tr><th class="st-sticky" scope="col">Player</th>${d.position === "ALL" ? "<th>Pos</th>" : ""}<th>GP</th>${d.position === "K" || !d.players.some((p) => p.snap_pct != null) ? "" : head({ key: "snap_pct", label: "Snap %", tip: "Average share of team offensive snaps in games played" })}${cols.map(head).join("")}</tr></thead>
-    <tbody>${rows.map((p) => `<tr><td class="st-sticky"><span class="st-team">${stImg(p.headshot, "st-face", p.name)}<span><b>${esc(p.name)}</b><small>${esc(p.team)} · ${esc(p.position)}</small></span></span></td>
-      ${d.position === "ALL" ? `<td>${esc(p.position)}</td>` : ""}<td>${esc(p.games ?? "—")}</td>${d.position === "K" || !d.players.some((x) => x.snap_pct != null) ? "" : `<td>${esc(stNum(p.snap_pct, "pct"))}</td>`}
-      ${cols.map((c) => `<td class="${f.sort === c.key ? "st-sorted" : ""}">${esc(stNum(p.values[c.key], c.fmt))}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${cols.length + 4}" class="st-muted">No players match.</td></tr>`}</tbody>`;
+  table.innerHTML = `<thead><tr><th class="st-sticky" scope="col">Player</th>${d.position === "K" || !d.players.some((p) => p.snap_pct != null) ? "" : head({ key: "snap_pct", label: "Snap %", tip: "Average share of team offensive snaps in games played" })}${cols.map(head).join("")}</tr></thead>
+    <tbody>${rows.map((p) => `<tr${p.id ? ` data-pid="${esc(p.id)}" tabindex="0"` : ""}><td class="st-sticky"><span class="st-team">${stImg(p.headshot, "st-face", p.name)}<span><b>${esc(p.name)}${teamTagHtml(p.team)}</b><small>${esc(p.position)}${p.games != null ? ` · ${esc(p.games)} GP` : ""}</small></span></span></td>
+      ${d.position === "K" || !d.players.some((x) => x.snap_pct != null) ? "" : `<td>${esc(stNum(p.snap_pct, "pct"))}</td>`}
+      ${cols.map((c) => `<td class="${f.sort === c.key ? "st-sorted" : ""}">${esc(stNum(p.values[c.key], c.fmt))}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${cols.length + 2}" class="st-muted">No players match.</td></tr>`}</tbody>`;
   table.querySelectorAll("[data-sort]").forEach((b) => b.addEventListener("click", () => {
     if (f.sort === b.dataset.sort) f.dir = f.dir === "desc" ? "asc" : "desc"; else { f.sort = b.dataset.sort; f.dir = "desc"; }
     stDrawPlayers(table, d, cols);
   }));
+  stHint(table);
 }
 
 // ------------------------------------------------------------- awards ----
@@ -423,7 +469,7 @@ async function stAwards(host) {
   host.innerHTML = stBack("Award Races", "Loading…") + stSpin();
   stWireBack(host);
   let d;
-  try { await stLoadLogos(); d = await stFetch("/api/v1/stats/awards"); } catch (e) { host.innerHTML = stBack("Award Races", "") + stErr(e); stWireBack(host); return; }
+  try { await stLoadLogos(); d = await stFetch("/api/v1/stats/awards"); } catch (e) { host.innerHTML = stBack("Award Races", "") + stErr(e, "/api/v1/stats/awards"); stWireBack(host); return; }
   const codes = ST_AWARD_ORDER.filter((c) => d.awards[c]);
   if (!d.awards[ST.award]) ST.award = codes[0];
   host.innerHTML = `${stBack("Award Races", `${stMeta(d)} · model win share for all seven NFL Honors awards`)}
@@ -459,7 +505,7 @@ function stAwardBody(a, d) {
     return bits.join(" · ");
   };
   return `<p class="st-note">${esc(a.name)} · ${esc(a.pool)} candidates scored. Model share, not a forecast.</p>
-    <div class="st-podium">${a.candidates.map((c) => `<article class="st-cand${c.rank === 1 ? " lead" : ""}">
+    <div class="st-podium">${a.candidates.map((c) => `<article class="st-cand${c.rank === 1 ? " lead" : ""}"${c.id ? ` data-pid="${esc(c.id)}" tabindex="0"` : ""}>
       <div class="st-cand-head"><span class="st-place">${esc(c.rank)}</span>${stImg(c.headshot, "st-headshot", c.name)}
         <div><h3>${esc(c.name)}</h3><small>${stLogo(c.team, "st-logo sm")} ${esc(c.team)} · ${esc(c.position)}</small></div>
         <div class="st-prob"><b>${stPct(c.probability, 1)}</b><small>model share</small></div></div>

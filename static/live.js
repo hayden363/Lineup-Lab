@@ -205,28 +205,27 @@
   // fantasy points once the game is on or over. `mine` rows: {name, headshot, value, kind: "proj" | "pts", status}.
   function mineHtml(mine) {
     if (!mine || !mine.length) return "";
-    var show = mine.slice(0, 4), more = mine.length - show.length;
     var img = function (p) {
       var src = p.headshot ? (typeof proxyImg === "function" ? proxyImg(p.headshot) : p.headshot) : null;
       var fb = typeof initialsAvatarUri === "function" ? initialsAvatarUri(p.name) : "";
       return '<img class="sb-face" src="' + esc(src || fb) + '"' + (fb ? ' data-fb="' + esc(fb) + '"' : "") + ' alt="">';
     };
-    return '<div class="sb-mine" aria-label="Your players in this game">' + show.map(function (p) {
+    return '<div class="sb-mine" aria-label="Your players in this game">' + mine.map(function (p) {
       var st = p.status ? '<span class="sb-p-st">' + esc(String(p.status).toUpperCase()) + "</span>" : "";
       return '<div class="sb-p" title="' + esc(p.name) + '">' + img(p) + '<b data-kind="' + esc(p.kind) + '">' + d1(p.value) + "</b><small>" + (p.kind === "pts" ? "pts" : "proj") + "</small>" + st + "</div>";
-    }).join("") + (more > 0 ? '<div class="sb-more">+' + more + "</div>" : "") + "</div>";
+    }).join("") + "</div>";
   }
 
   function scorebugHtml(g, mineCount, flash, mine, fav) {
     var h = theme(g.home.abbr), a = theme(g.away.abbr), isFav = isFavGame(g, fav);
-    var cls = "sb-card" + (g.state === "in" ? " live" : g.state === "post" ? " final" : " pre") + (mineCount ? " has-mine" : "") + (mine && mine.length ? " with-mine" : "") + (isFav ? " sb-fav" : "");
+    var cls = "sb-card" + (g.state === "in" ? " live" : g.state === "post" ? " final" : " pre") + (mineCount ? " has-mine" : "") + (mine && mine.length ? " with-mine" : "") + (isFav ? " sb-fav" : "") + (g.state !== "in" && !isFav && !g.badge ? " no-top" : "");
     var row = function (t, side) {
       var mineSide = fav && key(t.abbr) === fav;
       return '<div class="sb-team' + (t.winner ? " win" : "") + (mineSide ? " fav" : "") + '">' + logo(t.abbr, "sb-logo") + '<span class="sb-abbr">' + esc(t.abbr) + "</span>" +
         (t.record ? '<span class="sb-rec">' + esc(t.record) + "</span>" : "") +
         '<span class="sb-score" data-side="' + side + '">' + (g.state === "pre" ? "" : t.score == null ? "–" : t.score) + "</span></div>";
     };
-    var sit = g.state === "in" && g.situation ? '<div class="sb-sit' + (g.situation.is_red_zone ? " rz" : "") + '">' + esc(g.situation.text || "") + (g.situation.is_red_zone ? " · RED ZONE" : "") + "</div>" : "";
+    var sit = g.state === "in" && g.situation ? '<div class="sb-sit' + (g.situation.is_red_zone ? " rz" : "") + '">' + [esc(g.situation.text || ""), g.situation.is_red_zone ? "RED ZONE" : ""].filter(Boolean).join(" · ") + "</div>" : "";
     var line = oddsLine(g.odds), cover = coverNote(g);
     var when = g.state === "pre" ? kickoffText(g) : statusLine(g);
     var top = '<div class="sb-top"><span class="sb-tl">' + (g.state === "in" ? '<span class="sb-live"><i></i>LIVE</span>' : "") + (isFav ? '<span class="sb-ribbon">\u2605 YOUR TEAM</span>' : "") + "</span>" + badgeHtml(g) + "</div>";
@@ -606,11 +605,12 @@
   // Box scores for the on-now and final games that have one of your players (finals are fetched once).
   async function loadBoxes() {
     var need = games.filter(function (g) { return mineCount(g) && (g.state === "in" || (g.state === "post" && !boxes[g.game_id])); });
-    if (!need.length) return;
+    if (!need.length) return false;
     var qs = typeof scoringQS === "function" ? scoringQS().replace(/^&/, "") : "";
     await Promise.all(need.map(async function (g) {
       try { boxes[g.game_id] = await api("/api/live-scores/" + encodeURIComponent(g.game_id) + (qs ? "?" + qs : "")); } catch (e) { /* the card keeps its placeholders */ }
     }));
+    return true;
   }
 
   // Score FX (static/live-fx.js): the game card holding the player who just scored pulses and shows the +X.X chip.
@@ -644,14 +644,15 @@
   function fxCall(name, arg) { try { if (window.ThemeFX) window.ThemeFX[name](arg); } catch (e) { /* the team strip is cosmetic */ } }
 
   async function loadRoster() {
-    if (typeof state === "undefined" || !state.user || Date.now() - rosterAt < 120000) return;
+    if (typeof state === "undefined" || !state.user || Date.now() - rosterAt < 120000) return false;
     rosterAt = Date.now();
     try {
       var d = await api("/api/myteam");
       roster = d.my_team.players || [];
       state.myTeamAbbrs = rosterTeamCounts(d.my_team);
       fxCall("setRoster", roster);
-    } catch (e) { /* no league connected: nothing is highlighted */ }
+      return true;
+    } catch (e) { return false; /* no league connected: nothing is highlighted */ }
   }
 
   function bounce(card, side) {
@@ -666,7 +667,6 @@
     if (!grid) return;
     if (!games.length && !quiet) grid.innerHTML = '<div class="lv-skel">' + '<div class="skel sb-skel"></div>'.repeat(6) + "</div>";
     try {
-      await loadRoster();
       var data = await api("/api/live-scores");
       var next = data.games || [];
       var changed = [];
@@ -678,8 +678,12 @@
       games = next;
       fxCall("setGames", games);
       updateNavDot();
-      await loadBoxes();
-      renderGrid(!quiet);
+      renderGrid(!quiet);                                  // the scoreboard paints as soon as the scores are in
+      // Roster highlights and box scores arrive after, and the grid is redrawn quietly (no entrance, no pulse reset).
+      // (the roster comes first: which games hold your players decides whose box scores are worth fetching)
+      loadRoster().then(function (r) { return loadBoxes().then(function (b) { return r || b; }); })
+        .then(function (more) { if (more && document.querySelector("#live-grid .sb-card")) renderGrid(false); })
+        .catch(function () { /* the scoreboard is already up */ });
       changed.forEach(function (id) {
         bounce(document.querySelector('.sb-card[data-game="' + id + '"]'), flashes[id]);
         setTimeout(function () { delete flashes[id]; var f = document.querySelector('.sb-card[data-game="' + id + '"] .sb-flash'); if (f) f.remove(); }, 1600);

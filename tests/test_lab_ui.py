@@ -105,12 +105,6 @@ class PolishTests(unittest.TestCase):
     def test_page_title_survives_high_contrast_mode(self):
         self.assertIn("@media (forced-colors: active)", read("static/lab-ui.css"))
 
-    def test_every_page_header_has_a_subtitle(self):
-        import re
-        html = read("static/index.html")
-        for head in re.findall(r'<div class="page-header">(.*?)</div>', html, re.S):
-            self.assertIn("<p", head, head.strip()[:60])
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -108,7 +108,7 @@ class FrontEnd(unittest.TestCase):
     def test_every_team_change_goes_through_one_function(self):
         sidebar = block(self.js, "function renderSidebarTeams()", "async function syncTeams(")
         settings = block(self.js, "function renderTeamsList()", "function renderScoringPills()")
-        gate = block(self.js, "function renderGateConnectLeague()", "\nasync function main()")
+        gate = block(self.js, "function renderGateConnectLeague(", "\nasync function main()")
         for part, calls in ((sidebar, 1), (settings, 3), (gate, 1)):
             self.assertEqual(part.count("await syncTeams("), calls)
             self.assertNotIn("state.teams =", part)
@@ -136,7 +136,7 @@ class FrontEnd(unittest.TestCase):
         self.assertIn("margin: auto", panel)
 
     def test_the_connect_step_guides_espn_and_links_out_to_both_apps(self):
-        gate = block(self.js, "function renderGateConnectLeague()", "\nasync function main()")
+        gate = block(self.js, "function renderGateConnectLeague(", "\nasync function main()")
         for part in ("Where's your league?", "Get this week's answers.", "League → Settings → Basic Settings",
                      "Make League Viewable to Public", 'href="https://sleeper.com/"',
                      'href="https://fantasy.espn.com/football/"', "Find my leagues", "Set it up in Settings"):
@@ -145,12 +145,35 @@ class FrontEnd(unittest.TestCase):
         self.assertNotIn('data-platform="yahoo"', gate)
 
     def test_the_selling_side_claims_only_what_the_app_does(self):
-        selling = block(self.js, "const GATE_FEATURES = [", "function renderGateConnectLeague()")
+        selling = block(self.js, "const GATE_FEATURES = [", "function renderGateConnectLeague(")
         self.assertIn('href="/play"', selling)
         self.assertNotIn("playoff", selling.lower())
         self.assertNotIn("odds", selling.lower())
         auth = block(self.js, "function renderGateAuth(mode)", "async function onGateAuthSuccess(")
         self.assertIn('classList.remove("connect-mode")', auth)
+
+    def test_gate_cards_open_the_connect_step_not_settings(self):
+        go = block(self.js, "function goToLeagueConnect()", "function goToSettingsConnect()")
+        self.assertIn("renderGateConnectLeague({ focus: true, back: state.tab })", go)
+        self.assertIn("!state.teams.length", go)               # a league already connected: Settings, as before
+        for btn in ("myteam", "startsit", "trade-analyzer", "draft"):
+            self.assertIn(f'$("#{btn}-gate-btn")?.addEventListener("click"', self.js)
+        self.assertIn("goToLeagueConnect()", read("static/league.js"))      # the My League gate too
+        label = block(self.js, "const gateButtonLabel", ";\n")
+        self.assertIn("Connect your league", label)
+        self.assertIn("Go to Settings", label)
+
+    def test_the_connect_step_can_send_people_back_and_takes_focus(self):
+        gate = block(self.js, "function renderGateConnectLeague(", "\nasync function main()")
+        self.assertIn("switchTab(opts.back || DEFAULT_TAB)", gate)
+        self.assertIn('$("#gate-connect-input").focus({ preventScroll: true })', gate)
+        # the ESPN private-league link must go to Settings, or it would reopen this step forever
+        self.assertIn("leaveGateFor(goToSettingsConnect)", gate)
+
+    def test_one_league_skips_the_league_picker(self):
+        look = block(self.js, "async function lookupLeague(", "const connectPlaceholder")
+        self.assertIn("snap.leagues.length === 1", look)
+        self.assertIn("raw: snap.leagues[0].league_id", look)
 
     def test_messages_show_above_the_sign_in_screen(self):
         toast = block(self.css, "#toast-root { position: fixed", "}")
@@ -162,7 +185,7 @@ class FrontEnd(unittest.TestCase):
         landing = read("static/landing.js")
         self.assertIn("const SIGNUP_URL='/?auth=signup'", landing)
         # the two door/hero "free" buttons, plus the hero's phone-visible "Sign up free" and "Connect your league" buttons
-        self.assertEqual(landing.count("href=${SIGNUP_URL}"), 4)
+        self.assertEqual(landing.count("href=${SIGNUP_URL}"), 5)
 
 
 if __name__ == "__main__":

@@ -82,6 +82,7 @@ from engine import lineup_advisor
 from engine import labs_choice
 from engine import game_center as game_center_layer
 from engine import ros_projection
+from engine import sample_league
 from engine import startsit_ai
 from engine import mail as mail_layer
 from engine import security
@@ -418,7 +419,10 @@ def signup(req: SignupRequest, request: Request, response: Response):
         user = db.create_user(req.username, req.email, req.password)
     except db.AuthError as e:
         raise HTTPException(400, str(e))
-    campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE), req.source)
+    if campaigns_layer.in_app(request.headers.get("user-agent")):
+        campaigns_layer.remember_source(user, None, campaigns_layer.APP_SOURCE)
+    else:
+        campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE), req.source)
     _set_session_cookie(request, response, db.create_session(user["id"]))
     return {**user, "verification_email": _send_verification(request, user)}
 
@@ -531,7 +535,8 @@ def auth_apple_native(req: AppleNativeRequest, request: Request, response: Respo
         print(f"[oauth] apple sign-in failed: {e}")
         raise HTTPException(400, "Sign in with Apple didn't work. Please try again.")
     _set_session_cookie(request, response, db.create_session(user["id"]))
-    if user.get("just_created"):
+    if user.get("just_created"):    # this route is only the iOS app's
+        campaigns_layer.remember_source(user, None, campaigns_layer.APP_SOURCE)
         background.add_task(_notify_welcome, security.public_base_url(request.base_url), user)
     return {"status": "ok", "created": bool(user.get("just_created"))}
 
@@ -563,7 +568,9 @@ def oauth_google_callback(request: Request, response: Response, background: Back
         print(f"[oauth] google sign-in failed: {e}")
         return RedirectResponse(url="/?oauth_error=1")
     session_token = db.create_session(user["id"])
-    if user.get("just_created") and not request.cookies.get(OAUTH_APP_COOKIE):    # web accounts only
+    if user.get("just_created") and request.cookies.get(OAUTH_APP_COOKIE):
+        campaigns_layer.remember_source(user, None, campaigns_layer.APP_SOURCE)
+    elif user.get("just_created"):
         campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE),
                                         request.cookies.get(campaigns_layer.SOURCE_CLAIM_COOKIE))
     if request.cookies.get(OAUTH_APP_COOKIE):   # back to the iOS app with a one-time code (see _issue_app_code)
@@ -1080,6 +1087,21 @@ class StartSitRequest(BaseModel):
     scoring: Optional[dict] = None
     mode: str = "balanced"   # balanced | safe | upside
     week: Optional[int] = Field(None, ge=1, le=25)
+    # False for comparisons the page runs by itself (picking two players): those never reach the track record.
+    track: bool = True
+
+    @field_validator("scoring")
+    @classmethod
+    def _check_scoring(cls, v):
+        """A scoring format is a short list of numbers. It is stored with every logged pick, so nothing else gets in."""
+        if v is None:
+            return v
+        if len(v) > 60 or any(len(str(k)) > 40 for k in v):
+            raise ValueError("unknown scoring format")
+        for x in v.values():
+            if x is not None and not (isinstance(x, (int, float)) and math.isfinite(x) and abs(x) <= 100):
+                raise ValueError("scoring values must be numbers")
+        return v
 
 
 # The compare UI holds at most 4 players. Each one costs a full decision-layer
@@ -1105,7 +1127,7 @@ def _startsit_comparison(req, user, scoring):
     positions = {tools._position_of(pid, bundle) for pid in req.player_ids}
     positions.discard(None)
     if len(positions) > 1:
-        active = db.get_active_team(user["id"]) if user else None
+        active = _active_team(user) if user else None
         slots = []
         if active:
             try:
@@ -1123,33 +1145,94 @@ def _startsit_comparison(req, user, scoring):
                            season=bundle["season"], week=req.week)
 
 
+_LOGGED_COMPARISONS = set()
+_LOG_LOCK = threading.Lock()
+
+
+def _log_startsit(user, result, scoring, roster=None):
+    """Record one comparison in the user's track record, at most once per player set, week and scoring format.
+
+    db.log_predictions has no de-duplication of its own, so this checks this process's own set first, then the
+    database (db.comparison_logged), which survives deploys.
+    `roster` ({player_id: My Team row}): the comparison is stored the way the page showed it, so the stored
+    projection is My Team's and the one START is the pick the card named (decision.pick, else the recommended player)."""
+    if not user or any(p.get("hypothetical") for p in result["players"]):
+        return False
+    schedule = load_bundle()["schedule"]
+    active_week = waivers_layer.target_week(schedule)
+    loggable = [
+        {**p, "season": result["season"]}
+        for p in result["players"]
+        if "error" not in p and p.get("tier") and p.get("actual_opponent")
+        and active_week is not None and p.get("week") == active_week
+        and not locks.is_locked(schedule, p.get("recent_team"), active_week)
+    ]
+    if roster is not None:
+        pick = (result.get("decision") or {}).get("pick") or next((p["player_id"] for p in loggable if p.get("recommended")), None)
+        for p in loggable:
+            row = roster.get(p.get("player_id")) or {}
+            if row.get("PROJ") is not None:
+                p["PROJ"] = row["PROJ"]
+            if pick is not None:
+                p["tier"] = "START" if p.get("player_id") == pick else ("FLEX" if p.get("tier") == "START" else p["tier"])
+    key = (user["id"], result["season"], active_week, json.dumps(scoring, sort_keys=True, default=str),
+           tuple(sorted(str(p.get("player_id")) for p in loggable)))
+    if len(loggable) < 2:                    # one player left unlocked is nothing to grade
+        return False
+    # One at a time, so two requests for the same comparison cannot both find it missing. The key is kept only once the
+    # database has it: after a failed write the next request tries again.
+    with _LOG_LOCK:
+        if key in _LOGGED_COMPARISONS:
+            return False
+        already = db.comparison_logged(user["id"], result["season"], active_week, [p.get("player_id") for p in loggable], scoring)
+        if not already:
+            db.log_predictions(user["id"], loggable, scoring=scoring)
+        if len(_LOGGED_COMPARISONS) > 5000:
+            _LOGGED_COMPARISONS.clear()
+        _LOGGED_COMPARISONS.add(key)
+    return not already
+
+
 @app.post("/api/startsit")
 def api_startsit(req: StartSitRequest, user=Depends(current_user)):
     _check_startsit_size(req)
     scoring = _effective_scoring(req.scoring, user)
     result = _startsit_comparison(req, user, scoring)
 
-    # Track record: only for a signed-in user (nothing to attach an
-    # anonymous comparison to), and only players this actually has a real
-    # tier + a real upcoming week for — see engine/db.py's log_predictions
-    # docstring for why this is graded later, not right now.
-    if user and not any(p.get("hypothetical") for p in result["players"]):
+    # Track record: only for a signed-in user (nothing to attach an anonymous comparison to), and only players this
+    # has a real tier + a real upcoming week for. Graded later, not right now (see engine/db.py log_predictions).
+    # The page sends track:false for the comparisons it runs by itself and logs the one the user settles on through
+    # /api/startsit/track instead.
+    if user and req.track:
         try:
-            schedule = load_bundle()["schedule"]
-            active_week = waivers_layer.target_week(schedule)
-            loggable = [
-                {**p, "season": result["season"]}
-                for p in result["players"]
-                if "error" not in p and p.get("tier") and p.get("actual_opponent")
-                and active_week is not None and p.get("week") == active_week
-                and not locks.is_locked(schedule, p.get("recent_team"), active_week)
-            ]
-            if loggable:
-                db.log_predictions(user["id"], loggable, scoring=scoring)
+            _log_startsit(user, result, scoring)
         except Exception as e:
             print(f"[track-record] failed to log start/sit predictions: {e}")
 
     return _clean(result)
+
+
+startsit_track_rate_limit = rate_limit("startsit_track", limit=30, window_seconds=60)
+
+
+@app.post("/api/startsit/track", dependencies=[Depends(startsit_track_rate_limit)])
+def api_startsit_track(req: StartSitRequest, user=Depends(require_user)):
+    """The user settled on this comparison (the result stayed on screen, or they opened its details): put it in the
+    track record. The numbers are recomputed here, never taken from the page, and match what the card showed."""
+    _check_startsit_size(req)
+    scoring = _effective_scoring(req.scoring, user)
+    result = _startsit_comparison(req, user, scoring)
+    roster = None
+    try:
+        _, mine = _load_my_team(user, req.week, scoring)
+        roster = {p["player_id"]: p for p in mine["my_team"]["players"] if not p.get("empty")}
+    except Exception as e:
+        print(f"[track-record] My Team numbers unavailable, using the model's: {type(e).__name__}")
+    try:
+        return {"logged": _log_startsit(user, result, scoring, roster)}
+    except Exception as e:
+        print(f"[track-record] failed to log start/sit predictions: {e}")
+        return {"logged": False}
 
 
 @app.post("/api/startsit/analysis")
@@ -1236,6 +1319,38 @@ def _lab_detail(r):
             "fpts_per_game": r.get("fpts_per_game"), "expert_rank": cons.get("rank")}
 
 
+def _lab_change(c, row, samples, players):
+    """One swap the lab makes, with both players' facts and the simulated chance the arrival outscores the leaver
+    (None when either has no simulation, e.g. a kicker or defense)."""
+    pin, pout = c.get("in"), c.get("out")
+    p = labs_choice.outscore_prob(pin, pout, samples, players) if pin in players and pout in players else None
+    return {**c, "p_in": None if p is None else round(p, 3),
+            "in_row": row(pin) if pin in players else None, "out_row": row(pout) if pout in players else None}
+
+
+# The Lab's answer depends only on the two rosters, their projections and which games have kicked off, so it is reused while
+# none of those change: My Team's Game Plan asks for it, and Start/Sit then opens on the same answer at once.
+LAB_TTL = 600
+_LAB_CACHE = {}            # (user, inputs) -> (computed_at, payload)
+
+
+def _lab_key(user_id, result, scoring, now=None):
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+
+    def kicked(p):
+        try:
+            return datetime.datetime.fromisoformat(p["kickoff"]) <= now
+        except (KeyError, TypeError, ValueError):
+            return False
+
+    def side(t):
+        return [[p.get("player_id"), p.get("slot"), bool(p.get("is_starter")), p.get("PROJ"), p.get("injury_status"),
+                 bool(p.get("final")), kicked(p)] for p in (t or {}).get("players") or []]
+
+    return user_id, json.dumps([result.get("league_id"), result.get("nfl_week"), side(result.get("my_team")), side(result.get("opponent")), scoring],
+                               sort_keys=True, default=str)
+
+
 @app.get("/api/startsit/labs-choice", dependencies=[Depends(lineupadv_rate_limit)])
 def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
                              scoring: Optional[dict] = Depends(scoring_from_query), user=Depends(require_user)):
@@ -1243,6 +1358,19 @@ def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
     win probability before and after, and the closest start/sit calls in it with the data behind each."""
     scoring = _effective_scoring(scoring, user)
     _, result = _load_my_team(user, week, scoring)
+    key = _lab_key(user["id"], result, scoring)
+    with FLIGHT.hold(("lab", key)):
+        hit = _LAB_CACHE.get(key)
+        if hit and time.time() - hit[0] < LAB_TTL:
+            return hit[1]
+        payload = _labs_choice(result, scoring)
+        if len(_LAB_CACHE) > 200:
+            _LAB_CACHE.clear()
+        _LAB_CACHE[key] = (time.time(), payload)
+    return payload
+
+
+def _labs_choice(result, scoring):
     slots, starter_ids, players = _lineup_inputs(result)
     roster = {p["player_id"]: p for p in result["my_team"]["players"]}
     skill = [pid for pid, p in players.items() if p.get("position") in ("QB", "RB", "WR", "TE")][:ADVISOR_MAX_PLAYERS]
@@ -1316,7 +1444,7 @@ def api_startsit_labs_choice(week: Optional[int] = Query(None, ge=1, le=25),
                    for i, pid in enumerate(chosen)],
         "before": {"projected": mu(cur_ids), "win_prob": cur_wp, "range": total_range(cur_ids) if samples else None},
         "after": {"projected": mu(lab_ids), "win_prob": lab_wp, "range": total_range(lab_ids) if samples else None},
-        "changes": adv["changes"], "locked_slots": adv["locked_slots"],
+        "changes": [_lab_change(c, row, samples, players) for c in adv["changes"]], "locked_slots": adv["locked_slots"],
         "calls": calls, "generated_at": time.time(),
         "injury_report_updated": max((d["updated"] for d in inj), default=None),
     })
@@ -1390,12 +1518,16 @@ def api_trade(req: TradeRequest, user=Depends(current_user)):
     league_ctx = _trade_league_ctx(user, req.opponent_roster_id, scoring)
     result = tools.trade_analyzer(req.side_a, req.side_b, scoring=scoring, league_ctx=league_ctx)
     # The full trade-engine verdict (gates, fairness index, acceptance odds,
-    # negotiation scripts) when both rosters are real Sleeper rosters.
-    if league_ctx:
+    # negotiation scripts) when both teams are real rosters in your league.
+    active = db.get_active_team(user["id"]) if user and req.opponent_roster_id is not None else None
+    if league_ctx or (active and active.get("platform") == "espn"):
         try:
-            active = db.get_active_team(user["id"])
-            result["evaluation"] = tools.evaluate_trade(active["league_id"], int(active["roster_id"]),
-                                                        req.opponent_roster_id, req.side_a, req.side_b, scoring=scoring)
+            sides = (active["league_id"], int(active["roster_id"]), req.opponent_roster_id, req.side_a, req.side_b)
+            if active.get("platform") == "espn":
+                espn_s2, swid = db.get_espn_secrets(user["id"])
+                result["evaluation"] = tools.evaluate_trade_espn(*sides, scoring=scoring, espn_s2=espn_s2, swid=swid)
+            else:
+                result["evaluation"] = tools.evaluate_trade(*sides, scoring=scoring)
         except Exception as e:
             print(f"[trade] engine verdict skipped: {e}")
     return _clean(result)
@@ -1648,6 +1780,8 @@ def api_teams_list(user=Depends(require_user)):
 
 @app.post("/api/teams")
 def api_teams_add(req: AddTeamRequest, user=Depends(require_user)):
+    if sample_league.is_sample(req.league_id):
+        raise HTTPException(400, "The sample league is only for looking around. Connect your own league.")
     team = db.add_connected_team(
         user["id"], req.platform, req.league_id, req.roster_id, req.team_name, req.league_name, req.avatar_url,
     )
@@ -1794,6 +1928,12 @@ MYTEAM_TTL = 20            # seconds a computed My Team is reused: several panel
 _MYTEAM_CACHE = {}         # key -> (computed_at, active_team, result)
 
 
+def _active_team(user):
+    """The user's active connected league. The sample league's stand-in user (see /api/sample below) has a fixed one and
+    is recognized by identity, so nothing a request sends can ever select it here."""
+    return SAMPLE_TEAM if user is SAMPLE_USER else db.get_active_team(user["id"])
+
+
 def _compute_my_team(user, active, week, scoring):
     try:
         if active.get("platform") == "espn":
@@ -1809,7 +1949,7 @@ def _load_my_team(user, week, scoring, refresh=False):
     """my_team()/my_team_espn() for the user's active connected league. `refresh` drops the cached rosters and
     lineups first, so a player just added or dropped on the league site shows up now. The result is reused for
     MYTEAM_TTL seconds, and requests that arrive together wait for one computation instead of each doing it."""
-    active = db.get_active_team(user["id"])
+    active = _active_team(user)
     if not active:
         raise HTTPException(400, "connect a league in Settings first")
     if refresh:
@@ -1934,6 +2074,137 @@ def api_my_team_live(week: Optional[int] = Query(None, ge=1, le=25),
         return _clean(myteam_live_layer.compose(base, [], None))
     games = live_scores_layer.live_scoreboard()
     return _clean(myteam_live_layer.compose(base, games, _live_points(user, active, base), stats=_game_stat_lines(base, games)))
+
+
+# ---- the sample league: the real screens on a made-up league, with no account (engine/sample_league.py) ----
+# Read-only and separate from every real endpoint: these routes take no user, no league id and no scoring, never read a
+# session and never reach the database. The three big answers are computed at most once per SAMPLE_TTL for everybody and
+# kept as ready-to-send bytes, so a crowd costs one computation. An answer is never served past the next kickoff in its
+# week: advice on a game that has started would be wrong.
+SAMPLE_USER = {"id": "sample", "username": "Sample"}       # compared by identity; current_user() can never return it
+SAMPLE_TEAM = {"platform": "sleeper", "league_id": sample_league.LEAGUE_ID, "roster_id": 1}
+SAMPLE_TTL = 60 * 60
+SAMPLE_COMPARE_MAX = 64                                     # comparisons kept
+SAMPLE_COMPARE_PER_MINUTE = 40                              # new comparisons computed a minute, for all visitors together
+_SAMPLE_CACHE = {}                                          # what -> (fresh_until, never_after, week, bytes)
+_SAMPLE_WEEK = {"at": 0.0, "week": None, "over": False}
+_SAMPLE_COMPUTED = deque()
+sample_rate_limit = rate_limit("sample", limit=60, window_seconds=60)
+sample_compare_rate_limit = rate_limit("sample_compare", limit=20, window_seconds=60)
+
+
+def _sample_week():
+    """(week, season_over), checked at most once a minute."""
+    if _SAMPLE_WEEK["week"] is None or time.time() - _SAMPLE_WEEK["at"] > 60:
+        week, over = sample_league.pick_week(load_bundle()["schedule"])
+        _SAMPLE_WEEK.update(at=time.time(), week=week, over=over)
+    return _SAMPLE_WEEK["week"], _SAMPLE_WEEK["over"]
+
+
+def _sample_scoring():
+    return sleeper_layer.scoring_from_sleeper(sample_league.SCORING).as_dict()
+
+
+def _sample_answer(what, compute):
+    """The shared answer for `what`. While someone is refreshing an aging copy everyone else still gets that copy."""
+    week, over = _sample_week()
+
+    def usable(hit, until):
+        return hit and hit[2] == week and time.time() < hit[until]
+
+    hit = _SAMPLE_CACHE.get(what)
+    key = ("sample", what)
+    if not usable(hit, 0) and not (usable(hit, 1) and FLIGHT.busy(key)):
+        with FLIGHT.hold(key):
+            hit = _SAMPLE_CACHE.get(what)
+            if not usable(hit, 0):
+                try:
+                    sample_league.league()                  # drafted before the work below asks for it
+                    data = compute(week, over)
+                except HTTPException:
+                    raise
+                except Exception as e:
+                    raise _league_http_error(e, "load the sample league")
+                now = time.time()
+                kickoff = sample_league.next_kickoff(load_bundle()["schedule"], week)
+                never_after = kickoff.timestamp() if kickoff else now + 24 * 3600
+                hit = (min(now + SAMPLE_TTL, never_after), never_after, week, json.dumps(_clean(data)).encode())
+                for old in [k for k, v in list(_SAMPLE_CACHE.items()) if v[2] != week]:
+                    _SAMPLE_CACHE.pop(old, None)
+                while len(_SAMPLE_CACHE) > SAMPLE_COMPARE_MAX + 4:
+                    _SAMPLE_CACHE.pop(next((k for k in _SAMPLE_CACHE if isinstance(k, tuple)), None), None)
+                _SAMPLE_CACHE[what] = hit
+    return Response(content=hit[3], media_type="application/json", headers={
+        "Cache-Control": f"public, max-age={max(0, min(60, int(hit[1] - time.time())))}"})
+
+
+def _sample_team_answer(week, over):
+    out = api_my_team(week=week, refresh=False, scoring=_sample_scoring(), user=SAMPLE_USER)
+    # no live week: a sample is not polled, and its games are not "in progress" for anybody
+    return {**out, "live_week": None, "sample": {"season_over": over}}
+
+
+def _sample_lab_answer(week, over):
+    return api_startsit_labs_choice(week=week, scoring=_sample_scoring(), user=SAMPLE_USER)
+
+
+@app.get("/api/sample/myteam", dependencies=[Depends(sample_rate_limit)])
+def api_sample_my_team():
+    return _sample_answer("myteam", _sample_team_answer)
+
+
+@app.get("/api/sample/preview", dependencies=[Depends(sample_rate_limit)])
+def api_sample_preview():
+    """The sample lineup and this week's one call, small enough for the landing page and the Daily Drive end screen."""
+    def compute(week, over):
+        team = json.loads(_sample_answer("myteam", _sample_team_answer).body)
+        lab = {} if over else json.loads(_sample_answer("labs-choice", _sample_lab_answer).body)
+        return sample_league.preview(team, lab, over)
+    return _sample_answer("preview", compute)
+
+
+@app.get("/api/sample/startsit/suggestions", dependencies=[Depends(sample_rate_limit)])
+def api_sample_suggestions():
+    return _sample_answer("suggestions", lambda week, over: api_startsit_suggestions(
+        week=week, scoring=_sample_scoring(), user=SAMPLE_USER))
+
+
+@app.get("/api/sample/startsit/labs-choice", dependencies=[Depends(sample_rate_limit)])
+def api_sample_labs_choice():
+    return _sample_answer("labs-choice", _sample_lab_answer)
+
+
+@app.get("/api/sample/waivers/engine", dependencies=[Depends(sample_rate_limit)])
+def api_sample_waivers():
+    def compute(week, over):
+        clock = sample_league.waiver_clock(load_bundle()["schedule"], week)
+        out = waivers_layer.build(sample_league.LEAGUE_ID, SAMPLE_TEAM["roster_id"], scoring=_sample_scoring(), now=clock)
+        return {**out, "note": None}
+    return _sample_answer("waivers", compute)
+
+
+class SampleCompare(BaseModel):
+    player_ids: List[str]
+
+
+@app.post("/api/sample/startsit", dependencies=[Depends(sample_compare_rate_limit)])
+def api_sample_compare(req: SampleCompare):
+    """Compare players on the sample roster, as Start/Sit does. Nothing is logged: there is no track record here."""
+    _check_startsit_size(req)
+    crosswalk = sleeper_layer.id_crosswalk()
+    if not set(req.player_ids) <= {crosswalk.get(p) for p in sample_league.league()["rosters"][0]["players"]}:
+        raise HTTPException(400, "The sample compares players on the sample roster. Connect your league to compare your own.")
+    ids = sorted(req.player_ids)
+
+    def compute(week, over):
+        now = time.time()
+        while _SAMPLE_COMPUTED and now - _SAMPLE_COMPUTED[0] > 60:
+            _SAMPLE_COMPUTED.popleft()
+        if len(_SAMPLE_COMPUTED) >= SAMPLE_COMPARE_PER_MINUTE:
+            raise HTTPException(429, "The sample is busy right now. Try again in a minute.")
+        _SAMPLE_COMPUTED.append(now)
+        return _startsit_comparison(StartSitRequest(player_ids=ids, week=week), SAMPLE_USER, _sample_scoring())
+    return _sample_answer(("compare", *ids), compute)
 
 
 @app.get("/api/myteam/bracket", dependencies=[Depends(myteam_bracket_rate_limit)])
@@ -2105,11 +2376,13 @@ def api_trade_teams(user=Depends(require_user)):
         if active.get("platform") == "espn":
             espn_s2, swid = db.get_espn_secrets(user["id"])
             teams = tools.league_team_list_espn(active["league_id"], espn_s2=espn_s2, swid=swid)
+            deadline = tools.trade_deadline(active["league_id"], "espn", espn_s2=espn_s2, swid=swid)
         else:
             teams = tools.league_team_list(active["league_id"])
+            deadline = tools.trade_deadline(active["league_id"])
     except Exception as e:
         raise _league_http_error(e, "load the league's teams")
-    return _clean({"my_roster_id": int(active["roster_id"]), "teams": teams})
+    return _clean({"my_roster_id": int(active["roster_id"]), "teams": teams, "deadline": deadline})
 
 
 @app.get("/api/trade/roster")
@@ -2509,7 +2782,7 @@ def _app_js():
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "live-fx.js", "lab-ui.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "game-plan.js", "moves.js", "mockdraft.js", "chat.js", "live-fx.js", "sample.js", "lab-ui.js"):
     def _theme_script(_f=_theme_js):
         return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)
@@ -3046,7 +3319,8 @@ class MockDraftSubmit(BaseModel):
 @app.get("/api/mockdraft", dependencies=[Depends(mockdraft_read_limit)])
 def mockdraft_board():
     available, adp = mock_draft.lineup_lab_adp()
-    return {**mock_draft.load(), "lineup_lab": {"available": available, "min_drafts": mock_draft.MIN_DRAFTS, "adp": adp}}
+    return {**mock_draft.load(), "needs": mock_draft.load_needs(),
+            "lineup_lab": {"available": available, "min_drafts": mock_draft.MIN_DRAFTS, "adp": adp}}
 
 
 @app.post("/api/mockdraft/submit", dependencies=[Depends(mockdraft_submit_limit)])

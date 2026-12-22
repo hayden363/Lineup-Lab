@@ -21,9 +21,13 @@ For every unplayed game on a player's team schedule:
   M_h2h      his own record against this opponent over the prior three seasons
              (engine/history.h2h_factor): his average there against his average
              in the same seasons, pulled hard toward 1.0 by how few meetings there
-             are and capped at +/-8%. 1.0 with fewer than two meetings. A new
+             are and capped at +/-5%. 1.0 with fewer than two meetings. A new
              coordinator or scheme makes old meetings weaker evidence, which is
-             why it is small.
+             why it is small. engine/proj_context.py scores how much each past
+             meeting still resembles the coming one (defenders still there, same
+             QB and team); the weighted version replaces this factor only where
+             its walk-forward backtest says it is more accurate, and every game
+             carries a `matchup_context` block that explains it either way.
 
 Teammates out (next game only): when a RB/WR/TE teammate is Out, or Questionable
 and likely to sit, the work he vacates is added to this player's baseline,
@@ -43,7 +47,7 @@ to data.
 
 import pandas as pd
 
-from . import context, contingency, decision, play_prob, history, projmodel, waivers
+from . import context, contingency, decision, play_prob, history, proj_context, projmodel, waivers
 from .scoring import apply_scoring
 from .board import (_injury_multiplier_col, _rate, build_board, load_bundle, matchup_multiplier)
 
@@ -96,7 +100,7 @@ def waterfall(baseline, m_vegas, m_defense, m_h2h=1.0, m_injury=1.0, teammates_o
 
 
 H2H_NOTE = ("Uses his own games against this team over the last three seasons, pulled toward neutral and "
-            "capped at 8%. It overlaps a little with the defense factor, and a new coordinator or scheme makes old "
+            "capped at 5%. It overlaps a little with the defense factor, and a new coordinator or scheme makes old "
             "meetings weaker evidence.")
 
 
@@ -246,7 +250,7 @@ def player_ros(player_id, scoring=None, season=None, max_games=None):
     cv_all = history.blend_cv(row.get("cv"), games_played, career["cv"] if career else None, hist_h)
     cv = decision.shrunk_cv(cv_all, games_played + hist_h, pos_cv)
     seed = int("".join(ch for ch in player_id if ch.isdigit()) or 0) % (2 ** 32)
-    injury = float(_injury_multiplier_col(board.loc[[player_id]], pos).iloc[0])
+    injury = float(_injury_multiplier_col(board.loc[[player_id]], pos, bundle).iloc[0])
     target_share = float(row["target_share"]) if pd.notna(row.get("target_share")) else None
     factors = bundle["defense_factors"]
 
@@ -261,8 +265,9 @@ def player_ros(player_id, scoring=None, season=None, max_games=None):
     earlier = history.tag_games(history.player_games(player_id, scoring, season_now), pos, scoring, season_now,
                                 defense_tier) if hist_on else []
     past_by_tier = merge_tiers(past_by_tier, earlier)
+    team_by_week = {int(r.week): getattr(r, "recent_team", None) for r in wk_scored.itertuples(index=False)}
     all_games = earlier + [{"season": season_now, "week": g["week"], "opponent": g["opponent"],
-                            "points": g["points"]} for g in played]
+                            "points": g["points"], "team": team_by_week.get(g["week"])} for g in played]
 
     weeks = remaining_games(bundle["schedule"], team)
     if max_games:
@@ -278,7 +283,8 @@ def player_ros(player_id, scoring=None, season=None, max_games=None):
         m_d = clamp_defense(matchup_multiplier(pos, opp, bundle)) if opp else 1.0
         m_i = injury if i == 0 else 1.0
         meet = history.versus(all_games, opp, current=season_now) if opp else None
-        m_h = history.h2h_factor(all_games, opp, baseline, current=season_now) if opp else 1.0
+        # the same head-to-head the weekly projection uses (roster-aware when the backtest switched that on)
+        m_h, h2h_ctx = proj_context.h2h(all_games, opp, baseline, team, season_now, w, bundle) if opp else (1.0, None)
         extra = mates_pts if i == 0 else 0.0     # the next game only: later weeks assume the teammate is back
         proj = combine(baseline + extra, m_v, m_d, m_h, m_i)
         out = decision.ruled_out() if (i == 0 and row.get("injury_status") in decision.WONT_PLAY) \
@@ -293,7 +299,7 @@ def player_ros(player_id, scoring=None, season=None, max_games=None):
             "week": w, "opponent": opp, "home": ctx["home"] if ctx else None,
             "out": row.get("injury_status") if i == 0 and row.get("injury_status") in decision.WONT_PLAY else None,
             "proj": round(out["mean"], 1), "floor": out["p10"], "median": out["p50"], "ceiling": out["p90"],
-            "m_vegas": m_v, "m_defense": round(m_d, 3), "m_h2h": m_h, "vs_opponent": meet,
+            "m_vegas": m_v, "m_defense": round(m_d, 3), "m_h2h": m_h, "vs_opponent": meet, "matchup_context": h2h_ctx,
             "grade": grade_for(rank, n), "defense_rank": rank,
             "implied_total": ctx.get("implied_total") if ctx else None,
             "margin": ctx.get("margin") if ctx else None,

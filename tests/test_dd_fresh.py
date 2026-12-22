@@ -109,6 +109,46 @@ class RotationTests(unittest.TestCase):
         self.assertFalse({p["id"] for p in today} & {p["id"] for p in yesterday})
 
 
+class LookalikeTests(unittest.TestCase):
+    """Owner 2026-12-19: "the daily drive doesnt feel like new questions every day"."""
+
+    @staticmethod
+    def _now(key, who, pos):
+        return {"id": f"p:{key}:2026:w14", "template": key, "kind": "fantasy", "text": f"Name a {key}", "category": "x", "cat": key, "group": key,
+                "band": "medium", "pos_tag": pos, "shape": None,
+                "answers": [{"id": f"{who}{i}", "name": f"{who} Number{i}", "tier": dd.tier_for_rank(i, 32)} for i in range(32)]}
+
+    def test_the_same_players_under_another_wording_wait(self):
+        """Dec 17 asked for a RB with a 100+ yard game, Dec 18 for a RB with a game of 100+ yards."""
+        ix, classics = f.history_index(), cl.classics_candidates("2026-12-18", banded=True)
+        now = [self._now("rb_game_yds", "Back", "RB"), self._now("n_rb_100", "Back", "RB"), self._now("wr_rec_yds", "Wideout", "WR"),
+               self._now("qb_pass_yds", "Passer", "QB"), self._now("te_rec_yds", "End", "TE")]
+        for day in range(1, 29):
+            d = f"2027-01-{day:02d}"
+            hist = [((dt.date.fromisoformat(d) - dt.timedelta(days=1)).isoformat(), [{"template": "rb_game_yds", "scope": None}])]
+            got = {p["template"] for p in f.pick(d, now, ix, classics, f.last_used(hist, d))}
+            self.assertFalse(got & {"rb_game_yds", "n_rb_100"}, d)
+
+    def test_no_two_questions_in_a_day_share_most_answers(self):
+        names = lambda p: {a["name"].lower() for a in p["answers"]}
+        for d, day in _run(45):
+            old = [p for p in day if p["lane"] != "now"]
+            for i, p in enumerate(old):
+                for q in old[i + 1:]:
+                    self.assertLess(f.overlap(names(p), names(q)), f.LOOKALIKE, (d, p["text"], q["text"]))
+
+    def test_a_dry_lane_asks_something_new_before_a_repeat(self):
+        """Dec 19 asked the Dec 5 question again (first-round running backs of the 2000s) with whole colleges never asked."""
+        ran = {"2026-12-05": ("h_d_r1_dec_rb", "2000s"), "2026-12-06": ("h_dc_pb", "South Carolina"), "2026-12-08": ("h_d_top5_dec", "2010s"),
+               "2026-12-09": ("h_dc_pb", "Kansas St."), "2026-12-10": ("h_d_r1_pos", "WR"), "2026-12-11": ("h_d_year_r1", "2013"),
+               "2026-12-12": ("h_dc_pb", "Iowa"), "2026-12-14": ("h_dc_r1", "LSU"), "2026-12-15": ("h_d_r1_dec_qb", "2010s"),
+               "2026-12-16": ("h_d_r1_dec_wr", "2020s"), "2026-12-17": ("h_d_year_r1", "2023"), "2026-12-18": ("h_dc_pb", "Florida")}
+        hist = [(d, [{"template": t, "scope": s}]) for d, (t, s) in ran.items()]
+        day = f.pick("2026-12-19", _season(), f.history_index(), cl.classics_candidates("2026-12-19", banded=True), f.last_used(hist, "2026-12-19"))
+        school = next(p for p in day if p["lane"] == "school")
+        self.assertNotIn((school["template"], school.get("scope")), set(ran.values()))
+
+
 class ThisYearCountsTests(unittest.TestCase):
     def test_the_2026_draft_class_is_in(self):
         """Owner 2026-11-29: Keldric Faulk (Auburn, 2026 first round) was refused."""

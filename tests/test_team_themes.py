@@ -213,7 +213,7 @@ class WiringTests(unittest.TestCase):
         sw = self.read("static/sw.js")
         for f in ("/team-themes.js", "/theme-boot.js", "/theme.js"):
             self.assertIn(f'"{f}"', sw)
-        self.assertNotIn("lineup-lab-shell-v5", sw)
+        self.assertNotIn('lineup-lab-shell-v5"', sw)
 
     def test_text_on_the_accent_follows_the_team(self):
         css = self.read("static/style.css")

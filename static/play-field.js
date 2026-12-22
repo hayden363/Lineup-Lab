@@ -2,7 +2,7 @@
    quarterback, his receivers and the defense drawn in code. A graded answer runs a designated play on it (see PLAYS and
    buildPlay): snap and dropback, throw with a fake-3D arc, catch and yards after the catch, tackle at exactly the yards earned,
    camera pan back to the new line of scrimmage. Exposes window.DDField.create(canvas). One requestAnimationFrame loop, only
-   running while something moves; prefers-reduced-motion swaps every animation for a short fade. No dependencies. */
+   running while something moves; prefers-reduced-motion keeps the throw but drops zoom, shakes, flashes and sparks. No dependencies. */
 (function () {
   "use strict";
   var PI = Math.PI, TAU = PI * 2;
@@ -1045,7 +1045,7 @@
       S.time += dtS;
       if (P) stepPlay(dtS);
       stepRest(dtS);
-      if (!(P && P.reduced)) updatePrev(dtS);
+      if (!(P && P.reduced && P.sack)) updatePrev(dtS);
       render();
       if (pf) window.__ddPerf.push(performance.now() - pf);
       if (P || R || movingNow() || S.ambient) need();
@@ -1091,6 +1091,10 @@
     }
     function stepPlay(dt) {
       var p = P;
+      if (p.reduced && !p.sack) {   // reduced motion: the same throw and catch at a steady speed, without the zoom, shakes, flashes and sparks
+        p.t += dt; evalPlay(Math.min(p.t, p.tEnd)); S.zoom = 1; S.shake = null; S.flash = null; S.bars = 0; clearFx();
+        if (p.t >= p.tEnd) endPlay(); return;
+      }
       if (p.reduced) { p.t += dt; if (!p.fired.sw && p.t >= 0.22) { p.fired.sw = 1; finalState(); } S.fadeTarget = p.t < 0.22 ? 0.65 : 0; if (p.t >= 0.5) endPlay(); return; }
       if (p.paused) { if (p.sack) evalSack(Math.min(p.t, p.tEnd)); else evalPlay(Math.min(p.t, p.tEnd)); return; }
       p.t += dt;
@@ -1134,7 +1138,7 @@
         this.skip(true); layout();
         var sp = buildPlay(o); sp.done = done; sp.reduced = setReduced(); P = sp; R = null; S.zoom = 1; S.fadeTarget = 0; S.fade = 0; S.bars = 0;
         if (o.fd0 != null) S.fd = o.fd0; S.fdGreen = false; S.losLine = o.p0; S.los = o.p0; S.cam = o.p0; S.trail.length = 0; BP.t = 0;
-        if (sp.reduced) { evalPlay(0); S.ballG.h = 2; } else evalPlay(0);
+        evalPlay(0);
         need(); return sp;
       },
       sack: function (o, done) {
@@ -1149,6 +1153,8 @@
         finalState(); endPlay(); return true;
       },
       playing: function () { return !!P; },
+      // True once the ball is caught (or the sack has landed): before that a tap or key must not skip the play.
+      caught: function () { return !!P && P.t >= (P.sack ? P.tEnd * 0.6 : P.tc); },
       // dev only (used by /play?demo=1): freeze the running play at t seconds, or pass null to let it run on.
       seek: function (t) {
         var p = P; if (!p) return; if (t == null) { p.paused = false; need(); return; }

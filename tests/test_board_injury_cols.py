@@ -14,10 +14,11 @@ the tests assert "missing" (None or NaN), not a specific sentinel.
 """
 
 import unittest
+from unittest import mock
 
 import pandas as pd
 
-from engine import injury_impact as ii
+from engine import injury_context as ic, injury_impact as ii, proj_context
 from engine.board import _injury_multiplier_col, _injury_sample_col
 
 
@@ -59,6 +60,13 @@ class MissingColumns(unittest.TestCase):
 
 
 class RowByRow(unittest.TestCase):
+    """The old table's behaviour, with the `injury_refine` flag pinned off."""
+
+    def setUp(self):
+        p = mock.patch.object(proj_context, "piece_on", side_effect=lambda n: False)
+        p.start()
+        self.addCleanup(p.stop)
+
     def test_real_bucket_applies_its_multiplier_and_reports_its_sample_size(self):
         _, entry = _bucket()
         board = _board()
@@ -98,3 +106,61 @@ class RowByRow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RefinedOn(unittest.TestCase):
+    """`injury_refine` on: Questionable players with a body part get the mean-based factor INSTEAD of the median one."""
+    CELLS = {"RB|Questionable": {"n": 600, "median": -0.24, "mean": -0.09},
+             "RB|Questionable|Ankle": {"n": 100, "median": -0.30, "mean": -0.10},
+             "RB|Doubtful": {"n": 50, "median": -0.5, "mean": -0.2},
+             "WR|Questionable": {"n": 600, "median": -0.2, "mean": 0.05}}
+
+    def setUp(self):
+        for p in (mock.patch.object(proj_context, "piece_on", side_effect=lambda n: n == "injury_refine"),
+                  mock.patch.object(ic, "_CELLS", self.CELLS)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _board(self, status, part="Ankle"):
+        return pd.DataFrame({"injury_status": [status], "injury_body_part": [part]}, index=[1])
+
+    def test_questionable_uses_the_mean_cell_not_the_median(self):
+        mult = _injury_multiplier_col(self._board("Questionable"), "RB")[1]
+        self.assertAlmostEqual(mult, 1.0 + ic.estimate("RB", "Questionable", "Ankle")[0], places=3)
+        self.assertGreater(mult, 0.88)                       # the old median factor for this spot is 0.70
+        self.assertEqual(_injury_sample_col(self._board("Questionable"), "RB")[1], 100)
+
+    def test_never_a_boost(self):
+        self.assertEqual(_injury_multiplier_col(self._board("Questionable"), "WR")[1], 1.0)
+
+    def test_doubtful_and_out_keep_todays_behaviour(self):
+        with mock.patch.object(proj_context, "piece_on", side_effect=lambda n: n == "injury_refine"):
+            board = self._board("Doubtful")
+            self.assertEqual(_injury_multiplier_col(board, "RB")[1],
+                             ii.injury_multiplier("RB", "Doubtful", "Ankle"))
+            self.assertEqual(_injury_multiplier_col(self._board("Out"), "RB")[1], 1.0)
+
+    def test_no_body_part_is_neutral(self):
+        self.assertEqual(_injury_multiplier_col(self._board("Questionable", None), "RB")[1], 1.0)
+
+    def test_no_cell_falls_back_to_the_files_mean_never_the_median(self):
+        part, entry = _bucket("RB")
+        with mock.patch.object(ic, "_CELLS", {}):
+            mult = _injury_multiplier_col(self._board("Questionable", part), "RB")[1]
+        self.assertEqual(mult, round(min(1.0, 1.0 + entry["mean_pct_change"]), 4))
+        self.assertNotEqual(mult, round(1.0 + entry["median_pct_change"], 4))
+
+    def test_off_switch_restores_the_old_factor(self):
+        part, entry = _bucket("RB")
+        with mock.patch.object(proj_context, "piece_on", side_effect=lambda n: False):
+            self.assertEqual(_injury_multiplier_col(self._board("Questionable", part), "RB")[1],
+                             round(1.0 + entry["median_pct_change"], 4))
+
+    def test_context_states_the_applied_figure(self):
+        ctx = ic.context("RB", "Questionable", "Ankle", applied=True)
+        self.assertTrue(ctx["applied"])
+        self.assertIsNone(ctx["pct_live"])
+        self.assertAlmostEqual(ctx["pct_applied"], ic.applied_factor("RB", "Questionable", "Ankle")[0] - 1.0, places=3)
+        self.assertIn(f"{abs(round(ctx['pct_applied'] * 100))}% below projection", ctx["note"])
+        self.assertFalse(ic.context("RB", "Doubtful", "Ankle", applied=True)["applied"])      # Doubtful is not covered
+        self.assertEqual(ic.context("WR", "Questionable", "Ankle", applied=True)["pct_applied"], 0.0)   # capped, no boost

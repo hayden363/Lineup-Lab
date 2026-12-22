@@ -106,6 +106,7 @@ let handled = 0;
 const state = { user: { id: 1 } };
 const handleSessionExpired = () => { handled++; };
 const adoptPvs = (x) => x;
+const sampleMode = () => null;
 const API_TIMEOUT_MS = 90000;
 let status = 401;
 const fetch = async () => ({ ok: false, status, json: async () => ({ detail: "sign in required" }) });
@@ -146,7 +147,7 @@ class SourceGuardTests(unittest.TestCase):
         self.assertIn("fbInvisible", APP)
 
     def test_signed_in_users_are_not_told_to_sign_in(self):
-        self.assertIn("state.user ?", js_function(APP, "wvStatusHtml"))
+        self.assertIn("state.user ?", js_function(read("static/moves.js"), "renderWaiverAnswer"))
         self.assertIn("state.user ?", js_function(APP, "renderNews"))
         self.assertIn("draftGateTitle", APP)
 

@@ -827,6 +827,25 @@ def log_predictions(user_id, players, kind="startsit", scoring=None):
         )
 
 
+def comparison_logged(user_id, season, week, player_ids, scoring=None):
+    """True when this user's track record already holds this exact player set for the week and scoring format."""
+    want = {str(x) for x in player_ids}
+    with _conn() as c:
+        rows = c.execute(
+            "SELECT comparison_id, player_id, scoring FROM predictions "
+            "WHERE user_id = %s AND kind = 'startsit' AND season = %s AND week = %s",
+            (user_id, season, week),
+        ).fetchall()
+    groups = {}
+    for r in rows:
+        got = r["scoring"]
+        if isinstance(got, str):
+            got = json.loads(got)
+        if (got or None) == (scoring or None):
+            groups.setdefault(r["comparison_id"], set()).add(str(r["player_id"]))
+    return want in groups.values()
+
+
 # ----------------------------------------------------------- activation ----
 # The one event behind LineUp Lab's activation metric (see
 # sql/activation_rate.sql): a signed-in user got at least one real Trade
