@@ -205,21 +205,20 @@
   // fantasy points once the game is on or over. `mine` rows: {name, headshot, value, kind: "proj" | "pts", status}.
   function mineHtml(mine) {
     if (!mine || !mine.length) return "";
-    var show = mine.slice(0, 4), more = mine.length - show.length;
     var img = function (p) {
       var src = p.headshot ? (typeof proxyImg === "function" ? proxyImg(p.headshot) : p.headshot) : null;
       var fb = typeof initialsAvatarUri === "function" ? initialsAvatarUri(p.name) : "";
       return '<img class="sb-face" src="' + esc(src || fb) + '"' + (fb ? ' data-fb="' + esc(fb) + '"' : "") + ' alt="">';
     };
-    return '<div class="sb-mine" aria-label="Your players in this game">' + show.map(function (p) {
+    return '<div class="sb-mine" aria-label="Your players in this game">' + mine.map(function (p) {
       var st = p.status ? '<span class="sb-p-st">' + esc(String(p.status).toUpperCase()) + "</span>" : "";
       return '<div class="sb-p" title="' + esc(p.name) + '">' + img(p) + '<b data-kind="' + esc(p.kind) + '">' + d1(p.value) + "</b><small>" + (p.kind === "pts" ? "pts" : "proj") + "</small>" + st + "</div>";
-    }).join("") + (more > 0 ? '<div class="sb-more">+' + more + "</div>" : "") + "</div>";
+    }).join("") + "</div>";
   }
 
   function scorebugHtml(g, mineCount, flash, mine, fav) {
     var h = theme(g.home.abbr), a = theme(g.away.abbr), isFav = isFavGame(g, fav);
-    var cls = "sb-card" + (g.state === "in" ? " live" : g.state === "post" ? " final" : " pre") + (mineCount ? " has-mine" : "") + (mine && mine.length ? " with-mine" : "") + (isFav ? " sb-fav" : "");
+    var cls = "sb-card" + (g.state === "in" ? " live" : g.state === "post" ? " final" : " pre") + (mineCount ? " has-mine" : "") + (mine && mine.length ? " with-mine" : "") + (isFav ? " sb-fav" : "") + (g.state !== "in" && !isFav && !g.badge ? " no-top" : "");
     var row = function (t, side) {
       var mineSide = fav && key(t.abbr) === fav;
       return '<div class="sb-team' + (t.winner ? " win" : "") + (mineSide ? " fav" : "") + '">' + logo(t.abbr, "sb-logo") + '<span class="sb-abbr">' + esc(t.abbr) + "</span>" +

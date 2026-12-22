@@ -4789,10 +4789,11 @@ function weatherEmoji(w) {
 // engine's forecast for his game, used when the scoreboard has no weather yet.
 function gameLineHtml(g, ctx) {
   if (!g || !g.opp) return "";
+  const oppCode = (typeof TEAM_ALIAS !== "undefined" && TEAM_ALIAS[g.opp]) || g.opp;      // the feed says LAR and WSH; the rest of the app says LA and WAS
   const tag = ctx && ctx.tag;
-  const opp = tag === "soft" ? `<span class="mg-opp is-easy" title="Easy matchup" aria-label="${esc(g.opp)}, easy matchup">${esc(g.opp)}</span>`
-    : tag === "tough" ? `<span class="mg-opp is-hard" title="Tough matchup" aria-label="${esc(g.opp)}, tough matchup">${esc(g.opp)}</span>`
-    : esc(g.opp);
+  const opp = tag === "soft" ? `<span class="mg-opp is-easy" title="Easy matchup" aria-label="${esc(oppCode)}, easy matchup">${esc(oppCode)}</span>`
+    : tag === "tough" ? `<span class="mg-opp is-hard" title="Tough matchup" aria-label="${esc(oppCode)}, tough matchup">${esc(oppCode)}</span>`
+    : esc(oppCode);
   const where = `${g.home ? "vs" : "@"} ${opp}`;
   const has = g.score != null && g.opp_score != null;
   const score = has ? `${esc(g.score)}–${esc(g.opp_score)}` : "";

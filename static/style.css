@@ -5151,7 +5151,6 @@ html[data-team] .news-card:hover::after, html[data-team] .lab-card:hover::after,
 .sb-p b { font-family: var(--mono); font-size: 13px; line-height: 1.1; margin-top: 2px; } .sb-p b[data-kind="pts"] { color: #22ff88; text-shadow: 0 0 8px rgba(34,255,136,.5); }
 .sb-p small { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
 .sb-p-st { font-size: 8px; font-weight: 800; color: var(--avg); letter-spacing: .04em; }
-.sb-more { align-self: center; font-size: 11px; color: var(--muted); font-family: var(--mono); }
 /* the sleek glowing red LIVE marker (card, sidebar, Start/Sit) */
 .sb-live { left: 14px; transform: none; top: 10px; }
 .sb-card.live .sb-live { color: #ff5470; font-weight: 800; text-shadow: 0 0 8px rgba(255,84,112,.7); }
@@ -7110,7 +7109,6 @@ button, select, input, textarea { font-family: var(--sans); }
 .mv-deadline { margin: 0 0 12px; padding: 10px 14px; border: 1px solid var(--avg); border-radius: 10px; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .mv-deadline b { color: var(--text); }
 .tvs-net-note { margin-top: 8px; color: var(--muted); font-size: 12px; line-height: 1.45; }
-=======
 /* Game Plan (game-plan.js): what to do now, inside the matchup card on a phone and across the top of it on a desktop */
 .gp { grid-column: 1 / -1; min-width: 0; padding: 10px 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; }
 .gp-head { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 4px; }
@@ -7172,7 +7170,6 @@ button, select, input, textarea { font-family: var(--sans); }
   .gp-busy i, .gp-ok i { animation: none; }
   .myteam-roster-row.gp-lit { animation: none; outline: 2px solid var(--accent); outline-offset: -2px; }
 }
-=======
 /* ==== The sample league and the way in (Dec 21, sample.js) ============================================== */
 .gate-try { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border); }
 .gate-try > p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
@@ -7207,3 +7204,27 @@ html.sample-mode #bottom-nav .bn-scroll > button:not([data-go="myteam"], [data-g
 @media (max-width: 640px) { #sample-bar { padding-left: 12px; } .smp-go { padding: 0 13px; font-size: 13.5px; } }
 html.sample-mode .st-plat { display: none; }
 html.sample-mode .pcd-btn[data-act="trade"] { display: none; }
+
+/* Start/Sit pair cards: the whole name on both sides, wrapping when it has to, never cut or shortened */
+.sc-side .pn-line { flex-wrap: wrap; row-gap: 2px; }
+.sc-side .pn-name { white-space: normal; overflow: visible; text-align: center; line-height: 1.2; }
+.sc-side .pn-line.tight .n-full { display: inline; }
+.sc-side .pn-line.tight .n-short { display: none; }
+
+/* App-wide pass (Dec 21): content first on phones */
+.sb-card.no-top { padding-top: 14px; }
+@media (max-width: 640px) {
+  .ph-blurb { display: none; }
+  #tab-startsit { position: relative; }
+  #tab-startsit .ss-toolbar { position: absolute; top: -6px; right: 0; margin: 0; font-size: 0; }
+  #tab-startsit .ss-toolbar select { font-size: 16px; min-height: 44px; }
+  #tab-startsit .page-header { min-height: 40px; }
+  #tab-board .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #tab-board .controls > :is(.pill-group, .search-box) { grid-column: 1 / -1; }
+  #tab-board .controls select { min-width: 0; width: 100%; }
+  /* a story with no photo of its own gets a small logo or headshot beside it, not a screen-high one above it */
+  .news-card:has(.is-fallback) { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: start; }
+  .news-card .news-img-wrap.is-fallback, .news-card.featured .news-img-wrap.is-fallback { aspect-ratio: 1; min-height: 0; margin: 14px 0 0 14px; border-radius: 12px; }
+  .news-card .news-img-wrap.is-fallback img { padding: 6px; object-position: center; }
+  .is-fallback .news-badge { display: none; }
+}

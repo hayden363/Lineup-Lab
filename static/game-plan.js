@@ -298,12 +298,15 @@
       inputs: live ? SSTeam.liveInputs(data.win_prob_inputs || null, live) : data.win_prob_inputs || null };
   }
 
+  // The sample league has no live week of its own (nothing there polls for scores), but its plan is this week's plan.
+  function isLive(data) { return data.sample ? !data.sample.season_over : !!(data.live_week && data.live_week === data.nfl_week); }
+
   // The first paint, called while My Team's own HTML is being built: only what the payload already says. Never throws.
   GamePlan.slotHtml = function (data) {
     gp.epoch++; gp.ctx = null; gp.html = ""; gp.live = null; gp.waiting = {};
     clearTimeout(gp.timer);
     try {
-      var live = !!(data.live_week && data.live_week === data.nfl_week);
+      var live = isLive(data);
       if (!data.my_team || !(data.my_team.players || []).length || !window.SSTeam) return "";
       if (!live && !(data.live_week ? data.nfl_week > data.live_week : false)) return "";      // a past week has nothing to plan
       gp.ctx = Object.assign(context(data), { now: Date.now(), live: live, lab: null, waivers: null, alerts: [], next: null, failed: {} });
@@ -359,13 +362,13 @@
       var sig = ctx.players.map(function (p) { return p.player_id + (p.is_starter ? "*" : "") + (p.injury_status || "") + (started(p, Date.now()) ? "!" : ""); }).join(",");
       source("lab", cached(labCache, id + "|" + sig, function () { return api("/api/startsit/labs-choice" + (qs ? "?" + qs : "")); }), function (d) { ctx.lab = d; });
     }
-    if (ph === "ahead" && data.nfl_week < LAST_WEEK) {
+    if (ph === "ahead" && data.nfl_week < LAST_WEEK && !data.sample) {
       source("next", cached(nextCache, id, function () { return api("/api/myteam?" + (qs ? qs + "&" : "") + "week=" + (data.nfl_week + 1)); }), function (d) {
         ctx.next = Object.assign(context(d), { oppName: d.opponent ? d.opponent.team_name : null });
       });
     }
     source("waivers", waiverFetch(), function (d) { ctx.waivers = d; });
-    if (typeof loadTradeAlerts === "function") loadTradeAlerts();        // paints through GamePlan.alerts when it lands
+    if (typeof loadTradeAlerts === "function" && !data.sample) loadTradeAlerts();        // paints through GamePlan.alerts when it lands
     paint();
   };
 

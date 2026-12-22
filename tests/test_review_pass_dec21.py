@@ -85,5 +85,14 @@ class ScriptsRefreshAfterADeploy(unittest.TestCase):
             self.assertEqual((r.status_code, r.headers.get("cache-control")), (200, "no-cache"), src)
 
 
+class NoMergeLeftovers(unittest.TestCase):
+    def test_no_conflict_markers_in_shipped_files(self):
+        files = [os.path.join(d, f) for top in ("static", "engine") for d, _, fs in os.walk(os.path.join(ROOT, top))
+                 for f in fs if f.endswith((".js", ".css", ".html", ".py"))] + [os.path.join(ROOT, "server.py")]
+        for path in files:
+            with open(path) as f:
+                self.assertIsNone(re.search(r"^(<{7} |={7}$|>{7} )", f.read(), re.M), path)
+
+
 if __name__ == "__main__":
     unittest.main()
