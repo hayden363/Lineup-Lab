@@ -300,25 +300,16 @@
     </section>
 
     <section id="tab-trade" style="display:none">
-      <div class="page-header">
-        <h1>Trade</h1>
-      </div>
-      <!-- TRADE HUB: three entry points, one shared verdict screen (#trade-verdict) -->
-      <div id="trade-tabs" class="th-entries" role="group" aria-label="Trade tool" hidden>
-        <button type="button" class="th-entry" aria-controls="trade-analyzer-body" aria-pressed="false" data-tool="builder">
-          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h10M4 17h6"/><path d="M17 14l2 2 3-4"/></svg>
-          <span class="th-entry-t">Analyze a trade</span><span class="th-entry-s">Build both sides, or enter one you were sent</span></button>
-        <button type="button" class="th-entry" aria-controls="trade-finder-block" aria-pressed="true" data-tool="finder">
-          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5M8 10.5h5M10.5 8v5"/></svg>
-          <span class="th-entry-t">Find a trade</span><span class="th-entry-s">Offers that help both lineups</span></button>
-        <button type="button" class="th-entry" aria-controls="trade-activity-block" aria-pressed="false" data-tool="activity">
-          <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21"/></svg>
-          <span class="th-entry-t">Trade activity</span><span class="th-entry-s">League trades and offers involving you</span>
-          <span class="th-badge" id="trade-activity-badge" hidden></span></button>
+      <div class="page-header mv-head"><h1>Trade</h1></div>
+      <!-- TRADE HUB: three tools, one shared verdict screen (#trade-verdict) -->
+      <div id="trade-tabs" class="mv-tabs" role="group" aria-label="Trade tool" hidden>
+        <button type="button" aria-controls="trade-analyzer-body" aria-pressed="true" data-tool="builder">Check a trade</button>
+        <button type="button" aria-controls="trade-finder-block" aria-pressed="false" data-tool="finder">Find trades</button>
+        <button type="button" aria-controls="trade-activity-block" aria-pressed="false" data-tool="activity">Activity <span class="th-badge" id="trade-activity-badge" hidden></span></button>
       </div>
       <div id="trade-activity-block" style="display:none">
         <div class="th-activity-head">
-          <div><h2>Trade activity</h2><p class="muted" id="trade-activity-note"></p></div>
+          <p class="muted" id="trade-activity-note"></p>
           <div class="th-activity-actions">
             <button type="button" class="secondary-btn" id="trade-enter-sent">Enter a trade you were sent</button>
             <button type="button" class="secondary-btn" id="trade-mark-read" hidden>Mark all read</button>
@@ -328,39 +319,39 @@
       </div>
       <div id="trade-verdict" hidden aria-live="polite"></div>
       <div id="trade-finder-block" style="display:none">
-        <details class="tf-choose"><summary>Choose players to offer <span id="shop-count"></span></summary>
+        <details class="tf-choose"><summary>Offer a specific player <span id="shop-count"></span></summary>
         <div class="hint">Pick one or two players to include in every offer. Leave blank to search your whole roster.</div>
         <div id="shop-roster-picker" class="shop-roster-picker"></div>
         <div class="shop-actions">
+          <button class="primary-btn" id="tf-scan-btn" type="button">Search my whole roster</button>
           <button class="link-btn" id="shop-clear-btn" type="button" style="display:none">Clear selection</button>
         </div>
         </details>
-        <button class="primary-btn" id="tf-scan-btn" type="button">Find my best trades</button>
         <div id="trade-finder-results"></div>
       </div>
       <div id="trade-analyzer-gate" class="gate-card" style="display:none">
         <div class="gate-icon">⇄</div>
-        <div class="gate-title">Sync your league to build a trade</div>
-        <div class="gate-sub">Connect Sleeper or ESPN and choose your team in Settings.</div>
-        <button class="primary-btn" id="trade-analyzer-gate-btn">Go to Settings</button>
+        <div class="gate-title">Should you take that trade?</div>
+        <div class="gate-sub">Connect Sleeper or ESPN and get a straight answer on any offer in your league: accept, counter or decline, and who gains.</div>
+        <button class="primary-btn" id="trade-analyzer-gate-btn">Connect your league</button>
       </div>
       <div id="trade-analyzer-body" style="display:none">
-        <label class="ll-filter">Trade partner <select id="trade-opponent-select" aria-label="Trade partner"></select></label>
-        <div class="th-quick" id="trade-quick">
-          <div class="th-quick-t">Got an offer from a friend? Type the players.</div>
-          <div class="th-quick-row">
-            <label>They want from you<input id="trade-quick-a" list="trade-quick-a-list" autocomplete="off" placeholder="Your player" aria-label="Player you would send"></label>
-            <label>They are offering<input id="trade-quick-b" list="trade-quick-b-list" autocomplete="off" placeholder="Their player" aria-label="Player you would receive"></label>
+        <div class="mv-deal" id="trade-quick">
+          <div class="mv-deal-side give">
+            <h2>You send</h2>
+            <div class="tq"><input id="trade-quick-a" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="trade-quick-a-list" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type your player" aria-label="Player you would send"><div id="trade-quick-a-list" class="tq-list" role="listbox" aria-label="Your players" hidden></div></div>
+            <div class="chip-row" id="trade-a-chips" aria-live="polite"></div>
           </div>
-          <datalist id="trade-quick-a-list"></datalist><datalist id="trade-quick-b-list"></datalist>
-        </div>
-        <div class="trade-package" aria-live="polite">
-          <div><h3>You send</h3><div class="chip-row" id="trade-a-chips"></div></div>
-          <div><h3>You receive</h3><div class="chip-row" id="trade-b-chips"></div></div>
-        </div>
-        <div class="th-actions">
-          <button class="primary-btn" id="trade-analyze" disabled>Analyze trade</button>
-          <button type="button" class="secondary-btn" id="trade-find-match" disabled title="Lock the players you want to give or get (up to two each) and the finder completes the deal">Find a match</button>
+          <div class="mv-deal-side get">
+            <h2>You get</h2>
+            <div class="tq"><input id="trade-quick-b" type="text" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="trade-quick-b-list" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Type their player" aria-label="Player you would receive"><div id="trade-quick-b-list" class="tq-list" role="listbox" aria-label="Players on other teams" hidden></div></div>
+            <div class="chip-row" id="trade-b-chips" aria-live="polite"></div>
+          </div>
+          <label class="ll-filter mv-partner"><span>Trading with</span> <select id="trade-opponent-select" aria-label="Trade partner"></select></label>
+          <div class="th-actions">
+            <button class="primary-btn" id="trade-analyze" disabled>Should I do it?</button>
+            <button type="button" class="secondary-btn" id="trade-find-match" disabled title="Lock the players you want to give or get (up to two each) and the finder completes the deal">Complete the deal</button>
+          </div>
         </div>
         <div class="ll-segments" id="trade-sides" role="group" aria-label="Choose roster">
           <button type="button" data-side="a" aria-controls="trade-a-roster" aria-pressed="true">Your roster</button>
@@ -375,52 +366,34 @@
     </section>
 
     <section id="tab-waivers" style="display:none">
-      <div class="page-header">
-        <h1>Best pickups for your team</h1>
-        <p>Top available players by position, synced to who's actually rostered in your league, with picks matched to your roster.</p>
-      </div>
-      <div id="wv-status" class="wv-status"></div>
+      <div class="page-header mv-head"><h1>Waivers</h1><div id="wv-status" class="mv-facts"></div></div>
       <div id="wv-note" class="hint"></div>
+      <div id="wv-fits">
+        <div id="wv-smart" role="region" aria-live="polite" aria-label="Your best waiver move"></div>
+        <div id="wv-needs" class="wv-needs"></div>
+      </div>
 
-      <div class="wv-head" id="wv-fits">
-        <span class="wv-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></svg></span>
-        <div><h2>Best fits for your roster</h2><p>Each move is a separate option based on your current roster.</p></div>
+      <div class="mv-tabs mv-browse" role="group" aria-label="Browse players">
+        <button type="button" class="wv-tab" data-wv="list" aria-controls="wv-list" aria-pressed="true">Free agents</button>
+        <button type="button" class="wv-tab" data-wv="movers" aria-controls="wv-movers" aria-pressed="false">Trending</button>
+        <button type="button" class="wv-tab" data-wv="cuffs" aria-controls="wv-cuffs" aria-pressed="false">Handcuffs</button>
       </div>
-      <div id="wv-needs" class="wv-needs"></div>
-      <div id="wv-pages" hidden>
-        <button type="button" aria-label="Previous waiver suggestion" id="wv-prev">←</button>
-        <span id="wv-count" aria-live="polite"></span>
-        <button type="button" aria-label="Next waiver suggestion" id="wv-next">→</button>
-      </div>
-      <div id="wv-smart" class="wv-smart" role="region" aria-label="Recommended pickups"></div>
-
-
-      <div class="wv-head">
-        <span class="wv-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="3"/></svg></span>
-        <div><h2>Available players</h2><p id="waivers-hint">Ranked by PVS.</p></div>
-      </div>
-      <div class="wv-controls">
-        <div class="pill-group" id="waivers-pos-pills"></div>
-        <label class="wv-toggle"><input type="checkbox" id="wv-advanced"><span class="wv-switch"></span>Usage stats</label>
-      </div>
-      <div class="board-wrap">
-        <table id="waivers-table" class="wv-table">
-          <thead><tr id="wv-head"></tr></thead>
-          <tbody id="waivers-body"></tbody>
-        </table>
-      </div>
-      <button id="wv-list-more" class="wv-more" style="display:none"></button>
-
-      <div class="wv-head">
-        <span class="wv-head-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span>
-        <div><h2>Trends</h2><p>What the rest of Sleeper is doing, and who's one injury from a starting job.</p></div>
-        <div class="wv-head-right pill-group" role="tablist">
-          <button class="pill wv-tab active" data-wv="movers">Market Movers</button>
-          <button class="pill wv-tab" data-wv="cuffs">Handcuffs</button>
+      <div id="wv-list">
+        <div class="wv-controls">
+          <div class="pill-group" id="waivers-pos-pills"></div>
+          <label class="wv-toggle"><input type="checkbox" id="wv-advanced"><span class="wv-switch"></span>Usage stats</label>
         </div>
+        <div class="hint" id="waivers-hint">Ranked by PVS.</div>
+        <div class="board-wrap">
+          <table id="waivers-table" class="wv-table">
+            <thead><tr id="wv-head"></tr></thead>
+            <tbody id="waivers-body"></tbody>
+          </table>
+        </div>
+        <button id="wv-list-more" class="wv-more" style="display:none"></button>
       </div>
-      <div id="wv-movers" class="wv-feed"></div>
-      <div id="wv-cuffs" class="wv-feed" style="display:none"></div>
+      <div id="wv-movers" class="wv-feed" hidden></div>
+      <div id="wv-cuffs" class="wv-feed" hidden></div>
       <div id="wv-gaps" class="hint"></div>
     </section>
 
@@ -628,6 +601,7 @@
   <script src="/live.js"></script>
   <script src="/live-fx.js"></script>
   <script src="/mockdraft.js"></script>
+  <script src="/moves.js"></script>
   <script src="/app.js"></script>
   <script src="/labs-choice.js"></script>
   <script src="/chat.js"></script>

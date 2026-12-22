@@ -1481,12 +1481,16 @@ def api_trade(req: TradeRequest, user=Depends(current_user)):
     league_ctx = _trade_league_ctx(user, req.opponent_roster_id, scoring)
     result = tools.trade_analyzer(req.side_a, req.side_b, scoring=scoring, league_ctx=league_ctx)
     # The full trade-engine verdict (gates, fairness index, acceptance odds,
-    # negotiation scripts) when both rosters are real Sleeper rosters.
-    if league_ctx:
+    # negotiation scripts) when both teams are real rosters in your league.
+    active = db.get_active_team(user["id"]) if user and req.opponent_roster_id is not None else None
+    if league_ctx or (active and active.get("platform") == "espn"):
         try:
-            active = db.get_active_team(user["id"])
-            result["evaluation"] = tools.evaluate_trade(active["league_id"], int(active["roster_id"]),
-                                                        req.opponent_roster_id, req.side_a, req.side_b, scoring=scoring)
+            sides = (active["league_id"], int(active["roster_id"]), req.opponent_roster_id, req.side_a, req.side_b)
+            if active.get("platform") == "espn":
+                espn_s2, swid = db.get_espn_secrets(user["id"])
+                result["evaluation"] = tools.evaluate_trade_espn(*sides, scoring=scoring, espn_s2=espn_s2, swid=swid)
+            else:
+                result["evaluation"] = tools.evaluate_trade(*sides, scoring=scoring)
         except Exception as e:
             print(f"[trade] engine verdict skipped: {e}")
     return _clean(result)

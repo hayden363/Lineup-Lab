@@ -14,8 +14,9 @@ Waiver Priority Score (0-100):
         + 0.25 * usage quality      + 0.10 * schedule
     VORP = his rest-of-season points/game minus the replacement-level player at
     his position (the first player a league of this shape leaves unrostered).
-    The lineup gain from adding him still decides which move is worth showing
-    and who to drop; it is shown next to the score but is not weighted in it.
+    The points a move adds to the starting lineup decide which moves are worth
+    showing, who to drop and the order they are shown in; WPS explains the
+    pickup and breaks ties.
 
 Every input is real data or computed from it:
   * rosters, FAAB budget and spend, waiver priority, waiver day   Sleeper league
@@ -387,6 +388,63 @@ def best_swap(add, my_players, slots, roster_full, protected, byes, week):
     return drop, gain, gain3
 
 
+LAST_FANTASY_WEEK = 17      # most leagues end their championship here
+
+
+def season_points(gain, gain3, week):
+    """Points a move adds from `week` to the end of the fantasy season: the next WINDOW weeks at their own rate (byes and
+    injuries included), the weeks after at the rest-of-season rate. This is what ranks the moves, so the first one is
+    always the one worth the most, whether it fixes a bye or upgrades a starter for good."""
+    left = max(1, LAST_FANTASY_WEEK - week + 1)
+    near = min(WINDOW, left)
+    return round(gain3 * near + gain * (left - near), 1)
+
+
+def lineup_role(add, my_players, drop, slots, byes, week):
+    """What the pickup does in the lineup: the slot he starts in and the starter he pushes out over the rest of the
+    season, or the weeks he starts when he is only a fill-in."""
+    def starters(players):
+        return optimizer.best_assignment(slots, players, lineup_layer.eligible)[1]
+
+    after = [p for p in my_players if not drop or p["player_id"] != drop["player_id"]] + [add]
+    was = {p["player_id"]: p for p in starters(my_players) if p}
+    now = starters(after)
+    now_ids = {p["player_id"] for p in now if p}
+    starts = add["player_id"] in now_ids
+    slot = next((slots[i] for i, p in enumerate(now) if p and p["player_id"] == add["player_id"]), None)
+    out = sorted((p for pid, p in was.items() if pid not in now_ids), key=lambda p: p["value"])
+    weeks = []
+    for wk in range(week, min(week + WINDOW, LAST_FANTASY_WEEK + 1)):
+        active = [{**p, "value": v} for p in after if (v := week_value(p, wk, byes)) > 0]
+        if any(p and p["player_id"] == add["player_id"] for p in starters(active)):
+            weeks.append(wk)
+    replaced = out[0] if starts and out else None
+    return {"starts": starts, "slot": slot, "weeks": weeks,
+            "replaces": None if replaced is None else {"player_id": replaced["player_id"], "name": replaced.get("name"),
+                                                       "position": replaced["position"], "ros": round(replaced["value"], 1)}}
+
+
+def closest_call(viable, my_players, slots):
+    """With no move worth making: the free agent who comes nearest to one of my starters, and that starter. None when
+    he already projects higher (then something other than points, like an empty slot, ruled the move out)."""
+    best = None
+    lineup = optimizer.best_assignment(slots, my_players, lineup_layer.eligible)[1]
+    for pos in POSITIONS:
+        free = viable[viable["position"] == pos]
+        # only the lowest projected starter he could actually replace
+        mine = [p for i, p in enumerate(lineup) if p and lineup_layer.eligible(slots[i], pos)]
+        if free.empty or not mine:
+            continue
+        top, low = free.sort_values("value", ascending=False).iloc[0], min(mine, key=lambda p: p["value"])
+        gap = low["value"] - float(top["value"])
+        if gap >= 0 and (best is None or gap < best["gap"]):
+            best = {"gap": round(gap, 1), "player_id": top.name, "name": top["player_display_name"], "position": pos,
+                    "team": top["recent_team"], "ros": round(float(top["value"]), 1),
+                    "starter": {"player_id": low["player_id"], "name": low.get("name"), "position": low["position"],
+                                "ros": round(low["value"], 1)}}
+    return best
+
+
 def bid_tiers(wps, need_mult, status):
     """Our three FAAB bid ranges with one recommended (FAAB leagues only).
     When rival balances are known, each tier also says how many rivals can
@@ -679,7 +737,7 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
 
     # ---- Smart Match
     smart = []
-    need = None
+    need = closest = None
     if mine_found and slots:
         need = needs(my_players, slots, [r for r in league_rosters if r is not my_players], week, byes)
         protected = handcuffs_on(my_players, depth)
@@ -709,15 +767,26 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
                           "wps_parts": {k: round(v, 1) for k, v in parts.items()},
                           "vorp": round(vorp, 1),
                           "gain_ros": round(gain, 1), "gain_next3": round(gain3, 1),
+                          "gain_total": season_points(gain, gain3, week),
                           "need_reasons": n["reasons"], "need_multiplier": n["multiplier"],
                           "drop": None if drop is None else {"player_id": drop["player_id"], "name": drop["name"],
                                                               "position": drop["position"], "team": drop["team"],
                                                               "ros": round(drop["value"], 1)},
                           "bids": bid_tiers(wps, n["multiplier"], status)})
-        smart.sort(key=lambda s: (-s["wps"], -s["gain_ros"], -s["gain_next3"], s["player_id"]))
+        # Most points added first, so the top move is the one to make. WPS only breaks ties: it scores need, usage and
+        # schedule, which used to put a smaller upgrade above a bigger one.
+        smart.sort(key=lambda s: (-s["gain_total"], -s["wps"], s["player_id"]))
         smart = smart[:limit]
+        by_id = {p["player_id"]: p for p in my_players}
         for s in smart:
+            row = pool.loc[s["player_id"]]
+            add = {"player_id": s["player_id"], "position": s["position"], "team": s["team"], "value": float(row["value"]),
+                   "injury_status": s["injury_status"], "week0": week}
+            s["role"] = lineup_role(add, my_players, by_id.get(s["drop"]["player_id"]) if s["drop"] else None, slots, byes, week)
             s["swap"] = swap_detail(s, pool, my_players, slots, sched_for, byes, week)
+
+        if not smart:
+            closest = closest_call(viable, my_players, slots)
 
     # ---- Market movers
     movers = market_movers(pool, rostered, sched_for, badge_for, mine_found)
@@ -736,10 +805,10 @@ def build(league_id=None, my_roster_id=None, scoring=None, now=None, limit=10, e
     deep = [player_card(pid, r, sched_for(pid, r), badge_for(pid),
                         {"usage_score": _num(r["usage_score"]), "trending_adds": int(trend48.get(pid, 0))})
             for pid, r in top.iterrows()]
-    cuffs = handcuff_index(depth, pool, rostered)
+    cuffs = handcuff_index(depth, pool, rostered, mine={p["player_id"] for p in my_players})
 
     return {"season": bundle["season"], "week": week, "league": status,
-            "needs": need, "smart_match": smart, "market_movers": movers, "deep_dive": deep,
+            "needs": need, "smart_match": smart, "closest": closest, "market_movers": movers, "deep_dive": deep,
             "handcuffs": cuffs, "has_league": mine_found,
             "weights": WEIGHTS, "not_available": ["Route participation (no public 2026 data)",
                                                   "Roster % and claim share (Sleeper doesn't publish them)",
@@ -807,10 +876,10 @@ def market_movers(pool, rostered, sched_for, badge_for, has_league, limit=15):
     return out[:limit]
 
 
-def handcuff_index(depth, pool, rostered, limit=20):
+def handcuff_index(depth, pool, rostered, limit=20, mine=()):
     """Each team's RB2, ranked by what the RB1 role is worth (the starter's ROS
     pts/week), with the backup's current snap share and whether the starter is
-    banged up right now."""
+    banged up right now. The backups to running backs in `mine` (your own roster) are marked `yours` and always kept."""
     out = []
     for team, chart in depth.items():
         rb = [p for p in chart.get("RB", []) if p in pool.index]
@@ -826,6 +895,6 @@ def handcuff_index(depth, pool, rostered, limit=20):
                     "backup_ros": _num(backup["value"]), "backup_snap_pct": _num(backup.get("snap_pct") * 100 if pd.notna(backup.get("snap_pct")) and backup.get("snap_pct") <= 1 else backup.get("snap_pct")),
                     "starter": starter["player_display_name"], "starter_ros": _num(starter["value"]),
                     "starter_status": st_status, "live": st_status in UNAVAILABLE_NOW | {"Questionable", "Doubtful"},
-                    "available": rb[1] not in rostered, "index": _num(starter["value"])})
-    out.sort(key=lambda c: (-int(c["live"]), -(c["index"] or 0)))
+                    "available": rb[1] not in rostered, "yours": rb[0] in mine, "index": _num(starter["value"])})
+    out.sort(key=lambda c: (-int(c["yours"]), -int(c["live"]), -(c["index"] or 0)))
     return out[:limit]

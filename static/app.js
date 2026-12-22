@@ -767,7 +767,7 @@ function reloadTeamTab() {
   if (state.tab === "waivers") loadWaivers();
   if (state.tab === "news") loadNews();
   if (state.tab === "draft") loadDraftTab();
-  if (state.tab === "trade") { openTradeTools(); }
+  if (state.tab === "trade") { state.tradeTool = state.tradeTool || $("#tab-trade").dataset.tool; openTradeTools(); }   // new league or scoring: stay on the tool you had open
   if (state.tab === "startsit") loadStartSitTab();
 }
 
@@ -2382,15 +2382,16 @@ function wirePlayerCard(root, p) {
   findBtn.addEventListener("click", () => {
     state.shopSelected.clear();
     state.tradeWant = { player_id: pid, name: p.player_display_name };
+    state.tradeTool = "finder";
     closeModal();
     switchTab("trade");
   });
   tradeBtn.addEventListener("click", () => {
     state.tradeWant = null;
     state.shopSelected = new Set([pid]);
+    state.tradeTool = "finder";
     closeModal();
     switchTab("trade");
-    showToast(`${p.player_display_name} selected. Hit "Find trades for selected".`);
   });
 
   // Real tabs: one pane at a time, header stays put, the pane scrolls.
@@ -3507,7 +3508,7 @@ function renderTradeChips(side) {
     });
     row.appendChild(chip);
   });
-  if (!state[listKey].length) row.textContent = side === "a" ? "Choose from your roster" : "Choose from their roster";
+  if (!state[listKey].length) row.textContent = side === "a" ? "Type a name, or tap your roster below." : "Type any player in your league. We'll find his team.";
   $(`#trade-${side}-roster`).querySelectorAll(".trade-roster-row").forEach((item) => {
     const picked = state[listKey].some((p) => p.player_id === item.dataset.pid);
     item.classList.toggle("selected", picked);
@@ -3815,12 +3816,20 @@ function openTradeTools() {
   tradeAnalysisVersion++;
   tradeTeams = null;
   closeTradeVerdict();
-  selectTradeTool("finder");
+  // Opens on "Check a trade" unless a link asked for another tool ("Find a trade" on a player card, a trade alert).
+  const tool = tradeHub.pendingAlert != null ? "activity" : state.tradeTool || "builder";
+  state.tradeTool = null;
+  selectTradeTool(tool);
   if (!connected) return;
-  loadTradeFinder();
-  $(".tf-choose").open = !!state.shopSelected.size && !state.tradeWant;
   loadTradeAlerts();
   if (tradeHub.pendingAlert != null) consumePendingTradeAlert();
+  else openTradeTool(tool);
+}
+
+function openTradeTool(tool) {
+  if (tool === "builder") loadTradeAnalyzer();
+  if (tool === "finder") loadTradeFinder();
+  if (tool === "activity") loadTradeActivity();
 }
 
 async function loadTradeAnalyzer(offer) {
@@ -3832,7 +3841,7 @@ async function loadTradeAnalyzer(offer) {
   select.disabled = true;
   for (const side of ["a","b"]) {
     $(`#trade-${side}-roster`).innerHTML = '<div class="loading">Loading roster…</div>';
-    $(`#trade-${side}-chips`).textContent = "Loading…";
+    if (offer) $(`#trade-${side}-chips`).textContent = "Loading…"; else renderTradeChips(side);     // your picks stay put while the rosters load
   }
   try {
     const data = tradeTeams || await api("/api/trade/teams");
@@ -3845,7 +3854,9 @@ async function loadTradeAnalyzer(offer) {
     select.disabled = !partners.length;
     if (!select.value) throw new Error("Choose an available trade partner.");
     const roster = (rid) => api(`/api/trade/roster?roster_id=${encodeURIComponent(rid)}${scoringQS()}`);
-    const [mine, theirs] = await Promise.all([roster(data.my_roster_id), roster(id)]);
+    // Your own roster doesn't change when you switch partner: fetch it once per visit.
+    data.mine = data.mine || roster(data.my_roster_id).catch((e) => { data.mine = null; throw e; });
+    const [mine, theirs] = await Promise.all([data.mine, roster(id)]);
     if (version !== tradeVersion) return;
     const match = (list, selected) => list.filter((p) => selected.some((x) => x.player_id === p.player_id));
     const give = match(mine.players, offer?.you_give || state.tradeA);
@@ -3853,6 +3864,8 @@ async function loadTradeAnalyzer(offer) {
     if (offer && (give.length !== offer.you_give.length || get.length !== offer.you_get.length)) {
       throw new Error("The rosters changed. Run Trade Finder again.");
     }
+    const missing = offer ? [] : [...state.tradeA, ...state.tradeB].filter((p) => ![...give, ...get].some((x) => x.player_id === p.player_id));
+    if (missing.length) showToast(`We can't value ${missing.map((p) => p.player_display_name).join(" or ")} yet, so he was left out.`);
     state.tradeA = give;
     state.tradeB = get;
     state.tradeTeamA = mine;
@@ -3862,7 +3875,6 @@ async function loadTradeAnalyzer(offer) {
     renderTradeRosterList("#trade-b-roster", theirs.players, "b");
     renderTradeChips("a");
     renderTradeChips("b");
-    fillQuickEntry();
   } catch (err) {
     if (version !== tradeVersion) return;
     $("#trade-a-roster").textContent = err.message;
@@ -3884,19 +3896,14 @@ function initTrade() {
     if (b.getAttribute("aria-pressed") === "true") return;
     closeTradeVerdict();
     selectTradeTool(b.dataset.tool);
-    if (b.dataset.tool === "builder") loadTradeAnalyzer();
-    if (b.dataset.tool === "activity") loadTradeActivity();
+    openTradeTool(b.dataset.tool);
   });
   $("#trade-find-match").addEventListener("click", () => {
     const partner = state.tradeTeamB?.team_name || "your partner";
     runConstrainedFinder({ give: tradePids(state.tradeA), want: tradePids(state.tradeB), target: state.tradeOpponentRosterId,
       title: `Completing your deal with ${partner}` });
   });
-  ["a", "b"].forEach((side) => {
-    const input = $(`#trade-quick-${side}`);
-    input.addEventListener("change", () => quickAdd(side));
-    input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); quickAdd(side); } });
-  });
+  Moves.initTradeEntry();
   $("#trade-enter-sent").addEventListener("click", () => {
     closeTradeVerdict(); selectTradeTool("builder"); loadTradeAnalyzer();
     $("#trade-quick").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "center" });
@@ -3994,10 +4001,7 @@ function renderTradeVerdict(host, ctx, data, labels) {
   } else {
     [cls, label, grade, sub] = ["tv-warn", `${esc(tvSender(ctx, labels))} up value`, "−", `Rest-of-season value ${FMT.d1(net)}`];
   }
-  const winNow = q
-    ? `<div class="tvs-stat"><span class="tv-k">Your lineup</span><b class="${q.user_starting_delta_ppg.startsWith("-") ? "neg" : "pos"}">${esc(q.user_starting_delta_ppg)}</b><small>PPG</small></div>
-       <div class="tvs-stat"><span class="tv-k">Their lineup</span><b class="${q.opponent_starting_delta_ppg.startsWith("-") ? "neg" : "pos"}">${esc(q.opponent_starting_delta_ppg)}</b><small>PPG</small></div>`
-    : `<div class="tvs-na">${ctx.source === "alert" ? "Win-now needs your starting lineup, so it is shown for trades built with your team." : "Win-now needs a connected Sleeper league and a partner team. Build or find a trade with one of your leaguemates to see the lineup change."}</div>`;
+  const winNow = `<div class="tvs-na">${ctx.source === "alert" ? "Win-now needs your starting lineup, so it is shown for trades built with your team." : "Win-now needs a connected league and a partner team. Build or find a trade with one of your leaguemates to see the lineup change."}</div>`;
   const unvalued = (ctx.unvalued || []).length ? `<div class="tvs-foot">Not valued: ${ctx.unvalued.map(esc).join(", ")}.</div>` : "";
   // Part of this trade has no value on file, so the numbers cover only the rest of it: say that instead of a confident call.
   if ((ctx.unvalued || []).length) {
@@ -4011,6 +4015,13 @@ function renderTradeVerdict(host, ctx, data, labels) {
   const disagree = ev && chartSays && rosSays && chartSays !== rosSays && labels[0] === "You send"
     ? `<div class="tvs-why">The trade chart and the rest-of-season numbers point opposite ways here: the chart prices market value, the bars below are this season's production.</div>` : "";
   const hasEngine = ctx.opponentRosterId != null && !ctx.valueOnly;
+  // With both rosters known the screen leads with the call (accept / counter / decline) and who gains; without them, or
+  // with an asset we can't value, it stays a plain value read.
+  const partial = (ctx.unvalued || []).length > 0;
+  const call = ev && !partial ? Moves.callFor(ev, net, ctx.source === "finder") : null;
+  const settled = call && call.key === "accept" && ev.verdict.status === "APPROVED";      // nothing to counter: the finder isn't asked
+  const counter = ctx.canCounter && hasEngine && !settled
+    ? `<section class="tvs-panel tvs-counter" id="tvs-counter"><h3>${call && call.key === "decline" ? "What to ask for instead" : call && call.key === "accept" ? "If they say no" : "Counter with this"}</h3><div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Asking the finder for a counter…</span></div></section>` : "";
   const actions = [];
   if (ctx.canEdit && ctx.opponentRosterId != null) actions.push(`<button type="button" class="secondary-btn" data-tvs="edit">Edit in builder</button>`);
   if (ctx.canEdit && ctx.opponentRosterId != null) actions.push(`<button type="button" class="secondary-btn" data-tvs="more">More options from the finder</button>`);
@@ -4018,13 +4029,14 @@ function renderTradeVerdict(host, ctx, data, labels) {
     <div class="tvs-bar"><button type="button" class="pill" data-tvs="back">← Back</button>
       <span class="tvs-kicker">TRADE VERDICT${ctx.partner ? ` // ${esc(ctx.partner)}` : ""}${ctx.leagueName ? ` // ${esc(ctx.leagueName)}` : ""}</span></div>
     ${ctx.title ? `<div class="tvs-title">${esc(ctx.title)}</div>` : ""}
-    <div class="tvs-hero ${cls}">
+    ${call ? Moves.callHeroHtml(ev, net, ctx.partner, ctx.source === "finder", disagree) : `<div class="tvs-hero ${cls}">
       <div class="tvs-grade">${esc(grade)}</div>
       <div class="tvs-hero-main"><div class="tvs-label">${label}</div><div class="tvs-sub">${sub}</div>
         ${ev ? `<div class="tvs-why">${esc(ev.verdict.summary_reason)}</div>${disagree}` : (data.recommendation ? `<div class="tvs-why">${esc(data.recommendation.headline)}</div>` : "")}</div>
-    </div>
-    <div class="tvs-grid">
-      <section class="tvs-panel"><h3>Win now</h3><div class="tvs-stats">${winNow}</div></section>
+    </div>`}
+    ${call && call.key !== "accept" ? counter : ""}
+    <div class="tvs-grid${q ? " one" : ""}">
+      ${q ? "" : `<section class="tvs-panel"><h3>Win now</h3><div class="tvs-stats">${winNow}</div></section>`}
       <section class="tvs-panel"><h3>Rest of season</h3>
         <div class="tvs-ros">
           <div class="tvs-bar-row"><span>${esc(labels[0])}</span><div class="tvs-track"><i style="width:0" data-w="${(a.total_value / mx * 100).toFixed(1)}"></i></div><b class="thv-num" data-target="${a.total_value}"></b></div>
@@ -4034,7 +4046,7 @@ function renderTradeVerdict(host, ctx, data, labels) {
     </div>
     <div class="trade-players-compare"><div><div class="tv-k">${esc(labels[0])}</div>${tvsPlayersHtml(a.players)}</div><div><div class="tv-k">${esc(labels[1])}</div>${tvsPlayersHtml(b.players)}</div></div>
     ${unvalued}
-    ${ctx.canCounter && hasEngine ? `<section class="tvs-panel tvs-counter" id="tvs-counter"><h3>Counter</h3><div class="trade-analyzing"><div class="trade-scan-bar"></div><span>Asking the finder for a counter…</span></div></section>` : ""}
+    ${call && call.key !== "accept" ? "" : counter}
     ${ev ? `<details class="tv-more"><summary>Full engine breakdown</summary>${tradeVerdictHtml(ev, false)}</details>` : ""}
     ${actions.length ? `<div class="tvs-actions">${actions.join("")}</div>` : ""}
     <div class="tvs-foot">Values are the engine's rest-of-season numbers; the acceptance chance is an estimate from the listed factors, not a measured rate.</div>
@@ -4051,7 +4063,7 @@ function renderTradeVerdict(host, ctx, data, labels) {
   wireTradeVerdict(host);
   host.querySelectorAll(".thv-num[data-target]").forEach((n) => countUp(n, Number(n.dataset.target)));
   requestAnimationFrame(() => host.querySelectorAll(".tvs-track i[data-w]").forEach((i) => { i.style.width = i.dataset.w + "%"; }));
-  if (ctx.canCounter && hasEngine) loadTradeCounter(host, ctx, ev);
+  if (counter) loadTradeCounter(host, ctx, ev);
 }
 
 // A counter is whatever the finder would send for the players in this trade: your side (up to two) and what you want
@@ -4069,17 +4081,16 @@ async function loadTradeCounter(host, ctx, ev) {
       `target_roster_id=${encodeURIComponent(ctx.opponentRosterId)}`].filter(Boolean).join("&");
     const data = await api(`/api/trade-finder?${qs}`);
     if (version !== tradeHub.verdictVersion) return;
-    const alt = (data.suggestions || []).filter((s) => !same(s));
+    const s = Moves.pickCounter((data.suggestions || []).filter((x) => x.analysis && !same(x)), Moves.offerCall);
     const ok = ev?.verdict?.status === "APPROVED";
-    if (!alt.length) {
-      box.querySelector(".trade-analyzing").outerHTML = `<div class="muted">${ok ? "This already passes every check, and the finder has no better version for both sides." : "The finder has no version of this deal that passes every check for both sides. Try changing a player in the builder."}</div>`;
+    if (!s) {
+      box.querySelector(".trade-analyzing").outerHTML = `<div class="muted">${ok ? "This already passes every check, and the finder has no better version for both sides." : "The finder has no version of this deal that helps you and works for them. Try changing a player in the builder."}</div>`;
       return;
     }
-    const s = alt[0];
     box.querySelector(".trade-analyzing").outerHTML = `<div class="tvs-counter-body">
-      <div class="tvs-counter-k">${ok ? "Another version that works" : "The finder would counter with"}</div>
+      <div class="tvs-counter-k">${ok ? "Another version that works" : "A version both sides can live with"}</div>
       <div class="ts-swap"><div class="ts-side"><b class="ll-kicker">You send</b>${playerChipsHtml(s.you_give)}</div><div class="ts-side"><b class="ll-kicker">You receive</b>${playerChipsHtml(s.you_get)}</div></div>
-      ${tradeVerdictHtml(s.analysis, true)}
+      ${Moves.compactCallHtml(s)}
       <div class="tvs-actions"><button type="button" class="secondary-btn" data-counter="open">See this verdict</button><button type="button" class="secondary-btn" data-counter="edit">Edit in builder</button></div></div>`;
     box.querySelector('[data-counter="open"]').addEventListener("click", () => openTradeVerdict(suggestionToCtx(s)));
     box.querySelector('[data-counter="edit"]').addEventListener("click", () => { closeTradeVerdict(); loadTradeIntoBuilder(s); });
@@ -4129,25 +4140,6 @@ function updateFindMatch() {
   const a = state.tradeA.length, g = state.tradeB.length;
   b.disabled = !(state.tradeOpponentRosterId != null && (a || g) && a <= 2 && g <= 2);
   b.title = a > 2 || g > 2 ? "The finder works with up to two players per side" : "Lock the players you want to give or get (up to two each) and the finder completes the deal";
-}
-
-// Quick entry for "a friend sent me this": type a name, it joins that side of the trade.
-function fillQuickEntry() {
-  const fill = (id, players) => { const dl = $(id); if (dl) dl.innerHTML = (players || []).map((p) => `<option value="${esc(p.player_display_name)}"></option>`).join(""); };
-  fill("#trade-quick-a-list", state.tradeTeamA?.players);
-  fill("#trade-quick-b-list", state.tradeTeamB?.players);
-}
-function quickAdd(side) {
-  const input = $(`#trade-quick-${side}`);
-  const name = input.value.trim().toLowerCase();
-  if (!name) return;
-  const pool = (side === "a" ? state.tradeTeamA : state.tradeTeamB)?.players || [];
-  const hit = pool.find((p) => (p.player_display_name || "").toLowerCase() === name);
-  if (!hit) return;
-  const key = side === "a" ? "tradeA" : "tradeB";
-  if (!state[key].some((p) => p.player_id === hit.player_id)) state[key].push(hit);
-  input.value = "";
-  renderTradeChips(side);
 }
 
 // ---- alerts: badge, banners, activity list ----
@@ -4313,21 +4305,6 @@ function wvCount(n) {
   return n >= 1000 ? `${short(n / 1e3)}k` : String(n);
 }
 
-function wvStatusHtml(st, week) {
-  if (!st) {
-    return `<div class="wv-stat"><span class="wv-k">Waivers for</span><span class="wv-v">Week ${esc(week)}</span></div>
-      <div class="wv-stat wv-stat-wide"><span class="wv-k">Your league</span><span class="wv-v small">${state.user ? "Connect your Sleeper or ESPN league in Settings to see your FAAB, waiver order and picks matched to your roster." : "Sign in and connect a Sleeper or ESPN league to see your FAAB, waiver order and picks matched to your roster."}</span></div>`;
-  }
-  const faab = st.is_faab
-    ? `<div class="wv-stat"><span class="wv-k">FAAB budget left</span><span class="wv-v">$${fmtTotal(st.faab_remaining)}<span class="wv-sub">${fmtTotal(st.faab_remaining_pct, 0)}% of $${fmtTotal(st.faab_budget)}</span></span></div>`
-    : `<div class="wv-stat"><span class="wv-k">Format</span><span class="wv-v">${esc(st.waiver_type)}<span class="wv-sub">No FAAB budget</span></span></div>`;
-  const prio = st.priority != null
-    ? `<div class="wv-stat"><span class="wv-k">Waiver priority</span><span class="wv-v">#${esc(st.priority)}<span class="wv-sub">of ${esc(st.teams)} teams</span></span></div>` : "";
-  const run = st.next_run
-    ? `<div class="wv-stat"><span class="wv-k">Next run</span><span class="wv-v"><span class="wv-live" id="wv-countdown" data-at="${esc(st.next_run)}" data-every="${esc(st.next_run_every_days || 7)}"></span><span class="wv-sub">${esc(st.next_run_label)}</span></span></div>` : "";
-  return `${faab}${prio}${run}<div class="wv-stat"><span class="wv-k">Waivers for</span><span class="wv-v">Week ${esc(week)}<span class="wv-sub">Byes and injuries checked 3 weeks out</span></span></div>`;
-}
-
 function wvTick() {
   const elc = document.getElementById("wv-countdown");
   if (!elc) { clearInterval(wvTimer); wvTimer = null; return; }
@@ -4347,13 +4324,9 @@ function wvTick() {
   elc.textContent = d ? `${d}d ${h}h ${m}m` : `${h}h ${m}m`;
 }
 
-function wvNeedsHtml(needs) {
-  if (!needs) return "";
-  const hot = Object.entries(needs).filter(([, n]) => n.multiplier > 1).sort((a, b) => b[1].multiplier - a[1].multiplier);
-  if (!hot.length) return `<div class="wv-need-none">No urgent holes for the next 3 weeks, so these are pure upgrades.</div>`;
-  return hot.map(([pos, n]) => `<div class="wv-need ${n.multiplier >= 1.4 ? "hot" : ""}" title="${esc(n.multiplier.toFixed(2))}x need">
-      <b>${esc(pos)} need</b><span>${n.reasons.map(esc).join(" · ")}</span>
-    </div>`).join("");
+function wvNeedsHtml(needs, coveredPos) {
+  const hot = Object.entries(needs || {}).filter(([pos, n]) => n.multiplier > 1 && pos !== coveredPos).sort((a, b) => b[1].multiplier - a[1].multiplier);
+  return hot.map(([pos, n]) => `<div class="wv-need ${n.multiplier >= 1.4 ? "hot" : ""}"><b>Thin at ${esc(pos)}</b><span>${n.reasons.map(esc).join(" · ")}</span></div>`).join("");
 }
 
 function wvBidsHtml(bids) {
@@ -4366,35 +4339,10 @@ function wvBidsHtml(bids) {
     </div>`).join("")}</div>`;
 }
 
-function wvSmartCardHtml(s, i) {
-  const parts = WV_PARTS.map(([k, label]) => {
-    const v = Math.round(s.wps_parts[k]);
-    return `<span class="wv-part"><em>${label}<b>${v}</b></em><s><i style="width:${v}%"></i></s></span>`;
-  }).join("");
-  const drop = s.drop
-    ? `<span class="wv-chip-drop"><i>−</i>${esc(s.drop.name)} <span class="muted">${esc(s.drop.position)} · ${FMT.d1(s.drop.ros)}/wk</span></span>`
-    : `<span class="wv-chip-drop"><i>○</i><span class="muted">Open roster spot</span></span>`;
-  const why = s.need_reasons && s.need_reasons.length ? `<div class="wv-why">${esc(s.need_reasons[0])}</div>` : "";
-  const g = s.gain_ros;
-  return `<div class="wv-card" data-i="${i}">
-    <span class="wv-rank">#${i + 1}</span>
-    <div class="wv-card-top">
-      <img ${headshotAttrs(wvPlayer(s))} alt="">
-      <div class="wv-card-id">
-        <div class="wv-name kbd-click" data-pid="${esc(s.player_id)}" role="button" tabindex="0">${playerNameHtml(s)}</div>
-        <div class="wv-meta"><span class="pos-chip pos-${esc(s.position)}">${esc(s.position)}</span>next 4 <span class="wv-grade g-${esc(s.schedule.grade.toLowerCase())}">${esc(s.schedule.grade)}</span>${wvBadgeHtml(s)}</div>
-      </div>
-      <div class="wv-ring" style="--p:${Math.round(s.wps)}" title="Waiver Priority Score: 35% need + 30% value over replacement (VORP) + 25% usage + 10% schedule"><b>${Math.round(s.wps)}</b><span>WPS</span></div>
-    </div>
-    <div class="wv-gain">
-      <span class="wv-gain-n ${g >= 0 ? "pos" : "neg"}">${wvSigned(g)}<small>/wk</small></span>
-      <span class="wv-gain-t">to your starting lineup<br><b>${wvSigned(s.gain_next3)}</b> pts/wk over the next 3 weeks</span>
-    </div>
-    <div class="wv-swaprow"><span class="wv-k">${s.drop ? "Drop" : "Use"}</span>${drop}</div>
-    ${why}
-    <details class="wv-evidence"><summary>Why this pickup?</summary><div class="wv-parts">${parts}</div>${wvBidsHtml(s.bids)}</details>
-    <div class="wv-card-foot"><button class="wv-compare" data-i="${i}">Compare the swap →</button></div>
-  </div>`;
+// A player already recommended above says so in the lists below, so seeing him twice means something.
+function wvPickTag(pid) {
+  const i = ((state.wvData && state.wvData.smart_match) || []).findIndex((s) => s.player_id === pid);
+  return i < 0 ? "" : `<span class="wv-chip ok">${i ? "Good move" : "Your best move"}</span>`;
 }
 
 function wvPlayerCellHtml(p, extras) {
@@ -4415,25 +4363,24 @@ function wvMoversHtml(movers, hasLeague) {
       : m.velocity < 0.8 ? `<span class="wv-velo cool">${m.velocity}x yesterday</span>` : `<span class="wv-velo">${m.velocity}x yesterday</span>`;
     const avail = m.available == null ? "" : m.available ? `<span class="wv-chip ok">Available</span>` : `<span class="wv-chip">Rostered</span>`;
     return `<tr data-pid="${esc(m.player_id)}" tabindex="0" class="kbd-click">
-      <td>${wvPlayerCellHtml(m, wvBadgeHtml(m))}</td>
+      <td>${wvPlayerCellHtml(m, wvBadgeHtml(m) + (wvPickTag(m.player_id) || avail))}</td>
       <td class="tabular"><span class="wv-net">${m.net_24h >= 0 ? "+" : "−"}${wvCount(Math.abs(m.net_24h))}</span></td>
       <td class="tabular muted">+${wvCount(m.adds_24h)} / ${m.drops_24h == null ? "—" : "−" + wvCount(m.drops_24h)}</td>
-      <td>${vel}</td><td>${avail}</td></tr>`;
+      <td>${vel}</td></tr>`;
   }).join("");
   return `<div class="hint">Sleeper-wide adds minus drops in the last 24 hours, and today's adds vs the day before. "—" = too few drops to make Sleeper's top-200 list.${hasLeague ? "" : " Connect a league to see who's available in yours."}</div>
-    <div class="board-wrap"><table class="wv-table"><thead><tr><th>Player</th><th>Net 24h</th><th>Adds / drops</th><th>Pace</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+    <div class="board-wrap"><table class="wv-table"><thead><tr><th>Player</th><th>Net 24h</th><th>Adds / drops</th><th>Pace</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 function wvCuffsHtml(cuffs, hasLeague) {
   if (!cuffs.length) return `<div class="empty">No depth chart data right now.</div>`;
   const rows = cuffs.map((c) => `<tr data-pid="${esc(c.backup_id)}" tabindex="0" class="kbd-click">
-      <td><span class="player-name">${esc(c.backup)}</span> <span class="muted small">${esc(c.team)} RB2</span></td>
-      <td>${esc(c.starter)}${c.starter_status ? ` <span class="wv-chip warn">${esc(c.starter_status)}</span>` : ""}</td>
+      <td><span class="player-name">${esc(c.backup)}</span>${teamTagHtml(c.team)}${hasLeague ? `<div>${wvPickTag(c.backup_id) || `<span class="wv-chip${c.available ? " ok" : ""}">${c.available ? "Available" : "Rostered"}</span>`}</div>` : ""}</td>
+      <td>${esc(c.starter)}${c.yours ? ` <span class="wv-chip ok">Yours</span>` : ""}${c.starter_status ? ` <span class="wv-chip warn">${esc(c.starter_status)}</span>` : ""}</td>
       <td class="tabular"><b>${FMT.d1(c.index)}</b> <span class="muted small">pts/wk</span></td>
-      <td class="tabular">${c.backup_snap_pct == null ? "—" : fmtTotal(c.backup_snap_pct, 0) + "%"}</td>
-      <td>${hasLeague ? (c.available ? `<span class="wv-chip ok">Available</span>` : `<span class="wv-chip">Rostered</span>`) : ""}</td></tr>`).join("");
-  return `<div class="hint">Each team's RB2 from the current depth chart, ranked by what the starter's job is worth. Backups whose starter is hurt right now come first.</div>
-    <div class="board-wrap"><table class="wv-table"><thead><tr><th>Backup</th><th>Behind</th><th>Job is worth</th><th>Backup snap %</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`;
+      <td class="tabular">${c.backup_snap_pct == null ? "—" : fmtTotal(c.backup_snap_pct, 0) + "%"}</td></tr>`).join("");
+  return `<div class="hint">Each team's RB2 from the current depth chart, ranked by what the starter's job is worth. ${cuffs.some((c) => c.yours) ? "Backups to your own running backs come first, then" : "First up:"} backups whose starter is hurt right now.</div>
+    <div class="board-wrap"><table class="wv-table"><thead><tr><th>Backup</th><th>Behind</th><th>Job is worth</th><th>Backup snap %</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // The original waiver list (rank, SCORE, FORM, FPTS/G, trending) with the
@@ -4484,7 +4431,7 @@ function wvDeepRender() {
   const cell = (p, k) => {
     switch (k) {
       case "rank": return `<td class="rank-cell">${p.rank}</td>`;
-      case "name": return `<td>${wvPlayerCellHtml(p, wvTrendHtml(p) + wvBadgeHtml(p))}</td>`;
+      case "name": return `<td>${wvPlayerCellHtml(p, wvTrendHtml(p) + wvBadgeHtml(p) + wvPickTag(p.player_id))}</td>`;
       case "SCORE": return `<td>${p.SCORE == null ? "—" : scoreCell(p.SCORE)}</td>`;
       case "FORM": return `<td>${formCell(p.FORM)}</td>`;
       case "fpts_pg": return `<td class="tabular">${n(p.fpts_pg)}</td>`;
@@ -4548,46 +4495,6 @@ function wvWireRows(container) {
     r.addEventListener("click", () => openPlayerModal(r.dataset.pid)));
 }
 
-function wvSmartRender() {
-  const d = state.wvData;
-  const track = $("#wv-smart");
-  $("#wv-pages").hidden = true;
-  track.scrollLeft = 0;
-  if (!d.has_league) {
-    $("#wv-smart").innerHTML = `<div class="empty">Connect your Sleeper or ESPN league to get free agents scored against your roster, with the player to drop. <button type="button" class="pill" id="wv-connect">Connect your league</button></div>`;
-    $("#wv-connect")?.addEventListener("click", () => (state.user ? goToLeagueConnect() : switchTab("settings")));
-    return;
-  }
-  if (!d.smart_match.length) {
-    $("#wv-smart").innerHTML = `<div class="empty">No free agent improves your starting lineup right now.</div>`;
-    return;
-  }
-  const shown = d.smart_match;
-  $("#wv-smart").innerHTML = shown.map(wvSmartCardHtml).join("");
-  $("#wv-smart").querySelectorAll(".wv-compare").forEach((b) =>
-    b.addEventListener("click", () => wvSwapModal(d.smart_match[Number(b.dataset.i)])));
-  wvWireRows($("#wv-smart"));
-  updateWaiverPages();
-}
-
-function updateWaiverPages() {
-  const track = $("#wv-smart");
-  const cards = track.querySelectorAll(".wv-card");
-  const max = track.scrollWidth - track.clientWidth;
-  $("#wv-pages").hidden = !cards.length || max < 2 || !track.clientWidth;
-  if ($("#wv-pages").hidden) return;
-  const left = track.getBoundingClientRect().left;
-  const shown = [...cards].map((c, i) => {
-    const box = c.getBoundingClientRect();
-    const mid = box.left + box.width / 2;
-    return mid >= left && mid <= left + track.clientWidth ? i + 1 : null;
-  }).filter(Boolean);
-  const range = shown.length > 1 ? shown[0] + "–" + shown[shown.length - 1] : shown[0];
-  if (range) $("#wv-count").textContent = range + " of " + cards.length;
-  $("#wv-prev").disabled = track.scrollLeft <= 1;
-  $("#wv-next").disabled = track.scrollLeft >= max - 1;
-}
-
 let waiverVersion = 0;
 const WAIVER_CACHE_MS = 3 * 60 * 1000;
 // One waiver-engine result per team + scoring, shared by the Waivers tab and the Waiver Add! cards (so My Team never
@@ -4612,17 +4519,18 @@ function waiverFetch() {
 
 function wvApply(d) {
   state.wvData = d;
-  $("#wv-status").innerHTML = wvStatusHtml(d.league, d.week);
+  $("#tab-waivers").classList.remove("failed");
+  $("#wv-status").innerHTML = Moves.factsHtml(d.league, d.week);
   if (!wvTimer && d.league?.next_run) wvTimer = setInterval(wvTick, 30000);
   wvTick();
   $("#wv-note").textContent = d.note || "";
-  $("#wv-needs").innerHTML = wvNeedsHtml(d.needs);
-  wvSmartRender();
+  $("#wv-needs").innerHTML = wvNeedsHtml(d.needs, d.smart_match[0] && d.smart_match[0].need_reasons?.length ? d.smart_match[0].position : null);
+  Moves.renderWaiverAnswer(d);
   $("#wv-movers").innerHTML = wvMoversHtml(d.market_movers, d.has_league);
   $("#wv-cuffs").innerHTML = wvCuffsHtml(d.handcuffs, d.has_league);
   $("#wv-gaps").textContent = `Not shown: ${d.not_available.join("; ")}. xFP = expected points from his touches (our model). FAAB bids are our suggestion, not a market consensus.`;
   $("#waivers-hint").textContent = d.has_league
-    ? "Ranked by PVS, excluding everyone rostered in your league. 🔥 = adds on Sleeper in the last 48h."
+    ? "Nobody here is rostered in your league. Ranked by PVS; 🔥 is adds on Sleeper in the last 48 hours."
     : "Ranked by PVS. Connect your Sleeper or ESPN league in Settings to hide players who are already rostered.";
   wvDeepRender();
   ["#wv-movers", "#wv-cuffs"].forEach((sel) => wvWireRows($(sel)));
@@ -4633,7 +4541,7 @@ function wvApply(d) {
 function wvSpotlight() {
   state.wvFocus = false;
   const fits = $("#wv-fits"), track = $("#wv-smart");
-  if (!fits || !track.querySelector(".wv-card")) return;
+  if (!fits || !track.querySelector(".mv-hero")) return;
   fits.scrollIntoView({behavior: reducedMotion() ? "auto" : "smooth", block: "start"});
   track.classList.remove("wv-spotlight");
   void track.offsetWidth;
@@ -4648,17 +4556,19 @@ async function loadWaivers(pos) {
     return;
   }
   const version = ++waiverVersion;
-  $("#wv-pages").hidden = true;
   const cached = waiverCached();
   if (cached) {
     wvApply(cached);
     return;
   }
   state.wvData = null;
+  $("#tab-waivers").classList.remove("failed");
   const body = $("#waivers-body");
   body.innerHTML = `<tr><td colspan="6">${skeletonRows(8, 2)}</td></tr>`;
-  $("#wv-smart").innerHTML = `<div class="loading">Scoring free agents against your roster…</div>`;
-  stillWorking($("#wv-smart .loading"));
+  $("#wv-status").replaceChildren(); $("#wv-needs").replaceChildren(); $("#wv-note").textContent = "";
+  $("#wv-list-more").style.display = "none";
+  $("#wv-movers").innerHTML = $("#wv-cuffs").innerHTML = skeletonRows(6, 2);
+  Moves.waiverLoading($("#wv-smart"));
   try {
     const d = await waiverFetch();
     if (version !== waiverVersion) return;
@@ -4666,7 +4576,8 @@ async function loadWaivers(pos) {
   } catch (e) {
     if (version !== waiverVersion) return;
     state.wvFocus = false;
-    body.innerHTML = "";
+    $("#tab-waivers").classList.add("failed");
+    body.innerHTML = $("#wv-movers").innerHTML = $("#wv-cuffs").innerHTML = "";
     $("#wv-smart").replaceChildren(retryBox(e.message, () => loadWaivers()));
   }
 }
@@ -4674,13 +4585,13 @@ async function loadWaivers(pos) {
 // ---- Waiver Add!: the waiver engine's top real pickup for THIS roster, at the end of the bench ----
 function waiverTopPick(d) {
   if (!d || !d.has_league) return null;
-  return (d.smart_match || []).find((s) => s.gain_ros > 0) || null;
+  return (d.smart_match || [])[0] || null;      // the same move the Waivers tab opens on; the engine only lists real gains
 }
 function waiverAddHtml(s, seen) {
   const why = (s.need_reasons && s.need_reasons[0]) || "";
   return `<button type="button" class="wa-card${seen ? " seen" : ""}" data-waiver-add="1" aria-label="Waiver add: ${esc(s.name)}. Open the waiver page.">
     <img ${headshotAttrs(wvPlayer(s))} alt="">
-    <span><b><span class="wa-pos">${esc(s.position)}</span>${esc(s.name)}${teamTagHtml(wvPlayer(s).recent_team || s.team)}</b><small>${wvSigned(s.gain_ros)} pts/wk to your lineup${s.drop ? " · drop " + esc(s.drop.name) : ""}</small>${why ? `<small class="wa-why">${esc(why)}</small>` : ""}</span>
+    <span><b><span class="wa-pos">${esc(s.position)}</span>${esc(s.name)}${teamTagHtml(wvPlayer(s).recent_team || s.team)}</b><small>${Moves.signed(Moves.moveGain(s).value)} ${Moves.moveGain(s).when}${s.drop ? " · drop " + esc(s.drop.name) : ""}</small>${why ? `<small class="wa-why">${esc(why)}</small>` : ""}</span>
     <span class="wa-tag">Waiver Add!</span></button>`;
 }
 function mountWaiverAdd() {
@@ -4707,9 +4618,8 @@ document.addEventListener("click", (e) => {
 
 function initWaiverControls() {
   document.querySelectorAll(".wv-tab").forEach((t) => t.addEventListener("click", () => {
-    document.querySelectorAll(".wv-tab").forEach((x) => x.classList.toggle("active", x === t));
-    $("#wv-movers").style.display = t.dataset.wv === "movers" ? "" : "none";
-    $("#wv-cuffs").style.display = t.dataset.wv === "cuffs" ? "" : "none";
+    document.querySelectorAll(".wv-tab").forEach((x) => x.setAttribute("aria-pressed", String(x === t)));
+    ["list", "movers", "cuffs"].forEach((k) => { $(`#wv-${k}`).hidden = t.dataset.wv !== k; });
   }));
   $("#wv-advanced").addEventListener("change", () => {
     try { localStorage.setItem("wvAdvanced", $("#wv-advanced").checked ? "1" : ""); } catch (e) { /* storage off */ }
@@ -4720,16 +4630,6 @@ function initWaiverControls() {
     state.wvListAll = !state.wvListAll;
     wvDeepRender();
   });
-  const track = $("#wv-smart");
-  track.addEventListener("scroll", updateWaiverPages, {passive: true});
-  new ResizeObserver(updateWaiverPages).observe(track);
-  for (const [id, direction] of [["#wv-prev", -1], ["#wv-next", 1]]) {
-    $(id).onclick = () => {
-      const cards = track.querySelectorAll(".wv-card");
-      if (cards.length < 2) return;
-      track.scrollBy({left: direction * (cards[1].offsetLeft - cards[0].offsetLeft), behavior: reducedMotion() ? "auto" : "smooth"});
-    };
-  }
   $("#wv-head").addEventListener("click", (e) => {
     const th = e.target.closest("th[data-k]");
     if (!th) return;
@@ -5592,8 +5492,7 @@ async function loadTradeFinder(giveIds) {
   if (!state.user || !activeTeam()) { block.style.display = "none"; return; }
   block.style.display = "";
   if (giveIds) state.tradeWant = null;       // shopping your own players or scanning replaces a pending "find a trade"
-  await renderShopPicker();
-  if (version !== finderVersion) return;
+  renderShopPicker();                        // fills in on its own; the search doesn't wait for it
   if (!giveIds && state.tradeWant) { runAcquire($("#trade-finder-results"), version); $("#shop-clear-btn").style.display = "none"; return; }
 
   const results = $("#trade-finder-results");
@@ -5601,10 +5500,7 @@ async function loadTradeFinder(giveIds) {
   clearBtn.style.display = state.shopSelected.size ? "" : "none";
   $("#shop-count").textContent = state.shopSelected.size ? " · " + state.shopSelected.size + " selected" : "";
 
-  if (!giveIds) {
-    results.innerHTML = '<div class="hint">Get up to three offers at a time. Choose players above to narrow the search.</div>';
-    return;
-  }
+  giveIds = giveIds || [...state.shopSelected];      // opening the tab searches right away
   $(".tf-choose").open = false;
   // Same scan-bar treatment as the Trade Analyzer's "Analyzing trade…" state
   // — this used to be a bare loading string, at a visibly lower visual tier
@@ -5621,10 +5517,12 @@ async function loadTradeFinder(giveIds) {
     // stripping one leading "&" is well-formed either way.
     const query = (scoringQS() + giveQS).replace(/^&/, "");
     const url = query ? `/api/trade-finder?${query}` : "/api/trade-finder";
-    const data = await api(url);
+    const key = `${waiverKey()}|${url}`, hit = state.finderCache;
+    const data = hit && hit.key === key && Date.now() - hit.at < WAIVER_CACHE_MS ? hit.data : await api(url);
     if (version !== finderVersion) return;
+    state.finderCache = { key, data, at: hit && hit.data === data ? hit.at : Date.now() };
     if (!data.suggestions.length) {
-      results.innerHTML = `<div class="empty tf-empty">No matching offers right now. Try another selection or build a trade.</div>`;
+      results.innerHTML = `<div class="empty tf-empty">${giveIds.length ? "No offer built around that selection helps you and still works for the other team. Try someone else." : "No trade in your league helps you and still works for the other team right now. Standing pat is fine."}</div>`;
       return;
     }
     renderTradeFinderResults(results, data, url, version);
@@ -5635,23 +5533,24 @@ async function loadTradeFinder(giveIds) {
 }
 
 function renderTradeFinderResults(results, data, url, version, previous = 0) {
-  const shown = data.suggestions;
+  const shown = Moves.rankOffers(data.suggestions);
+  const helps = (s) => s.my_gain >= 0.5;
   if (!previous) results.replaceChildren();
   const batch = document.createElement("div");
   const approved = shown.some((s) => s.analysis?.verdict?.status === "APPROVED");
-  let html = !previous && !approved
-    ? `<div class="tf-summary">These offers need adjustments. Check the suggested changes below.</div>` : "";
+  let html = previous ? "" : !approved ? `<div class="tf-summary">These offers need adjustments. Check the suggested changes below.</div>`
+    : !shown.some(helps) ? `<div class="tf-summary">Nothing here adds real points to your lineup. These are even-value swaps, worth it only if you prefer the player.</div>` : "";
   html += shown.map((s, i) => `
       <div class="trade-suggestion tf-clickable${!previous && i === 0 && s.kind !== "fair" && s.analysis?.verdict?.status === "APPROVED" ? " best-value" : ""}" data-idx="${i}" tabindex="0" role="button" aria-label="Open trade details" style="animation-delay:${Math.min(i, 8) * 70}ms">
-        <div class="ts-opp"><span>vs ${esc(s.opponent_team_name)}</span>${s.kind === "fair" ? `<span class="badge-fair">DEAD EVEN</span>` : ""}${!previous && i === 0 && s.analysis?.verdict?.status === "APPROVED" ? `<span class="badge-recommended">TOP PICK</span>` : ""}</div>
+        <div class="ts-opp"><span>vs ${esc(s.opponent_team_name)}</span>${s.kind === "fair" ? `<span class="badge-fair">FAIR VALUE</span>` : ""}${!previous && i === 0 && helps(s) && s.analysis?.verdict?.status === "APPROVED" ? `<span class="badge-recommended">TOP PICK</span>` : ""}</div>
         <div class="ts-swap">
           <div class="ts-side"><b class="ll-kicker">You send</b>${playerChipsHtml(s.you_give)}</div>
           <div class="ts-swap-icon">⇄</div>
           <div class="ts-side"><b class="ll-kicker">You receive</b>${playerChipsHtml(s.you_get)}</div>
         </div>
-        ${tradeVerdictHtml(s.analysis, true)}
+        ${s.analysis ? Moves.compactCallHtml(s) : ""}
         <div class="ts-footer">
-          <button type="button" class="pill" data-details="${i}">Verdict</button>
+          <button type="button" class="pill" data-details="${i}">Full verdict</button>
           <button type="button" class="pill" data-offer="${i}">Tweak in builder</button>
         </div>
       </div>`).join("");
@@ -5807,7 +5706,7 @@ async function renderShopPicker() {
 }
 
 function updateFindButton() {
-  $("#tf-scan-btn").textContent = state.shopSelected.size ? "Find trades for selected" : "Find my best trades";
+  $("#tf-scan-btn").textContent = state.shopSelected.size ? "Find trades for selected" : "Search my whole roster";
 }
 
 function initTradeFinder() {
@@ -6127,7 +6026,7 @@ function clearSignedInState() {
   state.user = null; state.settings = null; state.teams = []; state.leagueScoringDict = null;
   state.shopRoster = []; state.shopSelected = new Set(); state.startsit = [];
   compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++; myTeamVersion++;
-  state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null;
+  state.tradeA = []; state.tradeB = []; state.tradeOpponentRosterId = null; state.tradeWant = null; state.finderCache = null;
   // Trade alerts and the open verdict belong to the person who signed out: nothing of them survives into the next login.
   Object.assign(tradeHub, { alerts: [], unread: 0, available: true, note: "", loadedAt: 0, pendingAlert: null, last: null });
   closeTradeVerdict();

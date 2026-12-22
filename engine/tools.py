@@ -1482,11 +1482,31 @@ def news_rosters(league_id, roster_id, week=None, season=None):
 
 
 def league_team_list(league_id):
-    """roster_id/team_name/avatar for every team in the league — just
-    enough to populate a team switcher, no player-level work."""
+    """roster_id/team_name/avatar for every team in the league, plus the names of
+    its tradeable players (no values), so typing a player finds his team."""
     snap = sleeper.league_snapshot(league_id)
+    names = _roster_names_sleeper(league_id)
     return [{"roster_id": t["roster_id"], "team_name": t["team_name"],
-              "avatar_url": t.get("avatar_url") or t.get("owner_avatar_url")} for t in snap["teams"]]
+              "avatar_url": t.get("avatar_url") or t.get("owner_avatar_url"),
+              "players": names.get(t["roster_id"], [])} for t in snap["teams"]]
+
+
+def _roster_names_sleeper(league_id):
+    """{roster_id: [{player_id, player_display_name, position, recent_team, headshot_url}]}. A name list only: if
+    Sleeper's player list can't be read the trade page still works from the rosters themselves."""
+    try:
+        cw, out = sleeper.id_crosswalk(), {}
+        for rid, raw_ids in sleeper.raw_roster_players(league_id).items():
+            out[rid] = []
+            for raw in raw_ids:
+                gsis, p = cw.get(str(raw)), sleeper.resolve_unscored_player(str(raw))
+                if gsis and p and p.get("position") in POSITIONS:
+                    out[rid].append({"player_id": gsis, "player_display_name": p["player_display_name"], "position": p["position"],
+                                     "recent_team": p.get("recent_team"), "headshot_url": p.get("headshot_url")})
+        return out
+    except Exception as e:
+        print(f"[trade] roster names unavailable: {type(e).__name__}: {e}")
+        return {}
 
 
 def roster_player_list(league_id, roster_id, season=None, scoring=None):
@@ -1838,7 +1858,11 @@ def league_team_list_espn(league_id, year=None, espn_s2=None, swid=None):
 
     year = year or espn_layer.resolve_year()
     league = espn_layer.get_league(league_id, year, espn_s2=espn_s2, swid=swid)
-    return [{"roster_id": t.team_id, "team_name": t.team_name, "avatar_url": t.logo_url or None}
+    cw = espn_layer.id_crosswalk()
+    return [{"roster_id": t.team_id, "team_name": t.team_name, "avatar_url": t.logo_url or None,
+             "players": [{"player_id": cw[str(p.playerId)], "player_display_name": p.name, "position": p.position,
+                          "recent_team": getattr(p, "proTeam", None), "headshot_url": None}
+                         for p in t.roster if p.position in POSITIONS and cw.get(str(p.playerId))]}
             for t in league.teams]
 
 
@@ -2353,10 +2377,21 @@ def trade_finder_espn(league_id, my_roster_id, target_roster_id=None, give_playe
 
 def evaluate_trade(league_id, my_roster_id, opponent_roster_id, give_ids, get_ids, scoring=None, season=None):
     """The full trade-engine verdict for a trade you built by hand."""
-    _, rosters, ctx = _trade_setup(league_id, scoring, season)
+    return _evaluate(_trade_setup(league_id, scoring, season), my_roster_id, opponent_roster_id, give_ids, get_ids)
+
+
+def evaluate_trade_espn(league_id, my_roster_id, opponent_roster_id, give_ids, get_ids, scoring=None, season=None,
+                        year=None, espn_s2=None, swid=None):
+    """evaluate_trade() for an ESPN league: the same engine the ESPN trade finder already uses."""
+    return _evaluate(_trade_setup_espn(league_id, scoring, season, year, espn_s2, swid), my_roster_id, opponent_roster_id,
+                     give_ids, get_ids)
+
+
+def _evaluate(setup, my_roster_id, opponent_roster_id, give_ids, get_ids):
+    _, rosters, ctx = setup
     me, opp = rosters.get(my_roster_id), rosters.get(opponent_roster_id)
     if not me or not opp:
-        raise ValueError("couldn't read one of the rosters from Sleeper")
+        raise ValueError("couldn't read one of the rosters")
     by_me = {p["player_id"]: p for p in me["players"]}
     by_opp = {p["player_id"]: p for p in opp["players"]}
     give = [by_me[i] for i in give_ids if i in by_me]
