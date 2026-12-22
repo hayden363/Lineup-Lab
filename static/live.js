@@ -606,11 +606,12 @@
   // Box scores for the on-now and final games that have one of your players (finals are fetched once).
   async function loadBoxes() {
     var need = games.filter(function (g) { return mineCount(g) && (g.state === "in" || (g.state === "post" && !boxes[g.game_id])); });
-    if (!need.length) return;
+    if (!need.length) return false;
     var qs = typeof scoringQS === "function" ? scoringQS().replace(/^&/, "") : "";
     await Promise.all(need.map(async function (g) {
       try { boxes[g.game_id] = await api("/api/live-scores/" + encodeURIComponent(g.game_id) + (qs ? "?" + qs : "")); } catch (e) { /* the card keeps its placeholders */ }
     }));
+    return true;
   }
 
   // Score FX (static/live-fx.js): the game card holding the player who just scored pulses and shows the +X.X chip.
@@ -644,14 +645,15 @@
   function fxCall(name, arg) { try { if (window.ThemeFX) window.ThemeFX[name](arg); } catch (e) { /* the team strip is cosmetic */ } }
 
   async function loadRoster() {
-    if (typeof state === "undefined" || !state.user || Date.now() - rosterAt < 120000) return;
+    if (typeof state === "undefined" || !state.user || Date.now() - rosterAt < 120000) return false;
     rosterAt = Date.now();
     try {
       var d = await api("/api/myteam");
       roster = d.my_team.players || [];
       state.myTeamAbbrs = rosterTeamCounts(d.my_team);
       fxCall("setRoster", roster);
-    } catch (e) { /* no league connected: nothing is highlighted */ }
+      return true;
+    } catch (e) { return false; /* no league connected: nothing is highlighted */ }
   }
 
   function bounce(card, side) {
@@ -666,7 +668,6 @@
     if (!grid) return;
     if (!games.length && !quiet) grid.innerHTML = '<div class="lv-skel">' + '<div class="skel sb-skel"></div>'.repeat(6) + "</div>";
     try {
-      await loadRoster();
       var data = await api("/api/live-scores");
       var next = data.games || [];
       var changed = [];
@@ -678,8 +679,12 @@
       games = next;
       fxCall("setGames", games);
       updateNavDot();
-      await loadBoxes();
-      renderGrid(!quiet);
+      renderGrid(!quiet);                                  // the scoreboard paints as soon as the scores are in
+      // Roster highlights and box scores arrive after, and the grid is redrawn quietly (no entrance, no pulse reset).
+      // (the roster comes first: which games hold your players decides whose box scores are worth fetching)
+      loadRoster().then(function (r) { return loadBoxes().then(function (b) { return r || b; }); })
+        .then(function (more) { if (more && document.querySelector("#live-grid .sb-card")) renderGrid(false); })
+        .catch(function () { /* the scoreboard is already up */ });
       changed.forEach(function (id) {
         bounce(document.querySelector('.sb-card[data-game="' + id + '"]'), flashes[id]);
         setTimeout(function () { delete flashes[id]; var f = document.querySelector('.sb-card[data-game="' + id + '"] .sb-flash'); if (f) f.remove(); }, 1600);

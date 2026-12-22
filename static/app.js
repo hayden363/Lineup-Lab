@@ -2647,6 +2647,7 @@ function initPicker(containerId, onAdd) {
 // picks (3rd/4th, still supported) simply continue filling slots left to
 // right in the order they were clicked.
 // The players picked for a comparison, as removable pills, plus the one line that says what to do next.
+const COMPARE_LOCKED_MSG = "Every game on your roster is final or locked this week. Compare opens again when next week's games are set.";
 function renderStartSitChips(run) {
   compareVersion++;
   const results = $("#startsit-results");
@@ -2663,10 +2664,11 @@ function renderStartSitChips(run) {
   const clear = $("#ss-clear");
   if (clear) clear.addEventListener("click", () => { state.startsit = []; renderStartSitChips(); });
   help.classList.remove("warn");
-  help.textContent = !sel.length ? "Step 1: tap the first player."
+  const {options} = comparisonChoices(state.shopRoster || [], state.comparisonSlots || []);
+  help.textContent = !options.length ? ((state.shopRoster || []).length ? COMPARE_LOCKED_MSG : "")      // no pair to pick: no "Step 1"
+    : !sel.length ? "Step 1: tap the first player."
     : sel.length === 1 ? `Step 2: tap who ${sel[0].player_display_name} is up against. Players who can't fill the same spot are dimmed.`
     : `Comparing ${sel.length} players. Tap another to add (up to 4), or tap a name to remove it.`;
-  const {options} = comparisonChoices(state.shopRoster || [], state.comparisonSlots || []);
   $("#startsit-roster-picker").querySelectorAll(".shop-chip").forEach((b) => {
     const p = (state.shopRoster || []).find((x) => x.player_id === b.dataset.pid);
     const picked = sel.some((x) => x.player_id === b.dataset.pid);
@@ -3404,7 +3406,7 @@ function renderStartSitPicker() {
   picker.innerHTML = players.map((p) => `<button type="button" class="shop-chip" data-pid="${esc(p.player_id)}">
     <img ${headshotAttrs(p)} alt=""><span class="pos-badge">${esc(slotLabel(p))}</span>
     <span>${playerNameHtml(p)}<small>${p.is_starter ? "Starter" : "Bench"}${p.opponent ? " · " + vsAt(p) + " " + esc(p.opponent) : ""} · ${FMT.d1(p.PROJ)} pts</small></span>
-  </button>`).join("") || '<div class="empty">No eligible pair on this roster this week.</div>';
+  </button>`).join("") || ((state.shopRoster || []).length ? "" : '<div class="empty">No eligible pair on this roster this week.</div>');   // a roster with nobody open says why above the picker instead
   picker.querySelectorAll(".shop-chip").forEach((chip) => chip.addEventListener("click", () => {
     const p = players.find((x) => x.player_id === chip.dataset.pid);
     if (state.startsit.some((x) => x.player_id === p.player_id)) { state.startsit = state.startsit.filter((x) => x.player_id !== p.player_id); return renderStartSitChips(true); }
@@ -4812,6 +4814,10 @@ function liveNumHtml(v, rangeTxt, range = "") {
 // A team's big number (+ the smaller green projected final under it once real points exist).
 function liveTeamView(team, lt) {
   const starters = (team.players || []).filter((p) => p.is_starter);
+  // every starter who had a game is settled (a bye or empty slot holds nothing open): the week is final for this side, so
+  // it reads as final with no projection line, even if the live scoreboard has already dropped one of the finished games
+  const played = starters.filter((p) => !p.empty && !p.on_bye);
+  if (played.length && played.every((p) => p.final)) return { state: "post", main: lt && lt.points_total != null ? lt.points_total : team.total_proj, sub: null };
   if (!lt || lt.points_total == null) {
     if (starters.length && starters.filter((p) => !p.empty).every((p) => p.final)) return { state: "post", main: team.total_proj, sub: null };
     return { state: "pre", main: lt && lt.live_proj_total != null ? lt.live_proj_total : team.total_proj, sub: null };
