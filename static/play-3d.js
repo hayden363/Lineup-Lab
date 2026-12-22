@@ -202,7 +202,7 @@
 
     // -------------------------------------------------------------- programs, buffers, textures
     function prog(v, f) { var p = gl.createProgram(); [[gl.VERTEX_SHADER, v], [gl.FRAGMENT_SHADER, f]].forEach(function (s) { var h = gl.createShader(s[0]); gl.shaderSource(h, s[1]); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) throw new Error("3D shader: " + gl.getShaderInfoLog(h)); gl.attachShader(p, h); }); gl.linkProgram(p); var u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (var i = 0; i < n; i++) { var a = gl.getActiveUniform(p, i).name; u[a] = gl.getUniformLocation(p, a); } return { p: p, u: u }; }
-    var PG, M = {}, STR = 24, inst, shTex, shFb, numTex, paintTex, ledTex, field, bowl, posts, quad, partBuf, PN = 640, partA = new Float32Array(PN * 12);
+    var PG, M = {}, STR = 24, inst, shTex, shFb, numTex, paintTex, ledTex, field, bowl, posts, quad, partBuf, PN = 420, partA = new Float32Array(PN * 12);
     function vao(m, instanced) {
       var a = gl.createVertexArray(), b = gl.createBuffer(), e = gl.createBuffer(), k; gl.bindVertexArray(a);
       gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.v), gl.STATIC_DRAW);
@@ -436,7 +436,7 @@
     function particles(VP, v) {
       var n = 0, a = partA; function add(x, y, z, s, c, al, r, m, k) { if (n >= PN) return; a.set([x, y, z, s, c[0], c[1], c[2], al, r || 0, m, k || 1, 0], n * 12); n++; }
       LAMPS.forEach(function (l, i) { add(l[0], l[1], l[2], 2.4, [1, 0.98, 0.92], 0.95, 0, 2); if (i % 5 === 2) add(l[0], l[1], l[2], 19, [0.8, 0.9, 1], 0.17, 0, 2); });
-      var c = rgb(Base.colors[P && P.s ? P.s.tier : 1]), i; for (i = 1; i < TR.length; i++) { var u = i / TR.length, p = TR[i], q = TR[i - 1]; for (var j = 0; j < 6; j++) { var w = j / 6; add(lp(q[0], p[0], w), lp(q[1], p[1], w), lp(q[2], p[2], w), 0.05 + 0.13 * u, c, 0.3 * u * u, 0, 0); } }
+      var c = rgb(Base.colors[P && P.s ? P.s.tier : 1]), i; for (i = 1; i < TR.length; i++) { var u = i / TR.length, p = TR[i], q = TR[i - 1]; add(p[0], p[1], p[2], 0.05 + 0.13 * u, c, 0.6 * u * u, 0, 0); add((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, 0.05 + 0.13 * u, c, 0.6 * u * u, 0, 0); }
       PT.forEach(function (p) { var f = cl(p.l / p.L * 1.6, 0, 1); add(p.x, p.y, p.z, p.s, p.c, p.a * f, p.r, p.m, p.k ? Math.abs(CS(p.r * 1.3)) * 1.2 + 0.1 : 1); });
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); gl.useProgram(PG.p.p); gl.uniformMatrix4fv(PG.p.u.uVP, false, VP); gl.uniform3f(PG.p.u.uR, v[0], v[4], v[8]); gl.uniform3f(PG.p.u.uU, v[1], v[5], v[9]); gl.bindVertexArray(quad); gl.bindBuffer(gl.ARRAY_BUFFER, partBuf); gl.bufferSubData(gl.ARRAY_BUFFER, 0, a.subarray(0, n * 12)); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.depthMask(true); gl.disable(gl.BLEND); gl.bindVertexArray(null);
     }
