@@ -2789,7 +2789,7 @@ def _script_route(name: str):
 
 
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
-for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "game-plan.js", "moves.js", "mockdraft.js", "chat.js", "live-fx.js", "sample.js"):
+for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "game-plan.js", "moves.js", "mockdraft.js", "chat.js", "live-fx.js", "sample.js", "lab-ui.js"):
     app.add_api_route(f"/{_theme_js}", _script_route(_theme_js), methods=["GET"], include_in_schema=False)
 
 
@@ -2801,6 +2801,11 @@ def _style_css():
 @app.get("/league.css", include_in_schema=False)
 def _league_css():
     return FileResponse("static/league.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/lab-ui.css", include_in_schema=False)
+def _lab_ui_css():
+    return FileResponse("static/lab-ui.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/game-center.css", include_in_schema=False)

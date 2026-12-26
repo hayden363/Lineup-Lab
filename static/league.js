@@ -377,7 +377,7 @@
     var r = root();
     if (!r) return;
     if (LG.loading && !LG.data) { r.innerHTML = '<div class="lg-loading" role="status"><i></i><i></i><i></i><span>Loading your league…</span></div>'; return; }
-    if (LG.error && !LG.data) { r.innerHTML = '<div class="lg-empty" role="alert"><p>' + esc(LG.error) + '</p><button class="lg-more" id="lg-retry">Try again</button></div>'; return; }
+    if (LG.error && !LG.data) { r.innerHTML = '<div class="empty" role="alert"><div>' + esc(LG.error) + '</div><button type="button" class="pill err-retry-btn" id="lg-retry">Try again</button></div>'; return; }
     if (!LG.data) return;
     if (LG.view === "week") loadGames();
     var focused = document.activeElement && r.contains(document.activeElement) && document.activeElement.dataset.view;
