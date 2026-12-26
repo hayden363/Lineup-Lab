@@ -2796,11 +2796,16 @@ def _app_js():
     return FileResponse("static/app.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
 
 
+def _script_route(name: str):
+    """A route function takes no arguments of its own: FastAPI reads any it has from the visitor's request."""
+    def script():
+        return FileResponse(f"static/{name}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+    return script
+
+
 # The theme files are correctness-critical on every load for the same reason: theme-boot.js runs before first paint.
 for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "ss-compare.js", "live.js", "team-page.js", "skin.js", "league.js", "bracket.js", "labs-choice.js", "game-plan.js", "moves.js", "mockdraft.js", "chat.js", "live-fx.js", "sample.js"):
-    def _theme_script(_f=_theme_js):
-        return FileResponse(f"static/{_f}", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
-    app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)
+    app.add_api_route(f"/{_theme_js}", _script_route(_theme_js), methods=["GET"], include_in_schema=False)
 
 
 @app.get("/heycatch.js", include_in_schema=False)
