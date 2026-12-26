@@ -161,6 +161,7 @@ function Waitlist({plan,label}){
     setSt('busy');setMsg('');
     try{const r=await fetch('/api/waitlist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:email.trim(),plan})});
       if(!r.ok){const d=await r.json().catch(()=>({}));throw new Error(d.detail||'Something went wrong. Try again in a minute.')}
+      (window.heycatchCalls=window.heycatchCalls||[]).push(['trackEvent','waitlist_joined',{plan}]);   // heycatch.js sends it; no email in it
       setSt('done')}catch(x){setSt('err');setMsg(x.message)}};
   if(st==='done')return html`<div className="text-[14px] font-semibold mint" role="status">You are on the list. We will email you when ${label} opens.</div>`;
   return html`<form onSubmit=${submit} noValidate className="grid gap-2.5">

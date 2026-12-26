@@ -69,6 +69,7 @@ from engine import my_league as my_league_layer
 from engine import boxscore as boxscore_layer
 from engine import mock_draft
 from engine import campaigns as campaigns_layer
+from engine import heycatch
 from engine import schemas
 from engine import live_scores as live_scores_layer
 from engine import myteam_live as myteam_live_layer
@@ -201,14 +202,15 @@ async def security_headers(request: Request, call_next):
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
-    # this app has no external script/style/image dependencies — a strict
-    # CSP costs nothing here and blocks injected-script XSS even if a data
-    # value somehow slipped past escaping
+    # a strict CSP blocks injected-script XSS even if a data value somehow
+    # slipped past escaping. The one outside script is HeyCatch's analytics SDK
+    # (static/heycatch.js): only its own folder on esm.sh, not that whole host,
+    # which serves every npm package. It sends its events to in.heycatch.ai.
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; img-src 'self' https: data:; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com; "
-        "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; "
+        "script-src 'self' https://esm.sh/@heycatch/; connect-src 'self' https://in.heycatch.ai; frame-ancestors 'none'; "
         "base-uri 'self'; form-action 'self'; object-src 'none'"
     )
     response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
@@ -414,7 +416,7 @@ def _notify_password_changed(base_url: str, user) -> None:
 
 
 @app.post("/api/auth/signup", dependencies=[Depends(signup_rate_limit)])
-def signup(req: SignupRequest, request: Request, response: Response):
+def signup(req: SignupRequest, request: Request, response: Response, background: BackgroundTasks):
     try:
         user = db.create_user(req.username, req.email, req.password)
     except db.AuthError as e:
@@ -423,6 +425,7 @@ def signup(req: SignupRequest, request: Request, response: Response):
         campaigns_layer.remember_source(user, None, campaigns_layer.APP_SOURCE)
     else:
         campaigns_layer.remember_source(user, request.cookies.get(campaigns_layer.SOURCE_COOKIE), req.source)
+        background.add_task(heycatch.signed_up, user["id"], "email", heycatch.session_id(request.headers))   # web only
     _set_session_cookie(request, response, db.create_session(user["id"]))
     return {**user, "verification_email": _send_verification(request, user)}
 
@@ -585,6 +588,7 @@ def oauth_google_callback(request: Request, response: Response, background: Back
     resp.delete_cookie(campaigns_layer.SOURCE_CLAIM_COOKIE)
     _set_session_cookie(request, resp, session_token)
     if user.get("just_created"):
+        background.add_task(heycatch.signed_up, user["id"], "google")     # a redirect: no browser session to join
         background.add_task(_notify_welcome, security.public_base_url(request.base_url), user)
     return resp
 
@@ -1778,13 +1782,24 @@ def api_teams_list(user=Depends(require_user)):
     return {"teams": db.list_connected_teams(user["id"])}
 
 
+def _track_first_league(user_id, platform, session):
+    """HeyCatch's "league_connected": the first league on the account, so a second or re-added one doesn't count again."""
+    try:
+        if heycatch.enabled() and len(db.list_connected_teams(user_id)) == 1:
+            heycatch.track("league_connected", user_id, {"platform": platform}, session)
+    except Exception as e:
+        print(f"[heycatch] couldn't check for a first league: {type(e).__name__}")
+
+
 @app.post("/api/teams")
-def api_teams_add(req: AddTeamRequest, user=Depends(require_user)):
+def api_teams_add(req: AddTeamRequest, request: Request, background: BackgroundTasks, user=Depends(require_user)):
     if sample_league.is_sample(req.league_id):
         raise HTTPException(400, "The sample league is only for looking around. Connect your own league.")
     team = db.add_connected_team(
         user["id"], req.platform, req.league_id, req.roster_id, req.team_name, req.league_name, req.avatar_url,
     )
+    if not campaigns_layer.in_app(request.headers.get("user-agent")):
+        background.add_task(_track_first_league, user["id"], req.platform, heycatch.session_id(request.headers))
     return team
 
 
@@ -2788,6 +2803,11 @@ for _theme_js in ("team-themes.js", "theme-boot.js", "theme.js", "ss-team.js", "
     app.add_api_route(f"/{_theme_js}", _theme_script, methods=["GET"], include_in_schema=False)
 
 
+@app.get("/heycatch.js", include_in_schema=False)
+def _heycatch_js():
+    return FileResponse("static/heycatch.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 @app.get("/style.css", include_in_schema=False)
 def _style_css():
     return FileResponse("static/style.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
@@ -3452,6 +3472,15 @@ def campaign_link(campaign: str, request: Request, background: BackgroundTasks):
     return resp
 
 
+# HeyCatch short links: /t, /y, /1 and so on. No page of ours has a one-character path.
+def _short_link(request: Request):
+    return RedirectResponse(url=heycatch.SHORT_LINKS[request.url.path.strip("/")], status_code=302)
+
+
+for _code in heycatch.SHORT_LINKS:
+    app.add_api_route(f"/{_code}", _short_link, methods=["GET", "HEAD"], include_in_schema=False)
+
+
 @app.get("/support", include_in_schema=False)
 def _support():
     """The App Store's Support URL."""
@@ -3473,6 +3502,7 @@ def _legal(page: str):
     page_html = ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
                  "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                  "<title>Lineup Lab \u2014 " + page.capitalize() + "</title>"
+                 "<script type=\"module\" src=\"/heycatch.js\"></script>"
                  "<style>body{margin:0;background:#0b1020;color:#e6e9f2;font:16px/1.65 system-ui,-apple-system,sans-serif}"
                  "main{max-width:760px;margin:0 auto;padding:24px 18px 64px}a{color:#7aa2ff}"
                  "h1{font-size:28px;margin:8px 0 4px}h2{font-size:20px;margin:32px 0 8px}"

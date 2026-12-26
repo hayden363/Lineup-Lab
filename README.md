@@ -255,8 +255,8 @@ than defending against the open internet. What's actually implemented:
   whitelist, never from raw input.
 - **Response headers**: `X-Content-Type-Options: nosniff`, `X-Frame-Options:
   DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, a `Content-Security-Policy`
-  restricting scripts/styles/connections to same-origin (no external
-  dependencies to allow), and `Permissions-Policy` disabling camera/mic/geo.
+  restricting scripts/connections to same-origin plus HeyCatch analytics
+  (`static/heycatch.js`, `engine/heycatch.py`), and `Permissions-Policy` disabling camera/mic/geo.
 - **CORS**: none — this process serves its own frontend, same-origin only,
   so there's no cross-origin API surface to protect.
 - **No password-reset-required-question, no plaintext credential logging,

@@ -4,8 +4,8 @@
 const POSITIONS = ["QB", "RB", "WR", "TE"];
 
 // Where a visitor came from: ?src= or utm_source on the first visit (landing.js keeps it too). Sent once with
-// sign-up; the server re-checks it (engine/campaigns.clean_source). A link that only carries tracking params is
-// tidied to a bare "/", so a signed-out visitor still lands on the front door.
+// sign-up; the server re-checks it (engine/campaigns.clean_source). The tags stay in the address until heycatch.js,
+// which runs after this file, has read them; it then tidies them away.
 const SIGNUP_SOURCE_KEY = "ll_signup_src";
 (function rememberSignupSource() {
   try {
@@ -13,12 +13,16 @@ const SIGNUP_SOURCE_KEY = "ll_signup_src";
     const v = (q.get("src") || q.get("utm_source") || "").trim().toLowerCase() ||
       referrerSource(document.referrer, window.location.hostname);
     if (/^[a-z0-9_-]{1,40}$/.test(v) && !localStorage.getItem(SIGNUP_SOURCE_KEY)) localStorage.setItem(SIGNUP_SOURCE_KEY, v);
-    const keys = [...q.keys()];
-    if (keys.length && keys.every((k) => k === "src" || k.startsWith("utm_"))) {
-      history.replaceState(null, "", window.location.pathname + window.location.hash);
-    }
   } catch (e) { /* storage off */ }
 })();
+// A link that only carries tracking params counts as a bare "/": a signed-out visitor still lands on the front door.
+function onlyTrackingParams(search) {
+  const keys = [...new URLSearchParams(search).keys()];
+  return keys.length > 0 && keys.every((k) => k === "src" || k.startsWith("utm_"));
+}
+// HeyCatch analytics: heycatch.js picks these up (see there).
+function heycatch(...call) { (window.heycatchCalls = window.heycatchCalls || []).push(call); }
+function heycatchSignedIn(user) { heycatch("setIdentity", String(user.id), { email: user.email, name: user.username }); }
 // No ?src= tag: fall back to the site that linked here, as "ref-<host>" (e.g. ref-youtube-com). Empty for a direct
 // visit, our own pages and the Google sign-in return. landing.js repeats this rule; tests/test_referrer_source.py checks both.
 function referrerSource(ref, ownHost) {
@@ -6056,6 +6060,7 @@ function clearSignedInState() {
   if (window.LiveFx) { LiveFx.stopBackground(); LiveFx.reset(); }
   if (typeof stopChatPolling === "function") stopChatPolling();
   if (window.LiveTab && LiveTab.resetRoster) LiveTab.resetRoster();   // "My players" must not outlive the login
+  heycatch("resetIdentity");       // the next person on this device starts anonymous
   state.user = null; state.settings = null; state.teams = []; state.leagueScoringDict = null;
   state.shopRoster = []; state.shopSelected = new Set(); state.startsit = [];
   compareVersion++; suggestionVersion++; tradeVersion++; tradeAnalysisVersion++; finderVersion++; waiverVersion++; myTeamVersion++;
@@ -6461,6 +6466,7 @@ function openResetPasswordModal(token) {
 
 async function onAuthSuccess(user) {
   state.user = user;
+  heycatchSignedIn(user);
   closeAuthModal();
   renderAccountButton();
   await loadSettingsIntoState();
@@ -6884,6 +6890,7 @@ function renderGateAuth(mode) {
 async function onGateAuthSuccess(user) {
   sessionExpiredShown = false;
   state.user = user;
+  heycatchSignedIn(user);
   renderAccountButton();
   await loadSettingsIntoState();
   if (window.LiveFx) LiveFx.startBackground();
@@ -6899,6 +6906,7 @@ async function proceedPastGate(firstConnect) {
     // A bare "/" visit from a signed-out person is the front door: show the landing page. Anything with a query
     // (?auth=login|signup from the landing page, ?verified=, ?oauth_error= and the like) goes straight to the gate.
     if (!window.location.search) { window.location.replace("/welcome"); return; }
+    if (onlyTrackingParams(window.location.search)) { window.location.replace("/welcome" + window.location.search); return; }
     renderGateAuth(new URLSearchParams(window.location.search).get("auth") === "signup" ? "signup" : "login");
     return;
   }
@@ -7069,6 +7077,7 @@ async function main() {
 
     try {
       state.user = await api("/api/auth/me");
+      heycatchSignedIn(state.user);    // also covers coming back from Google, and people who signed in before HeyCatch
     } catch (e) {
       if (e.status !== 401) throw e;   // no signal or a server hiccup is not "signed out": show the retry card, not the login form
       state.user = null;
