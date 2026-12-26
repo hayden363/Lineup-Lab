@@ -93,6 +93,18 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(r.headers["cross-origin-opener-policy"], "same-origin")
         self.assertEqual(r.headers["x-frame-options"], "DENY")
 
+    def test_script_routes_only_ever_serve_their_own_file(self):
+        import inspect
+        import server
+        routes = [r for r in server.app.routes if getattr(r, "path", "").endswith((".js", ".css"))]
+        self.assertGreater(len(routes), 20)
+        for r in routes:
+            self.assertEqual(list(inspect.signature(r.endpoint).parameters), [], r.path)
+        plain = self.client.get("/theme.js")
+        self.assertEqual(plain.status_code, 200)
+        for q in ("_f", "name", "f"):
+            self.assertEqual(self.client.get(f"/theme.js?{q}=../README.md").text, plain.text)
+
     def test_security_txt_is_published(self):
         r = self.client.get("/.well-known/security.txt")
         self.assertEqual(r.status_code, 200)
